@@ -79,7 +79,10 @@ jobs:
       - name: Install toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++ cmake make pkg-config libpq-dev libhiredis-dev
+          sudo apt-get install -y --no-install-recommends g++ cmake make pkg-config libpq-dev libhiredis-dev clang-format
+      - name: clang-format (Google style, engine-cpp/.clang-format)
+        working-directory: engine-cpp
+        run: clang-format --dry-run --Werror src/*.cpp src/*.h tests/*.cpp tests/*.h
       - name: Configure
         run: cmake -S engine-cpp -B engine-cpp/build -DCMAKE_BUILD_TYPE=Debug -DHALMOS_SANITIZE=ON -DHALMOS_WERROR=ON
       - name: Build
