@@ -1,0 +1,115 @@
+# Rendered by the nginx image entrypoint (envsubst) into
+# /etc/nginx/conf.d/halmos.conf. Only defined environment variables
+# (HALMOS_DOMAIN) are substituted; nginx $variables pass through untouched.
+
+# Plain HTTP: ACME challenges and a local health probe, everything else -> HTTPS.
+server {
+  listen 80 default_server;
+  listen [::]:80 default_server;
+  server_name _;
+
+  location = /nginx-health {
+    access_log off;
+    allow 127.0.0.1;
+    deny all;
+    default_type text/plain;
+    return 200 "ok\n";
+  }
+
+  location /.well-known/acme-challenge/ {
+    root /var/www/certbot;
+  }
+
+  location / {
+    return 301 https://${HALMOS_DOMAIN}$request_uri;
+  }
+}
+
+# Unknown SNI names: refuse the TLS handshake outright.
+server {
+  listen 443 ssl default_server;
+  listen [::]:443 ssl default_server;
+  server_name _;
+  ssl_reject_handshake on;
+}
+
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  http2 on;
+  server_name www.${HALMOS_DOMAIN};
+
+  ssl_certificate     /etc/letsencrypt/live/${HALMOS_DOMAIN}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${HALMOS_DOMAIN}/privkey.pem;
+
+  return 301 https://${HALMOS_DOMAIN}$request_uri;
+}
+
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  http2 on;
+  server_name ${HALMOS_DOMAIN};
+
+  ssl_certificate     /etc/letsencrypt/live/${HALMOS_DOMAIN}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${HALMOS_DOMAIN}/privkey.pem;
+
+  root /usr/share/nginx/html;
+  limit_conn per_ip 64;
+
+  include /etc/nginx/snippets/security-headers.conf;
+
+  # ---------------------------------------------------------------- API
+
+  location /api/v1/auth/ {
+    limit_req zone=api_auth burst=10 nodelay;
+    include /etc/nginx/snippets/proxy.conf;
+    proxy_pass http://halmos_api;
+  }
+
+  location = /api/v1/submissions {
+    limit_req zone=api_submit burst=5 nodelay;
+    limit_req zone=api_general burst=40 nodelay;
+    include /etc/nginx/snippets/proxy.conf;
+    proxy_pass http://halmos_api;
+  }
+
+  location /api/ {
+    limit_req zone=api_general burst=40 nodelay;
+    include /etc/nginx/snippets/proxy.conf;
+    proxy_pass http://halmos_api;
+  }
+
+  # Live leaderboards and verdict push (WebSocket).
+  # proxy.conf is not included: it clears Connection for upstream keepalive.
+  location /ws/ {
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Request-ID $request_id;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+    proxy_pass http://halmos_api;
+  }
+
+  # ------------------------------------------------------------ frontend
+
+  # Content-hashed build assets are immutable.
+  location /assets/ {
+    include /etc/nginx/snippets/security-headers.conf;
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    access_log off;
+    try_files $uri =404;
+  }
+
+  location / {
+    include /etc/nginx/snippets/security-headers.conf;
+    add_header Cache-Control "no-cache" always;
+    try_files $uri $uri/ /index.html;
+  }
+}
