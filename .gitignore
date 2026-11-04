@@ -1,0 +1,30 @@
+# Secrets and host-local state
+docker/.env
+docker/certs/
+docker/acme/
+*.pem
+*.key
+
+# C++ engine
+engine-cpp/build/
+engine-cpp/cmake-build-*/
+compile_commands.json
+*.o
+*.a
+*.so
+
+# Backend
+backend/bin/
+backend/coverage/
+node_modules/
+
+# Frontend
+frontend/dist/
+frontend/.vite/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
