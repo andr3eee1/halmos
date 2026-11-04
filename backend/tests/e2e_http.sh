@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# HTTP half of the end-to-end test; runs inside halmos/e2e-client (see e2e.sh).
+#   bootstrap  register the admin-to-be
+#   main       everything else (after the admin has been promoted)
+set -euo pipefail
+
+BASE="https://$DOMAIN"
+fails=0
+CODE=""
+BODY=""
+
+# req USER METHOD PATH [JSON] [extra curl args...]
+req(){
+  local who=$1 method=$2 path=$3 data=${4:-}
+  shift $(( $# < 4 ? $# : 4 ))
+  local args=(-sk --connect-to "$DOMAIN:443:nginx:443" -X "$method" -o /tmp/body -w '%{http_code}'
+              -c "/tmp/$who.jar" -b "/tmp/$who.jar" -H 'Content-Type: application/json')
+  [[ -n "$data" ]] && args+=(--data "$data")
+  CODE="$(curl "${args[@]}" "$@" "$BASE$path")"
+  BODY="$(cat /tmp/body)"
+}
+
+pass(){ echo "ok   $1"; }
+fail(){ echo "FAIL $1 -> $CODE $BODY"; fails=$((fails+1)); }
+code(){ if [[ "$CODE" == "$1" ]]; then pass "$2"; else fail "$2 (want HTTP $1)"; fi; }
+field(){ jq -r "$1" <<<"$BODY"; }
+has(){
+  local got
+  got="$(field "$1")"
+  if [[ "$got" == "$2" ]]; then pass "$3"; else echo "FAIL $3: $1 = [$got], want [$2]"; fails=$((fails+1)); fi
+}
+
+modpow(){
+  local b=$1 e=$2 m=$3 r=1
+  b=$(( b % m ))
+  while (( e > 0 )); do
+    (( e & 1 )) && r=$(( r * b % m ))
+    b=$(( b * b % m ))
+    e=$(( e >> 1 ))
+  done
+  echo "$r"
+}
+
+# nginx admits one submission POST per second (burst 5); pace like a human.
+submit(){
+  sleep 1.1
+  req "$1" POST /api/v1/submissions "$2"
+}
+
+wait_judged(){
+  local who=$1 id=$2 attempt=${3:-1}
+  for _ in $(seq 1 40); do
+    req "$who" GET "/api/v1/submissions/$id"
+    if [[ "$(field .submission.status)" == judged && "$(field .submission.attempt)" -ge "$attempt" ]]; then return 0; fi
+    sleep 1
+  done
+  echo "FAIL submission $id never judged: $BODY"
+  fails=$((fails+1))
+}
+
+iso(){ date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+A="alice_$RUN"; B="bob_$RUN"; C="carol_$RUN"; D="dave_$RUN"
+PW="correct-horse-battery"
+
+if [[ "${1:-}" == bootstrap ]]; then
+  req alice POST /api/v1/auth/register "{\"handle\":\"$A\",\"email\":\"$A@halmos.test\",\"password\":\"$PW\"}"
+  code 201 "register the admin-to-be"
+  exit $(( fails > 0 ))
+fi
+
+echo "== auth"
+req alice POST /api/v1/auth/login "{\"login\":\"$A\",\"password\":\"$PW\"}"
+code 200 "admin logs in"
+has .user.role admin "role was promoted"
+for u in "$B" "$C" "$D"; do
+  who="${u%%_*}"
+  req "$who" POST /api/v1/auth/register "{\"handle\":\"$u\",\"email\":\"$u@halmos.test\",\"password\":\"$PW\"}"
+  code 201 "register $who"
+done
+req eve POST /api/v1/auth/register "{\"handle\":\"$B\",\"email\":\"other_$RUN@halmos.test\",\"password\":\"$PW\"}"
+code 409 "duplicate handle is rejected"
+req eve POST /api/v1/auth/register "{\"handle\":\"x\",\"email\":\"bad\",\"password\":\"short\"}"
+code 400 "invalid registration is rejected"
+req eve POST /api/v1/auth/login "{\"login\":\"$B\",\"password\":\"wrong-password\"}"
+code 401 "wrong password is rejected"
+req bob GET /api/v1/me
+has .user.handle "$B" "session cookie identifies the user"
+
+echo "== authoring"
+P="e2e-$RUN-tower"
+SLUG="e2e-$RUN"
+req bob POST /api/v1/admin/problems "{\"slug\":\"$P\",\"title\":\"x\",\"statement_typst\":\"x\",\"kind\":\"numeric\"}"
+code 403 "members cannot author problems"
+req alice POST /api/v1/admin/problems "{\"slug\":\"$P\",\"title\":\"Modular Tower\",\"statement_typst\":\"Compute \$a^b mod p\$.\",\"kind\":\"numeric\",\"param_schema\":{\"a\":{\"type\":\"prime\",\"min\":24,\"max\":28}},\"solver_key\":\"modular_tower\"}"
+code 400 "unsatisfiable param_schema is rejected"
+req alice POST /api/v1/admin/problems "{\"slug\":\"$P\",\"title\":\"Modular Tower\",\"statement_typst\":\"Compute \$a^b mod p\$.\",\"kind\":\"numeric\",\"difficulty\":1200,\"tags\":[\"number-theory\"],\"param_schema\":{\"a\":{\"type\":\"int\",\"min\":2,\"max\":50},\"b\":{\"type\":\"int\",\"min\":1,\"max\":1000},\"p\":{\"type\":\"prime\",\"min\":1000,\"max\":100000}},\"solver_key\":\"modular_tower\"}"
+code 201 "admin creates a numeric problem"
+req alice PUT "/api/v1/admin/problems/$P/checkpoints/1" '{"label":"Sum","prompt_typst":"Closed form","master_expr":"n(n+1)/2 + a*n","variables":["n"],"points":3}'
+code 200 "admin adds a checkpoint"
+NOW="$(date +%s)"
+END=$(( NOW + 45 ))
+req alice POST /api/v1/admin/contests "{\"slug\":\"$SLUG\",\"title\":\"E2E Round\",\"starts_at\":\"$(iso $(( NOW - 60 )))\",\"ends_at\":\"$(iso $END)\",\"is_rated\":true,\"is_published\":true}"
+code 201 "admin creates a running contest"
+req alice PUT "/api/v1/admin/contests/$SLUG/problems/A" "{\"problem\":\"$P\",\"points\":100}"
+code 200 "problem A is added to the contest"
+
+echo "== contest"
+req bob POST "/api/v1/contests/$SLUG/register"
+code 200 "bob registers"
+req carol POST "/api/v1/contests/$SLUG/register"
+code 200 "carol registers"
+req bob POST "/api/v1/contests/$SLUG/register" "" -H "Origin: https://evil.example"
+code 403 "cross-origin POST is refused"
+req anon GET "/api/v1/contests/$SLUG"
+has '.contest.problems[0].slug' "$P" "started contest shows its problems"
+has .contest.status running "contest is running"
+req anon GET "/api/v1/problems/$P"
+has '.problem.instance' null "anonymous viewers get no instance"
+has '.problem.checkpoints[0].master_expr' null "reference expression is hidden"
+req bob GET "/api/v1/problems/$P"
+code 200 "bob opens the problem"
+BA="$(field .problem.instance.params.a)"; BB="$(field .problem.instance.params.b)"; BP="$(field .problem.instance.params.p)"
+req bob GET "/api/v1/problems/$P"
+has .problem.instance.params.a "$BA" "instance parameters are stable"
+req carol GET "/api/v1/problems/$P"
+CA="$(field .problem.instance.params.a)"; CB="$(field .problem.instance.params.b)"; CP="$(field .problem.instance.params.p)"
+
+submit bob "{\"problem\":\"$P\",\"payload\":\"1\"}"
+code 403 "practice submissions are closed while the contest runs"
+submit dave "{\"problem\":\"$P\",\"contest\":\"$SLUG\",\"payload\":\"1\"}"
+code 403 "unregistered users cannot submit"
+submit bob "{\"problem\":\"$P\",\"contest\":\"$SLUG\",\"kind\":\"proof\",\"payload\":\"x\"}"
+code 400 "numeric problems do not take proofs"
+
+submit bob "{\"problem\":\"$P\",\"contest\":\"$SLUG\",\"payload\":\"$(modpow "$BA" "$BB" "$BP")\"}"
+code 201 "bob submits the correct answer"
+S1="$(field .submission.id)"
+submit carol "{\"problem\":\"$P\",\"contest\":\"$SLUG\",\"payload\":\"$(( $(modpow "$CA" "$CB" "$CP") + 1 ))\"}"
+S2="$(field .submission.id)"
+submit carol "{\"problem\":\"$P\",\"contest\":\"$SLUG\",\"checkpoint\":1,\"payload\":\"(n^2+n)/2 + ${CA}n\"}"
+code 201 "carol submits a checkpoint"
+S3="$(field .submission.id)"
+submit bob "{\"problem\":\"$P\",\"contest\":\"$SLUG\",\"checkpoint\":1,\"payload\":\"n^2\"}"
+S4="$(field .submission.id)"
+
+wait_judged bob "$S1";   has .submission.verdict halmos "correct answer is a HALMOS"
+wait_judged carol "$S2"; has .submission.verdict wrong_answer "off-by-one answer is wrong"
+wait_judged carol "$S3"; has .submission.verdict halmos "equivalent closed form with carol's a is a HALMOS"
+wait_judged bob "$S4";   has '.submission.details.witness | has("n")' true "wrong closed form reports a witness"
+req carol GET "/api/v1/submissions/$S1"
+code 404 "users cannot read each other's submissions"
+req bob GET "/api/v1/submissions?contest=$SLUG"
+has '.submissions | length' 2 "bob lists his contest submissions"
+
+req anon GET "/api/v1/contests/$SLUG/standings"
+has '.rows[0].handle' "$B" "bob leads the live standings"
+has '.rows[0].score' 100 "a solved problem is worth its 100 points"
+has '.rows[1].handle' "$C" "carol is second"
+has '.rows[1].score' 42 "a 3/7 checkpoint earns 42 of 100 points"
+has '.rows[1].cells.A.wrong' 1 "carol's wrong final answer is counted"
+has '.rows[1].penalty' 0 "an unsolved problem adds no time penalty"
+
+WS="$(curl -sk --connect-to "$DOMAIN:443:nginx:443" --http1.1 --max-time 3 -o /dev/null -w '%{http_code}' \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+  -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H "Origin: $BASE" "$BASE/ws/events" || true)"
+if [[ "$WS" == 101 ]]; then pass "WebSocket upgrade through nginx"; else CODE=$WS; fail "WebSocket upgrade through nginx"; fi
+HSTS="$(curl -sk --connect-to "$DOMAIN:443:nginx:443" -D - -o /dev/null "$BASE/api/v1/contests" | tr -d '\r' | grep -ci '^strict-transport-security:' || true)"
+if [[ "$HSTS" == 1 ]]; then pass "security headers on API responses"; else CODE=""; fail "security headers on API responses"; fi
+
+echo "== finalize and ratings"
+req bob GET /api/v1/admin/plagiarism
+code 403 "members cannot moderate"
+req alice GET /api/v1/admin/plagiarism
+code 200 "admin lists plagiarism reports"
+while (( $(date +%s) <= END + 1 )); do sleep 1; done
+req alice POST "/api/v1/admin/contests/$SLUG/finalize"
+if [[ "$CODE" == 200 || ( "$CODE" == 409 && "$BODY" == *already* ) ]]; then pass "contest finalized"; else fail "contest finalized"; fi
+for _ in $(seq 1 40); do
+  req anon GET "/api/v1/users/$B"
+  [[ "$(field '.rating_history | length')" == 1 ]] && break
+  sleep 1
+done
+has '.rating_history | length' 1 "halmosd applied Elo-MMR"
+BR="$(field .user.rating)"
+req anon GET "/api/v1/users/$C"
+CR="$(field .user.rating)"
+if (( BR > 1500 && CR < 1500 && BR - 1500 == 1500 - CR )); then pass "zero-sum ratings: bob $BR, carol $CR"; else CODE=""; fail "zero-sum ratings: bob $BR, carol $CR"; fi
+req anon GET "/api/v1/leaderboard?limit=100"
+if jq -e --arg b "$B" --arg c "$C" '[.users[].handle] | (index($b) < index($c))' <<<"$BODY" >/dev/null; then pass "leaderboard orders by rating"; else fail "leaderboard orders by rating"; fi
+req anon GET "/api/v1/contests/$SLUG/standings"
+has .final true "standings are marked final"
+
+echo "== moderation and logout"
+req alice POST "/api/v1/admin/submissions/$S2/rejudge"
+code 202 "admin rejudges a submission"
+wait_judged carol "$S2" 2
+has .submission.attempt 2 "rejudge produced attempt 2"
+limited=0
+for _ in $(seq 1 10); do
+  req dave POST /api/v1/submissions '{}'
+  if [[ "$CODE" == 429 && "$(field .error.code)" == rate_limited ]]; then limited=1; break; fi
+done
+if (( limited )); then pass "submission bursts get a JSON 429 from nginx"; else fail "submission bursts get a JSON 429 from nginx"; fi
+req bob POST /api/v1/auth/logout
+code 204 "logout"
+req bob GET /api/v1/me
+code 401 "session is gone after logout"
+
+echo "e2e http: $fails failure(s)"
+exit $(( fails > 0 ))
