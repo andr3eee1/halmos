@@ -1,0 +1,236 @@
+# halmos.gg :: single-VPS production stack
+#
+# Target: Ubuntu 24.04 LTS, 4 vCPU, 8 GB RAM (memory caps below sum to ~6.5 GB,
+# leaving headroom for the kernel page cache Postgres relies on).
+#
+#   docker compose -f docker/docker-compose.yml up -d --build
+#
+# Networks:
+#   edge    : nginx <-> api. Has outbound internet (Stripe, LLM APIs).
+#   backend : api, judge-worker, postgres, redis. Internal-only, no egress,
+#             so the judge can never reach the internet.
+#
+# Image contracts (implemented in Phases 2-4):
+#   api          : built from /backend, listens on :8080, serves GET /healthz,
+#                  ships busybox `wget`, routes everything under /api/ and /ws/.
+#   judge-worker : built from /engine-cpp, binary /usr/local/bin/halmosd,
+#                  `halmosd --health` exits 0 when Redis and Postgres respond.
+#   frontend     : static build output in /frontend/dist, served by nginx.
+
+name: halmos
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+
+services:
+  nginx:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      HALMOS_DOMAIN: ${HALMOS_DOMAIN:?set HALMOS_DOMAIN in docker/.env}
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./nginx/snippets:/etc/nginx/snippets:ro
+      - ${LETSENCRYPT_DIR:-./certs}:/etc/letsencrypt:ro
+      - ${ACME_WEBROOT:-./acme}:/var/www/certbot:ro
+      - ../frontend/dist:/usr/share/nginx/html:ro
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256m
+    networks: [edge]
+    logging: *logging
+
+  api:
+    <<: *hardening
+    build:
+      context: ../backend
+    image: halmos/api:${HALMOS_VERSION:-latest}
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      HALMOS_ENV: production
+      HTTP_ADDR: ":8080"
+      PUBLIC_ORIGIN: https://${HALMOS_DOMAIN}
+      DATABASE_URL: postgres://halmos_api:${HALMOS_API_DB_PASSWORD:?set HALMOS_API_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-halmos}?sslmode=disable
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
+      JUDGE_QUEUE_KEY: halmos:judge:queue
+      SEED_HMAC_KEY: ${SEED_HMAC_KEY:?set SEED_HMAC_KEY}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 768m
+          pids: 256
+    networks: [edge, backend]
+    logging: *logging
+
+  judge-worker:
+    <<: *hardening
+    build:
+      context: ../engine-cpp
+    image: halmos/halmosd:${HALMOS_VERSION:-latest}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://halmos_judge:${HALMOS_JUDGE_DB_PASSWORD:?set HALMOS_JUDGE_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-halmos}?sslmode=disable
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      JUDGE_QUEUE_KEY: halmos:judge:queue
+      HALMOSD_WORKERS: ${HALMOSD_WORKERS:-3}
+      HALMOSD_FIELD_PRIME: "1000000007"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/halmosd", "--health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.00"
+          memory: 2g
+          pids: 128
+    networks: [backend]
+    logging: *logging
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    shm_size: 512m
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-halmos}
+      POSTGRES_USER: ${POSTGRES_USER:-halmos_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      # Unix socket stays `trust` (init scripts, `compose exec` admin); every
+      # TCP connection, including 127.0.0.1 inside this container, needs SCRAM.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8 --data-checksums --auth-local=trust --auth-host=scram-sha-256"
+      HALMOS_API_DB_PASSWORD: ${HALMOS_API_DB_PASSWORD}
+      HALMOS_JUDGE_DB_PASSWORD: ${HALMOS_JUDGE_DB_PASSWORD:?set HALMOS_JUDGE_DB_PASSWORD}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-3GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-8MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-256MB}
+      - -c
+      - max_connections=100
+      - -c
+      - wal_compression=on
+      - -c
+      - max_wal_size=2GB
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - log_min_duration_statement=500ms
+      - -c
+      - log_lock_waits=on
+      - -c
+      - password_encryption=scram-sha-256
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./postgres/roles.sh:/docker-entrypoint-initdb.d/02-roles.sh:ro
+    healthcheck:
+      # TCP (-h 127.0.0.1) on purpose: during initdb the bootstrap server only
+      # listens on the unix socket, so this stays red until init scripts finish.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.50"
+          memory: 2560m
+    networks: [backend]
+    logging: *logging
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - /usr/local/etc/redis/redis.conf
+      - --requirepass
+      - ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redisdata:/data
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 1g
+    networks: [backend]
+    logging: *logging
+
+networks:
+  edge:
+    driver: bridge
+  backend:
+    driver: bridge
+    internal: true
+
+volumes:
+  pgdata:
+  redisdata:

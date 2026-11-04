@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint shell scripts
+        run: shellcheck --severity=warning init_repo.sh docker/scripts/*.sh docker/postgres/roles.sh
+
+  compose:
+    name: compose config
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate throwaway secrets
+        run: bash docker/scripts/gen-secrets.sh ci.halmos.test
+      - name: Validate docker-compose.yml
+        run: docker compose -f docker/docker-compose.yml config --quiet
+
+  nginx:
+    name: nginx config
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Self-signed certificate
+        run: bash docker/scripts/gen-dev-certs.sh ci.halmos.test
+      - name: nginx -t
+        # api is resolved at config load; map it to loopback since no API runs here.
+        run: |
+          docker run --rm \
+            --add-host api:127.0.0.1 \
+            -e HALMOS_DOMAIN=ci.halmos.test \
+            -v "$PWD/docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            -v "$PWD/docker/nginx/templates:/etc/nginx/templates:ro" \
+            -v "$PWD/docker/nginx/snippets:/etc/nginx/snippets:ro" \
+            -v "$PWD/docker/certs:/etc/letsencrypt:ro" \
+            nginx:1.28-alpine nginx -t
+
+  schema:
+    name: postgres schema + smoke test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate throwaway secrets
+        run: bash docker/scripts/gen-secrets.sh ci.halmos.test
+      - name: Start postgres (runs schema.sql and roles.sh)
+        run: docker compose -f docker/docker-compose.yml up -d --wait postgres
+      - name: Smoke test
+        run: |
+          docker compose -f docker/docker-compose.yml exec -T postgres \
+            sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+            < docker/postgres/tests/smoke.sql
+      - name: Postgres logs
+        if: failure()
+        run: docker compose -f docker/docker-compose.yml logs postgres
+      - name: Tear down
+        if: always()
+        run: docker compose -f docker/docker-compose.yml down -v
