@@ -20,7 +20,8 @@ func (s *Server) finalize(ctx context.Context, cid int64) (int, error) {
 	defer tx.Rollback(ctx)
 	var ended, applied, rated bool
 	if err := tx.QueryRow(ctx, `
-		SELECT ends_at <= now(), ratings_applied_at IS NOT NULL, is_rated FROM contests WHERE id = $1 FOR UPDATE`, cid).
+		SELECT ends_at <= now(), ratings_applied_at IS NOT NULL, is_rated
+		  FROM contests WHERE id = $1 FOR UPDATE`, cid).
 		Scan(&ended, &applied, &rated); err != nil {
 		return 0, pgError(err)
 	}
@@ -40,7 +41,8 @@ func (s *Server) finalize(ctx context.Context, cid int64) (int, error) {
 	for _, r := range rows {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO contest_results (contest_id, user_id, rank, score, penalty_seconds, solved)
-			VALUES ($1, $2, $3, $4, $5, $6)`, cid, r.UserID, r.Rank, r.Score, r.Penalty, r.Solved); err != nil {
+			VALUES ($1, $2, $3, $4, $5, $6)`,
+			cid, r.UserID, r.Rank, r.Score, r.Penalty, r.Solved); err != nil {
 			return 0, pgError(err)
 		}
 	}
@@ -82,7 +84,9 @@ func (s *Server) finalizeDue(ctx context.Context) {
 		 WHERE c.is_published AND c.ends_at <= now() AND c.ratings_applied_at IS NULL
 		   AND NOT EXISTS (SELECT 1 FROM contest_results r WHERE r.contest_id = c.id)
 		   AND EXISTS (SELECT 1 FROM submissions s WHERE s.contest_id = c.id AND s.kind <> 'proof')
-		   AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.contest_id = c.id AND s.kind <> 'proof' AND s.status <> 'judged')`)
+		   AND NOT EXISTS (SELECT 1 FROM submissions s
+		                    WHERE s.contest_id = c.id AND s.kind <> 'proof'
+		                      AND s.status <> 'judged')`)
 	if err != nil {
 		s.log.Error("finalize scan", "err", err)
 		return

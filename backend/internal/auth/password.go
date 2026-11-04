@@ -55,7 +55,11 @@ func VerifyPassword(pw, encoded string) (bool, error) {
 	}
 	var m, t uint32
 	var p uint8
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &m, &t, &p); err != nil || m == 0 || m > 1<<20 || t == 0 || t > 16 || p == 0 {
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &m, &t, &p); err != nil || m == 0 ||
+		m > 1<<20 ||
+		t == 0 ||
+		t > 16 ||
+		p == 0 {
 		return false, errors.New("bad argon2 parameters")
 	}
 	salt, err := b64.DecodeString(parts[4])

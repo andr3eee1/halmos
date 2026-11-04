@@ -43,20 +43,29 @@ type Board struct {
 	RDB *redis.Client
 }
 
-func rowsKey(cid int64, view string) string { return fmt.Sprintf("halmos:board:%d:%s", cid, view) }
-func builtKey(cid int64) string             { return fmt.Sprintf("halmos:board:%d:built", cid) }
+func rowsKey(cid int64, view string) string {
+	return fmt.Sprintf("halmos:board:%d:%s", cid, view)
+}
+
+func builtKey(cid int64) string {
+	return fmt.Sprintf("halmos:board:%d:built", cid)
+}
 
 func LoadMeta(ctx context.Context, db *pgxpool.Pool, cid int64) (Meta, error) {
 	m := Meta{ID: cid}
-	err := db.QueryRow(ctx,
-		`SELECT starts_at, ends_at, freeze_at, wrong_penalty_seconds FROM contests WHERE id = $1`, cid).
+	err := db.QueryRow(
+		ctx,
+		`SELECT starts_at, ends_at, freeze_at, wrong_penalty_seconds FROM contests WHERE id = $1`,
+		cid,
+	).
 		Scan(&m.Start, &m.End, &m.Freeze, &m.Penalty)
 	if err != nil {
 		return m, err
 	}
 	rows, err := db.Query(ctx, `
 		SELECT cp.problem_id, cp.label, cp.points,
-		       CASE WHEN p.kind = 'numeric' THEN 'numeric' WHEN p.kind = 'expression' THEN 'expression' ELSE 'proof' END
+		       CASE WHEN p.kind IN ('numeric', 'expression') THEN p.kind::text
+		            ELSE 'proof' END
 		  FROM contest_problems cp JOIN problems p ON p.id = cp.problem_id
 		 WHERE cp.contest_id = $1 ORDER BY cp.label`, cid)
 	if err != nil {
@@ -75,14 +84,20 @@ func LoadMeta(ctx context.Context, db *pgxpool.Pool, cid int64) (Meta, error) {
 
 // LoadSubs reads judged-or-pending answer/checkpoint submissions before cutoff;
 // userID 0 means every contestant.
-func LoadSubs(ctx context.Context, db *pgxpool.Pool, cid, userID int64, cutoff time.Time) ([]Sub, error) {
+func LoadSubs(
+	ctx context.Context,
+	db *pgxpool.Pool,
+	cid, userID int64,
+	cutoff time.Time,
+) ([]Sub, error) {
 	rows, err := db.Query(ctx, `
 		SELECT s.user_id, u.handle, s.problem_id, s.kind::text, COALESCE(s.checkpoint_id, 0),
 		       COALESCE(k.points, 0), COALESCE(s.verdict::text, ''), s.created_at
 		  FROM submissions s
 		  JOIN users u ON u.id = s.user_id
 		  LEFT JOIN problem_checkpoints k ON k.id = s.checkpoint_id
-		 WHERE s.contest_id = $1 AND s.created_at < $2 AND s.kind <> 'proof' AND ($3 = 0 OR s.user_id = $3)
+		 WHERE s.contest_id = $1 AND s.created_at < $2 AND s.kind <> 'proof'
+		   AND ($3 = 0 OR s.user_id = $3)
 		 ORDER BY s.created_at, s.id`, cid, cutoff, userID)
 	if err != nil {
 		return nil, err
@@ -91,7 +106,9 @@ func LoadSubs(ctx context.Context, db *pgxpool.Pool, cid, userID int64, cutoff t
 	var out []Sub
 	for rows.Next() {
 		var s Sub
-		if err := rows.Scan(&s.UserID, &s.Handle, &s.ProblemID, &s.Kind, &s.CheckpointID, &s.CheckpointPoints, &s.Verdict, &s.At); err != nil {
+		err := rows.Scan(&s.UserID, &s.Handle, &s.ProblemID, &s.Kind, &s.CheckpointID,
+			&s.CheckpointPoints, &s.Verdict, &s.At)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, s)

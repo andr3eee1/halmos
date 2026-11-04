@@ -89,12 +89,26 @@ func (s *Server) adminCreateProblem(w http.ResponseWriter, r *http.Request) erro
 	if err := b.validate(); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(r.Context(), `
-		INSERT INTO problems (slug, title, statement_typst, kind, difficulty, tags, param_schema, solver_key,
-		                      template_version, time_limit_ms, author_id, is_public)
+	_, err = s.db.Exec(
+		r.Context(),
+		`
+		INSERT INTO problems (slug, title, statement_typst, kind, difficulty, tags,
+		                      param_schema, solver_key, template_version,
+		                      time_limit_ms, author_id, is_public)
 		VALUES ($1, $2, $3, $4::problem_kind, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)`,
-		b.Slug, b.Title, b.StatementTypst, b.Kind, b.Difficulty, b.Tags, string(b.ParamSchema), b.SolverKey,
-		b.TemplateVersion, b.TimeLimitMs, u.ID, b.IsPublic)
+		b.Slug,
+		b.Title,
+		b.StatementTypst,
+		b.Kind,
+		b.Difficulty,
+		b.Tags,
+		string(b.ParamSchema),
+		b.SolverKey,
+		b.TemplateVersion,
+		b.TimeLimitMs,
+		u.ID,
+		b.IsPublic,
+	)
 	if err != nil {
 		return pgError(err)
 	}
@@ -116,12 +130,27 @@ func (s *Server) adminUpdateProblem(w http.ResponseWriter, r *http.Request) erro
 	if err := b.validate(); err != nil {
 		return err
 	}
-	tag, err := s.db.Exec(r.Context(), `
-		UPDATE problems SET title = $2, statement_typst = $3, kind = $4::problem_kind, difficulty = $5, tags = $6,
-		       param_schema = $7::jsonb, solver_key = $8, template_version = $9, time_limit_ms = $10, is_public = $11
+	tag, err := s.db.Exec(
+		r.Context(),
+		`
+		UPDATE problems
+		   SET title = $2, statement_typst = $3, kind = $4::problem_kind,
+		       difficulty = $5, tags = $6, param_schema = $7::jsonb,
+		       solver_key = $8, template_version = $9, time_limit_ms = $10,
+		       is_public = $11
 		 WHERE slug = $1`,
-		b.Slug, b.Title, b.StatementTypst, b.Kind, b.Difficulty, b.Tags, string(b.ParamSchema), b.SolverKey,
-		b.TemplateVersion, b.TimeLimitMs, b.IsPublic)
+		b.Slug,
+		b.Title,
+		b.StatementTypst,
+		b.Kind,
+		b.Difficulty,
+		b.Tags,
+		string(b.ParamSchema),
+		b.SolverKey,
+		b.TemplateVersion,
+		b.TimeLimitMs,
+		b.IsPublic,
+	)
 	if err != nil {
 		return pgError(err)
 	}
@@ -162,11 +191,15 @@ func (s *Server) adminPutCheckpoint(w http.ResponseWriter, r *http.Request) erro
 		}
 	}
 	tag, err := s.db.Exec(r.Context(), `
-		INSERT INTO problem_checkpoints (problem_id, ordinal, label, prompt_typst, master_expr, variables, points)
+		INSERT INTO problem_checkpoints (problem_id, ordinal, label, prompt_typst,
+		                                 master_expr, variables, points)
 		SELECT id, $2, $3, $4, $5, $6, $7 FROM problems WHERE slug = $1
 		ON CONFLICT (problem_id, ordinal) DO UPDATE
-		   SET label = EXCLUDED.label, prompt_typst = EXCLUDED.prompt_typst, master_expr = EXCLUDED.master_expr,
-		       variables = EXCLUDED.variables, points = EXCLUDED.points`,
+		   SET label = EXCLUDED.label,
+		       prompt_typst = EXCLUDED.prompt_typst,
+		       master_expr = EXCLUDED.master_expr,
+		       variables = EXCLUDED.variables,
+		       points = EXCLUDED.points`,
 		r.PathValue("slug"), ordinal, b.Label, b.PromptTypst, b.MasterExpr, b.Variables, b.Points)
 	if err != nil {
 		return pgError(err)
@@ -218,12 +251,24 @@ func (s *Server) adminCreateContest(w http.ResponseWriter, r *http.Request) erro
 	if err := b.validate(); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(r.Context(), `
-		INSERT INTO contests (slug, title, description_typst, starts_at, ends_at, freeze_at, wrong_penalty_seconds,
-		                      is_rated, is_published, created_by)
+	_, err = s.db.Exec(
+		r.Context(),
+		`
+		INSERT INTO contests (slug, title, description_typst, starts_at, ends_at,
+		                      freeze_at, wrong_penalty_seconds, is_rated,
+		                      is_published, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		b.Slug, b.Title, b.DescriptionTypst, b.StartsAt, b.EndsAt, b.FreezeAt, *b.WrongPenaltySeconds,
-		b.IsRated, b.IsPublished, u.ID)
+		b.Slug,
+		b.Title,
+		b.DescriptionTypst,
+		b.StartsAt,
+		b.EndsAt,
+		b.FreezeAt,
+		*b.WrongPenaltySeconds,
+		b.IsRated,
+		b.IsPublished,
+		u.ID,
+	)
 	if err != nil {
 		return pgError(err)
 	}
@@ -244,12 +289,24 @@ func (s *Server) adminUpdateContest(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	var id int64
-	err := s.db.QueryRow(r.Context(), `
-		UPDATE contests SET title = $2, description_typst = $3, starts_at = $4, ends_at = $5, freeze_at = $6,
-		       wrong_penalty_seconds = $7, is_rated = $8, is_published = $9
+	err := s.db.QueryRow(
+		r.Context(),
+		`
+		UPDATE contests
+		   SET title = $2, description_typst = $3, starts_at = $4, ends_at = $5,
+		       freeze_at = $6, wrong_penalty_seconds = $7, is_rated = $8,
+		       is_published = $9
 		 WHERE slug = $1 AND ratings_applied_at IS NULL RETURNING id`,
-		b.Slug, b.Title, b.DescriptionTypst, b.StartsAt, b.EndsAt, b.FreezeAt, *b.WrongPenaltySeconds,
-		b.IsRated, b.IsPublished).Scan(&id)
+		b.Slug,
+		b.Title,
+		b.DescriptionTypst,
+		b.StartsAt,
+		b.EndsAt,
+		b.FreezeAt,
+		*b.WrongPenaltySeconds,
+		b.IsRated,
+		b.IsPublished,
+	).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNotFound("no such contest, or its ratings are already applied")
 	}
@@ -280,8 +337,11 @@ func (s *Server) adminPutContestProblem(w http.ResponseWriter, r *http.Request) 
 	var cid int64
 	err := s.db.QueryRow(r.Context(), `
 		INSERT INTO contest_problems (contest_id, problem_id, label, points)
-		SELECT c.id, p.id, $3, $4 FROM contests c, problems p WHERE c.slug = $1 AND p.slug = $2
-		ON CONFLICT (contest_id, problem_id) DO UPDATE SET label = EXCLUDED.label, points = EXCLUDED.points
+		SELECT c.id, p.id, $3, $4
+		  FROM contests c, problems p
+		 WHERE c.slug = $1 AND p.slug = $2
+		ON CONFLICT (contest_id, problem_id) DO UPDATE
+		   SET label = EXCLUDED.label, points = EXCLUDED.points
 		RETURNING contest_id`,
 		r.PathValue("slug"), b.Problem, r.PathValue("label"), b.Points).Scan(&cid)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -293,7 +353,17 @@ func (s *Server) adminPutContestProblem(w http.ResponseWriter, r *http.Request) 
 	if err := s.board.Invalidate(r.Context(), cid); err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"contest_problem": map[string]any{"label": r.PathValue("label"), "problem": b.Problem, "points": b.Points}})
+	writeJSON(
+		w,
+		http.StatusOK,
+		map[string]any{
+			"contest_problem": map[string]any{
+				"label":   r.PathValue("label"),
+				"problem": b.Problem,
+				"points":  b.Points,
+			},
+		},
+	)
 	return nil
 }
 
@@ -310,7 +380,11 @@ func (s *Server) adminFinalizeContest(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"finalized": true, "contestants": n, "ratings_queued": c.Rated && n > 0})
+	writeJSON(
+		w,
+		http.StatusOK,
+		map[string]any{"finalized": true, "contestants": n, "ratings_queued": c.Rated && n > 0},
+	)
 	return nil
 }
 
@@ -324,8 +398,12 @@ func (s *Server) adminRejudge(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return errNotFound("no such submission")
 	}
-	tag, err := s.db.Exec(r.Context(),
-		`UPDATE submissions SET status = 'queued' WHERE id = $1 AND status = 'judged' AND kind <> 'proof'`, id)
+	tag, err := s.db.Exec(
+		r.Context(),
+		`UPDATE submissions SET status = 'queued'
+		  WHERE id = $1 AND status = 'judged' AND kind <> 'proof'`,
+		id,
+	)
 	if err != nil {
 		return pgError(err)
 	}
@@ -333,7 +411,11 @@ func (s *Server) adminRejudge(w http.ResponseWriter, r *http.Request) error {
 		return errConflict("submission does not exist, is not judged yet, or is a proof")
 	}
 	s.enqueue(r.Context(), id)
-	writeJSON(w, http.StatusAccepted, map[string]any{"submission": map[string]any{"id": id, "status": "queued"}})
+	writeJSON(
+		w,
+		http.StatusAccepted,
+		map[string]any{"submission": map[string]any{"id": id, "status": "queued"}},
+	)
 	return nil
 }
 
@@ -359,12 +441,14 @@ func (s *Server) adminListPlagiarism(w http.ResponseWriter, r *http.Request) err
 	}
 	limit, offset := pageParams(r)
 	rows, err := s.db.Query(r.Context(), `
-		SELECT pr.id, p.slug, pr.submission_a, ua.handle, pr.submission_b, ub.handle, pr.tree_edit_distance,
-		       pr.similarity, pr.status::text, pr.created_at
+		SELECT pr.id, p.slug, pr.submission_a, ua.handle, pr.submission_b, ub.handle,
+		       pr.tree_edit_distance, pr.similarity, pr.status::text, pr.created_at
 		  FROM plagiarism_reports pr
 		  JOIN problems p ON p.id = pr.problem_id
-		  JOIN submissions sa ON sa.id = pr.submission_a JOIN users ua ON ua.id = sa.user_id
-		  JOIN submissions sb ON sb.id = pr.submission_b JOIN users ub ON ub.id = sb.user_id
+		  JOIN submissions sa ON sa.id = pr.submission_a
+		  JOIN users ua ON ua.id = sa.user_id
+		  JOIN submissions sb ON sb.id = pr.submission_b
+		  JOIN users ub ON ub.id = sb.user_id
 		 WHERE pr.status::text = $1
 		 ORDER BY pr.similarity DESC, pr.id LIMIT $2 OFFSET $3`, status, limit, offset)
 	if err != nil {
@@ -372,7 +456,18 @@ func (s *Server) adminListPlagiarism(w http.ResponseWriter, r *http.Request) err
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (report, error) {
 		var x report
-		err := row.Scan(&x.ID, &x.Problem, &x.SubA, &x.HandleA, &x.SubB, &x.HandleB, &x.Distance, &x.Similarity, &x.Status, &x.CreatedAt)
+		err := row.Scan(
+			&x.ID,
+			&x.Problem,
+			&x.SubA,
+			&x.HandleA,
+			&x.SubB,
+			&x.HandleB,
+			&x.Distance,
+			&x.Similarity,
+			&x.Status,
+			&x.CreatedAt,
+		)
 		return x, err
 	})
 	if err != nil {
@@ -401,7 +496,8 @@ func (s *Server) adminReviewPlagiarism(w http.ResponseWriter, r *http.Request) e
 		return errNotFound("no such report")
 	}
 	tag, err := s.db.Exec(r.Context(), `
-		UPDATE plagiarism_reports SET status = $2::plagiarism_status, reviewed_by = $3, reviewed_at = now()
+		UPDATE plagiarism_reports
+		   SET status = $2::plagiarism_status, reviewed_by = $3, reviewed_at = now()
 		 WHERE id = $1`, id, b.Status, u.ID)
 	if err != nil {
 		return pgError(err)
@@ -409,6 +505,10 @@ func (s *Server) adminReviewPlagiarism(w http.ResponseWriter, r *http.Request) e
 	if tag.RowsAffected() == 0 {
 		return errNotFound("no such report")
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"report": map[string]any{"id": id, "status": b.Status}})
+	writeJSON(
+		w,
+		http.StatusOK,
+		map[string]any{"report": map[string]any{"id": id, "status": b.Status}},
+	)
 	return nil
 }

@@ -11,33 +11,49 @@ import (
 // independent Python implementation of the spec.
 func TestGoldenVectors(t *testing.T) {
 	s := Derive([]byte("test-key"), 42, 7, 1)
-	if got := hex.EncodeToString(s); got != "93ef831f92a81821a21e496fd1717b714e3c6743150b7fe8d591fa1e3de6eb34" {
+	wantSeed := "93ef831f92a81821a21e496fd1717b71" + "4e3c6743150b7fe8d591fa1e3de6eb34"
+	if got := hex.EncodeToString(s); got != wantSeed {
 		t.Fatalf("Derive = %s", got)
 	}
-	schema := `{"a":{"type":"int","min":2,"max":50},"p":{"type":"prime","min":1000,"max":100000},"c":{"type":"int","min":1,"max":100,"coprime_with":"p"}}`
+
+	schema := `{
+		"a": {"type": "int", "min": 2, "max": 50},
+		"p": {"type": "prime", "min": 1000, "max": 100000},
+		"c": {"type": "int", "min": 1, "max": 100, "coprime_with": "p"}
+	}`
 	got, err := Expand([]byte(schema), s)
 	if err != nil || got != `{"a":49,"c":63,"p":34673}` {
 		t.Fatalf("Expand = %s, %v", got, err)
 	}
+
 	seq := make([]byte, 32)
 	for i := range seq {
 		seq[i] = byte(i)
 	}
-	cases := map[string]string{
-		`{"z":{"type":"int","min":-1000000000000000000,"max":1000000000000000000}}`:   `{"z":513504634859855074}`,
-		`{"big":{"type":"prime","min":100000000000000000,"max":1000000000000000000}}`: `{"big":973674465453422563}`,
-		`{"k":{"type":"int","min":5,"max":5}}`:                                        `{"k":5}`,
-		`{}`:                                                                          `{}`,
+	cases := []struct{ schema, want string }{
+		{
+			`{"z": {"type": "int", "min": -1000000000000000000, "max": 1000000000000000000}}`,
+			`{"z":513504634859855074}`,
+		},
+		{
+			`{"big": {"type": "prime", "min": 100000000000000000, "max": 1000000000000000000}}`,
+			`{"big":973674465453422563}`,
+		},
+		{`{"k": {"type": "int", "min": 5, "max": 5}}`, `{"k":5}`},
+		{`{}`, `{}`},
 	}
-	for in, want := range cases {
-		if got, err := Expand([]byte(in), seq); err != nil || got != want {
-			t.Errorf("Expand(%s) = %s, %v; want %s", in, got, err, want)
+	for _, c := range cases {
+		if got, err := Expand([]byte(c.schema), seq); err != nil || got != c.want {
+			t.Errorf("Expand(%s) = %s, %v; want %s", c.schema, got, err, c.want)
 		}
 	}
 }
 
 func TestRangesAndDeterminism(t *testing.T) {
-	schema := []byte(`{"x":{"type":"int","min":-3,"max":3},"q":{"type":"prime","min":2,"max":30}}`)
+	schema := []byte(`{
+		"x": {"type": "int", "min": -3, "max": 3},
+		"q": {"type": "prime", "min": 2, "max": 30}
+	}`)
 	for u := int64(1); u <= 200; u++ {
 		s := Derive([]byte("k"), u, 1, 1)
 		a, err := Expand(schema, s)
@@ -73,7 +89,10 @@ func TestSchemaErrors(t *testing.T) {
 		`{"a":{"type":"int","min":1.5,"max":2}}`,
 		`{"a":{"type":"int","min":1,"max":2000000000000000000}}`,
 		`{"a":{"type":"int","min":1,"max":9,"coprime_with":"zz"}}`,
-		`{"a":{"type":"int","min":1,"max":9,"coprime_with":"b"},"b":{"type":"int","min":1,"max":9,"coprime_with":"a"}}`,
+		`{
+			"a": {"type": "int", "min": 1, "max": 9, "coprime_with": "b"},
+			"b": {"type": "int", "min": 1, "max": 9, "coprime_with": "a"}
+		}`,
 		`{"a":{"type":"int","max":9}}`,
 	}
 	for _, in := range bad {
@@ -81,7 +100,8 @@ func TestSchemaErrors(t *testing.T) {
 			t.Errorf("Expand(%s) = %s; want error", in, out)
 		}
 	}
-	if _, err := Expand([]byte(`{}`), []byte("short")); err == nil || !strings.Contains(err.Error(), "32 bytes") {
+	if _, err := Expand([]byte(`{}`), []byte("short")); err == nil ||
+		!strings.Contains(err.Error(), "32 bytes") {
 		t.Errorf("short seed accepted: %v", err)
 	}
 }
