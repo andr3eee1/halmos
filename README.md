@@ -8,7 +8,7 @@ Competitive mathematics with automated proof judging. A perfect 7/7 verdict is a
 |---|---|
 | `docker/` | Production `docker-compose.yml`, nginx, Redis config, PostgreSQL schema + roles, helper scripts |
 | `engine-cpp/` | C++20 judge daemon `halmosd`: seeds, AST + Schwartz-Zippel, Zhang-Shasha, Elo-MMR |
-| `backend/` | API, migrations, Redis submission queue (Phase 3) |
+| `backend/` | Go API: auth, seeded problem instances, contests, submissions → Redis queue, live standings, finalization |
 | `frontend/` | Contest arena and leaderboard (Phase 4) |
 | `.github/workflows/ci.yml` | Shellcheck, compose, `nginx -t`, schema smoke test, engine unit tests (ASan/UBSan), engine end-to-end test |
 
@@ -20,7 +20,17 @@ bash docker/scripts/gen-dev-certs.sh          # self-signed cert until certbot r
 docker compose -f docker/docker-compose.yml up -d --wait postgres redis
 ```
 
-`judge-worker` can be added to that command now. The full stack (`up -d --build`) also needs the `api` image from Phase 3.
+Full stack (nginx serves `frontend/dist`, which Phase 4 fills):
+
+```bash
+docker compose -f docker/docker-compose.yml up -d --build --wait
+```
+
+Make the first admin after registering through the API:
+
+```bash
+docker compose -f docker/docker-compose.yml exec api /app/api promote <handle> admin
+```
 
 Schema smoke test (runs in a rolled-back transaction):
 
@@ -68,3 +78,24 @@ docker run --rm halmos/halmosd check 'n(n+1)(2n+1)/6' '(2n^3+3n^2+n)/6' n
 Tuning (optional env): `HALMOSD_WORKERS` (3), `HALMOSD_SZ_TRIALS` (24), `HALMOSD_PLAG_MIN_NODES` (15), `HALMOSD_PLAG_SIMILARITY` (0.9), `HALMOSD_PLAG_WINDOW` (300), `HALMOSD_ELO_BETA` (200), `HALMOSD_ELO_SIG_LIMIT` (80).
 
 End-to-end test against the running stack: `bash engine-cpp/tests/integration.sh`.
+
+## API (`backend/`)
+
+JSON over `/api/v1`, session cookie `halmos_session` (HttpOnly, Secure, SameSite=Lax, 30-day sliding). State-changing requests with a foreign `Origin` are refused. Errors are `{"error":{"code","message"}}`, including nginx rate-limit rejections (429).
+
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /auth/register` `{handle,email,password}` · `POST /auth/login` `{login,password}` · `POST /auth/logout` · `GET /me` |
+| Users | `GET /users/{handle}` (profile + rating history) · `GET /leaderboard` |
+| Problems | `GET /problems?tag=` · `GET /problems/{slug}` (signed in: creates and returns your seeded `instance.params`) |
+| Contests | `GET /contests` · `GET /contests/{slug}` · `POST`/`DELETE /contests/{slug}/register` · `GET /contests/{slug}/standings` |
+| Submissions | `POST /submissions` `{problem, contest?, checkpoint?, kind?, payload}` · `GET /submissions?problem=&contest=` · `GET /submissions/{id}` |
+| Setters/admins | `POST /admin/problems` · `PUT /admin/problems/{slug}` · `PUT /admin/problems/{slug}/checkpoints/{n}` · `POST /admin/contests` · `PUT /admin/contests/{slug}` · `PUT /admin/contests/{slug}/problems/{label}` |
+| Admins | `POST /admin/contests/{slug}/finalize` · `POST /admin/submissions/{id}/rejudge` · `GET /admin/plagiarism` · `POST /admin/plagiarism/{id}` `{status}` |
+| Live | `GET /ws/events` (WebSocket): your verdicts, `standings` pings, rating updates |
+
+Scoring (`internal/standings`): each contest problem earns 0–7. On numeric problems, a HALMOS final answer gives 7 and checkpoints alone are capped at 6. On expression problems, checkpoint points add up to at most 7. Proof problems score 0 until proofs are graded. Contest points are `floor(score7 × points / 7)`. Solved problems add penalty: seconds from the start plus `wrong_penalty_seconds` per earlier wrong answer. The public scoreboard stops at `freeze_at` while the contest runs. Once a contest ends and every submission is judged, the API writes `contest_results` and queues rated contests for Elo-MMR.
+
+Optional env: `SUBMIT_PER_MINUTE` (12), `BACKGROUND_INTERVAL_SECONDS` (30), `HALMOS_ENV=development` (drops the Secure cookie flag).
+
+Full-stack end-to-end test through nginx (60 checks, from authoring to ratings): `bash backend/tests/e2e.sh`.

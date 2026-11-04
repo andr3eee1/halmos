@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Lint shell scripts
-        run: shellcheck --severity=warning init_repo.sh docker/scripts/*.sh docker/postgres/roles.sh engine-cpp/tests/integration.sh
+        run: shellcheck --severity=warning init_repo.sh docker/scripts/*.sh docker/postgres/roles.sh engine-cpp/tests/integration.sh backend/tests/*.sh
 
   compose:
     name: compose config
@@ -97,6 +97,39 @@ jobs:
         run: bash docker/scripts/gen-secrets.sh ci.halmos.test
       - name: Integration test
         run: bash engine-cpp/tests/integration.sh
+      - name: Tear down
+        if: always()
+        run: docker compose -f docker/docker-compose.yml down -v
+
+  backend:
+    name: backend vet + unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: gofmt
+        working-directory: backend
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: go vet
+        working-directory: backend
+        run: go vet ./...
+      - name: go test
+        working-directory: backend
+        run: go test -race ./...
+
+  e2e:
+    name: full-stack end-to-end (nginx + api + halmosd)
+    runs-on: ubuntu-24.04
+    needs: [backend, engine-integration]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Generate throwaway secrets
+        run: bash docker/scripts/gen-secrets.sh ci.halmos.test
+      - name: End-to-end test
+        run: bash backend/tests/e2e.sh
       - name: Tear down
         if: always()
         run: docker compose -f docker/docker-compose.yml down -v
