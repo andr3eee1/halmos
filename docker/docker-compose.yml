@@ -13,8 +13,9 @@
 # Image contracts (implemented in Phases 2-4):
 #   api          : built from /backend, listens on :8080, serves GET /healthz,
 #                  ships busybox `wget`, routes everything under /api/ and /ws/.
-#   judge-worker : built from /engine-cpp, binary /usr/local/bin/halmosd,
-#                  `halmosd --health` exits 0 when Redis and Postgres respond.
+#   judge-worker : built from /engine-cpp (halmosd). Pops submission ids from
+#                  JUDGE_QUEUE_KEY and contest ids from RATING_QUEUE_KEY,
+#                  publishes verdict/rating events on EVENTS_CHANNEL.
 #   frontend     : static build output in /frontend/dist, served by nginx.
 
 name: halmos
@@ -84,6 +85,8 @@ services:
       DATABASE_URL: postgres://halmos_api:${HALMOS_API_DB_PASSWORD:?set HALMOS_API_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-halmos}?sslmode=disable
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
       JUDGE_QUEUE_KEY: halmos:judge:queue
+      RATING_QUEUE_KEY: halmos:rating:queue
+      EVENTS_CHANNEL: halmos:events
       SEED_HMAC_KEY: ${SEED_HMAC_KEY:?set SEED_HMAC_KEY}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
     healthcheck:
@@ -118,8 +121,9 @@ services:
       DATABASE_URL: postgres://halmos_judge:${HALMOS_JUDGE_DB_PASSWORD:?set HALMOS_JUDGE_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-halmos}?sslmode=disable
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       JUDGE_QUEUE_KEY: halmos:judge:queue
+      RATING_QUEUE_KEY: halmos:rating:queue
+      EVENTS_CHANNEL: halmos:events
       HALMOSD_WORKERS: ${HALMOSD_WORKERS:-3}
-      HALMOSD_FIELD_PRIME: "1000000007"
     healthcheck:
       test: ["CMD", "/usr/local/bin/halmosd", "--health"]
       interval: 15s
