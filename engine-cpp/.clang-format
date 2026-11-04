@@ -1,0 +1,18 @@
+# Google C++ style (2-space indent, 80 columns) with one statement per line:
+# no single-line ifs, loops, blocks or function bodies.
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++20
+ColumnLimit: 80
+IndentWidth: 2
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortLambdasOnASingleLine: Empty
+# Braces on every if/for/while body, and a blank line between definitions.
+InsertBraces: true
+SeparateDefinitionBlocks: Always
+# Keep SQL and message strings intact instead of splitting them mid-word.
+BreakStringLiterals: false
