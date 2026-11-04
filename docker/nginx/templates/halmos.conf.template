@@ -59,6 +59,13 @@ server {
 
   include /etc/nginx/snippets/security-headers.conf;
 
+  # Limiter rejections use the API's JSON error shape, not an HTML page.
+  error_page 429 @rate_limited;
+  location @rate_limited {
+    default_type application/json;
+    return 429 '{"error":{"code":"rate_limited","message":"too many requests, slow down"}}';
+  }
+
   # ---------------------------------------------------------------- API
 
   location /api/v1/auth/ {
