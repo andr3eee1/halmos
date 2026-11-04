@@ -142,8 +142,10 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 	}
 	if kind == "checkpoint" {
 		var id int64
-		err := s.db.QueryRow(ctx, `SELECT id FROM problem_checkpoints WHERE problem_id = $1 AND ordinal = $2`,
-			p.ID, body.Checkpoint).Scan(&id)
+		err := s.db.QueryRow(ctx,
+			`SELECT id FROM problem_checkpoints WHERE problem_id = $1 AND ordinal = $2`,
+			p.ID, body.Checkpoint).
+			Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errBadRequest("problem has no checkpoint %d", body.Checkpoint)
 		}
@@ -156,7 +158,8 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 	var id int64
 	var created time.Time
 	err = s.db.QueryRow(ctx, `
-		INSERT INTO submissions (user_id, problem_id, contest_id, instance_id, checkpoint_id, kind, payload)
+		INSERT INTO submissions (user_id, problem_id, contest_id, instance_id,
+		                         checkpoint_id, kind, payload)
 		VALUES ($1, $2, $3, $4, $5, $6::submission_kind, $7)
 		RETURNING id, created_at`,
 		u.ID, p.ID, contestID, instanceID, checkpointID, kind, payload).Scan(&id, &created)
@@ -194,7 +197,8 @@ type submissionOut struct {
 }
 
 const submissionSelect = `
-	SELECT s.id, u.handle, p.slug, c.slug, k.ordinal, s.kind::text, s.payload, s.status::text, s.verdict::text,
+	SELECT s.id, u.handle, p.slug, c.slug, k.ordinal, s.kind::text, s.payload,
+	       s.status::text, s.verdict::text,
 	       s.score, s.latest_attempt, s.created_at, s.judged_at, v.details, s.user_id
 	  FROM submissions s
 	  JOIN users u ON u.id = s.user_id
@@ -207,8 +211,23 @@ func scanSubmission(row pgx.Row) (*submissionOut, int64, error) {
 	o := &submissionOut{}
 	var owner int64
 	var details []byte
-	err := row.Scan(&o.ID, &o.Handle, &o.Problem, &o.Contest, &o.Checkpoint, &o.Kind, &o.Payload, &o.Status,
-		&o.Verdict, &o.Score, &o.Attempt, &o.CreatedAt, &o.JudgedAt, &details, &owner)
+	err := row.Scan(
+		&o.ID,
+		&o.Handle,
+		&o.Problem,
+		&o.Contest,
+		&o.Checkpoint,
+		&o.Kind,
+		&o.Payload,
+		&o.Status,
+		&o.Verdict,
+		&o.Score,
+		&o.Attempt,
+		&o.CreatedAt,
+		&o.JudgedAt,
+		&details,
+		&owner,
+	)
 	if details != nil {
 		o.Details = details
 	}
@@ -224,7 +243,9 @@ func (s *Server) getSubmission(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return errNotFound("no such submission")
 	}
-	o, owner, err := scanSubmission(s.db.QueryRow(r.Context(), submissionSelect+` WHERE s.id = $1`, id))
+	o, owner, err := scanSubmission(
+		s.db.QueryRow(r.Context(), submissionSelect+` WHERE s.id = $1`, id),
+	)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && owner != u.ID && !u.staff()) {
 		return errNotFound("no such submission")
 	}

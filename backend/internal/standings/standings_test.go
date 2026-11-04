@@ -7,7 +7,9 @@ import (
 
 var t0 = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 
-func at(min int) time.Time { return t0.Add(time.Duration(min) * time.Minute) }
+func at(min int) time.Time {
+	return t0.Add(time.Duration(min) * time.Minute)
+}
 
 var probs = []ProblemInfo{
 	{ProblemID: 1, Label: "A", Points: 100, Kind: "numeric"},
@@ -20,7 +22,14 @@ func TestNumericSolveWithPenalty(t *testing.T) {
 		{UserID: 1, Handle: "a", ProblemID: 1, Kind: "answer", Verdict: "wrong_answer", At: at(5)},
 		{UserID: 1, Handle: "a", ProblemID: 1, Kind: "answer", Verdict: "parse_error", At: at(6)},
 		{UserID: 1, Handle: "a", ProblemID: 1, Kind: "answer", Verdict: "halmos", At: at(10)},
-		{UserID: 1, Handle: "a", ProblemID: 1, Kind: "answer", Verdict: "wrong_answer", At: at(11)}, // after solve: ignored
+		{
+			UserID:    1,
+			Handle:    "a",
+			ProblemID: 1,
+			Kind:      "answer",
+			Verdict:   "wrong_answer",
+			At:        at(11),
+		}, // after solve: ignored
 	})
 	if len(rows) != 1 {
 		t.Fatalf("rows = %d", len(rows))
@@ -38,13 +47,67 @@ func TestNumericSolveWithPenalty(t *testing.T) {
 func TestCheckpointPartialCredit(t *testing.T) {
 	rows := Compute(t0, 600, probs, []Sub{
 		// Numeric problem: checkpoints alone cap at 6/7.
-		{UserID: 2, Handle: "b", ProblemID: 1, Kind: "checkpoint", CheckpointID: 10, CheckpointPoints: 3, Verdict: "halmos", At: at(1)},
-		{UserID: 2, Handle: "b", ProblemID: 1, Kind: "checkpoint", CheckpointID: 10, CheckpointPoints: 3, Verdict: "halmos", At: at(2)}, // duplicate
-		{UserID: 2, Handle: "b", ProblemID: 1, Kind: "checkpoint", CheckpointID: 11, CheckpointPoints: 5, Verdict: "halmos", At: at(3)},
+		{
+			UserID:           2,
+			Handle:           "b",
+			ProblemID:        1,
+			Kind:             "checkpoint",
+			CheckpointID:     10,
+			CheckpointPoints: 3,
+			Verdict:          "halmos",
+			At:               at(1),
+		},
+		{
+			UserID:           2,
+			Handle:           "b",
+			ProblemID:        1,
+			Kind:             "checkpoint",
+			CheckpointID:     10,
+			CheckpointPoints: 3,
+			Verdict:          "halmos",
+			At:               at(2),
+		}, // duplicate
+		{
+			UserID:           2,
+			Handle:           "b",
+			ProblemID:        1,
+			Kind:             "checkpoint",
+			CheckpointID:     11,
+			CheckpointPoints: 5,
+			Verdict:          "halmos",
+			At:               at(3),
+		},
 		// Expression problem: 4 + 3 = 7 solves it at minute 20 after one wrong attempt.
-		{UserID: 2, Handle: "b", ProblemID: 2, Kind: "checkpoint", CheckpointID: 20, CheckpointPoints: 4, Verdict: "halmos", At: at(4)},
-		{UserID: 2, Handle: "b", ProblemID: 2, Kind: "checkpoint", CheckpointID: 21, CheckpointPoints: 3, Verdict: "wrong_answer", At: at(15)},
-		{UserID: 2, Handle: "b", ProblemID: 2, Kind: "checkpoint", CheckpointID: 21, CheckpointPoints: 3, Verdict: "halmos", At: at(20)},
+		{
+			UserID:           2,
+			Handle:           "b",
+			ProblemID:        2,
+			Kind:             "checkpoint",
+			CheckpointID:     20,
+			CheckpointPoints: 4,
+			Verdict:          "halmos",
+			At:               at(4),
+		},
+		{
+			UserID:           2,
+			Handle:           "b",
+			ProblemID:        2,
+			Kind:             "checkpoint",
+			CheckpointID:     21,
+			CheckpointPoints: 3,
+			Verdict:          "wrong_answer",
+			At:               at(15),
+		},
+		{
+			UserID:           2,
+			Handle:           "b",
+			ProblemID:        2,
+			Kind:             "checkpoint",
+			CheckpointID:     21,
+			CheckpointPoints: 3,
+			Verdict:          "halmos",
+			At:               at(20),
+		},
 		// Proof problems score 0 for now; unknown problems are ignored.
 		{UserID: 2, Handle: "b", ProblemID: 3, Kind: "answer", Verdict: "judge_error", At: at(21)},
 		{UserID: 2, Handle: "b", ProblemID: 99, Kind: "answer", Verdict: "halmos", At: at(22)},
@@ -70,7 +133,14 @@ func TestRankingAndTies(t *testing.T) {
 		{UserID: 4, Handle: "d", ProblemID: 1, Kind: "answer", Verdict: "halmos", At: at(10)},
 		{UserID: 5, Handle: "e", ProblemID: 1, Kind: "answer", Verdict: "halmos", At: at(10)},
 		{UserID: 6, Handle: "f", ProblemID: 1, Kind: "answer", Verdict: "wrong_answer", At: at(1)},
-		{UserID: 7, Handle: "g", ProblemID: 1, Kind: "answer", Verdict: "", At: at(1)}, // pending: no row yet
+		{
+			UserID:    7,
+			Handle:    "g",
+			ProblemID: 1,
+			Kind:      "answer",
+			Verdict:   "",
+			At:        at(1),
+		}, // pending: no row yet
 	}
 	rows := Compute(t0, 600, probs, subs)
 	if len(rows) != 4 {
@@ -82,7 +152,14 @@ func TestRankingAndTies(t *testing.T) {
 	}{{4, 1}, {5, 1}, {3, 3}, {6, 4}}
 	for i, w := range want {
 		if rows[i].UserID != w.user || rows[i].Rank != w.rank {
-			t.Fatalf("rows[%d] = user %d rank %d; want user %d rank %d", i, rows[i].UserID, rows[i].Rank, w.user, w.rank)
+			t.Fatalf(
+				"rows[%d] = user %d rank %d; want user %d rank %d",
+				i,
+				rows[i].UserID,
+				rows[i].Rank,
+				w.user,
+				w.rank,
+			)
 		}
 	}
 	if rows[3].Score != 0 || rows[3].Cells["A"].Wrong != 1 {

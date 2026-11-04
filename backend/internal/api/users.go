@@ -104,8 +104,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	var id int64
 	var hash string
 	var banned *time.Time
-	err := s.db.QueryRow(r.Context(),
-		`SELECT id, password_hash, banned_at FROM users WHERE handle = $1 OR email = $1`, strings.TrimSpace(body.Login)).
+	err := s.db.QueryRow(
+		r.Context(),
+		`SELECT id, password_hash, banned_at FROM users WHERE handle = $1 OR email = $1`,
+		strings.TrimSpace(body.Login),
+	).
 		Scan(&id, &hash, &banned)
 	if errors.Is(err, pgx.ErrNoRows) {
 		auth.BurnHash(body.Password)
@@ -180,9 +183,11 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request) error {
 	var id int64
 	err := s.db.QueryRow(r.Context(), `
 		SELECT id, handle, display_name, country_code, rating, max_rating, rated_contests, created_at,
-		       (SELECT count(DISTINCT problem_id) FROM submissions WHERE user_id = u.id AND verdict = 'halmos' AND kind = 'answer')
+		       (SELECT count(DISTINCT problem_id) FROM submissions
+		         WHERE user_id = u.id AND verdict = 'halmos' AND kind = 'answer')
 		  FROM users u WHERE handle = $1 AND banned_at IS NULL`, r.PathValue("handle")).
-		Scan(&id, &p.Handle, &p.DisplayName, &p.CountryCode, &p.Rating, &p.MaxRating, &p.RatedContests, &p.JoinedAt, &p.Halmos)
+		Scan(&id, &p.Handle, &p.DisplayName, &p.CountryCode, &p.Rating, &p.MaxRating,
+			&p.RatedContests, &p.JoinedAt, &p.Halmos)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNotFound("no such user")
 	}

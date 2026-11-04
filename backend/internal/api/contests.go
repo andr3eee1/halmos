@@ -51,19 +51,33 @@ func (c *contestRow) json(now time.Time) map[string]any {
 	}
 }
 
-const contestCols = `id, slug, title, description_typst, starts_at, ends_at, freeze_at, wrong_penalty_seconds,
+const contestCols = `id, slug, title, description_typst, starts_at, ends_at, freeze_at,
+	wrong_penalty_seconds,
 	is_rated, is_published, ratings_applied_at`
 
 func scanContest(row pgx.Row) (*contestRow, error) {
 	c := &contestRow{}
-	err := row.Scan(&c.ID, &c.Slug, &c.Title, &c.Description, &c.Start, &c.End, &c.Freeze, &c.Penalty,
-		&c.Rated, &c.Published, &c.RatingsApplied)
+	err := row.Scan(
+		&c.ID,
+		&c.Slug,
+		&c.Title,
+		&c.Description,
+		&c.Start,
+		&c.End,
+		&c.Freeze,
+		&c.Penalty,
+		&c.Rated,
+		&c.Published,
+		&c.RatingsApplied,
+	)
 	return c, err
 }
 
 // loadContest returns a contest the user may see (published, or staff).
 func (s *Server) loadContest(ctx context.Context, slug string, u *user) (*contestRow, error) {
-	c, err := scanContest(s.db.QueryRow(ctx, `SELECT `+contestCols+` FROM contests WHERE slug = $1`, slug))
+	c, err := scanContest(
+		s.db.QueryRow(ctx, `SELECT `+contestCols+` FROM contests WHERE slug = $1`, slug),
+	)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !c.Published && !u.staff()) {
 		return nil, errNotFound("no such contest")
 	}
@@ -83,8 +97,20 @@ func (s *Server) listContests(w http.ResponseWriter, r *http.Request) error {
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (map[string]any, error) {
 		c := &contestRow{}
 		var n int
-		err := row.Scan(&c.ID, &c.Slug, &c.Title, &c.Description, &c.Start, &c.End, &c.Freeze, &c.Penalty,
-			&c.Rated, &c.Published, &c.RatingsApplied, &n)
+		err := row.Scan(
+			&c.ID,
+			&c.Slug,
+			&c.Title,
+			&c.Description,
+			&c.Start,
+			&c.End,
+			&c.Freeze,
+			&c.Penalty,
+			&c.Rated,
+			&c.Published,
+			&c.RatingsApplied,
+			&n,
+		)
 		out := c.json(now)
 		delete(out, "description_typst")
 		out["registrants"] = n
@@ -106,14 +132,18 @@ func (s *Server) getContest(w http.ResponseWriter, r *http.Request) error {
 	now := time.Now()
 	out := c.json(now)
 	var n int
-	if err := s.db.QueryRow(r.Context(), `SELECT count(*) FROM contest_registrations WHERE contest_id = $1`, c.ID).Scan(&n); err != nil {
+	err = s.db.QueryRow(r.Context(),
+		`SELECT count(*) FROM contest_registrations WHERE contest_id = $1`, c.ID).Scan(&n)
+	if err != nil {
 		return err
 	}
 	out["registrants"] = n
 	if u != nil {
 		var reg bool
 		if err := s.db.QueryRow(r.Context(),
-			`SELECT EXISTS (SELECT 1 FROM contest_registrations WHERE contest_id = $1 AND user_id = $2)`, c.ID, u.ID).Scan(&reg); err != nil {
+			`SELECT EXISTS (SELECT 1 FROM contest_registrations
+			                 WHERE contest_id = $1 AND user_id = $2)`,
+			c.ID, u.ID).Scan(&reg); err != nil {
 			return err
 		}
 		out["registered"] = reg
@@ -182,7 +212,8 @@ func (s *Server) unregisterContest(w http.ResponseWriter, r *http.Request) error
 		return errConflict("cannot unregister after the contest has started")
 	}
 	if _, err := s.db.Exec(r.Context(),
-		`DELETE FROM contest_registrations WHERE contest_id = $1 AND user_id = $2`, c.ID, u.ID); err != nil {
+		`DELETE FROM contest_registrations WHERE contest_id = $1 AND user_id = $2`,
+		c.ID, u.ID); err != nil {
 		return pgError(err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"registered": false})
@@ -208,7 +239,8 @@ func (s *Server) contestStandings(w http.ResponseWriter, r *http.Request) error 
 	}
 	var final bool
 	if err := s.db.QueryRow(r.Context(),
-		`SELECT EXISTS (SELECT 1 FROM contest_results WHERE contest_id = $1)`, c.ID).Scan(&final); err != nil {
+		`SELECT EXISTS (SELECT 1 FROM contest_results WHERE contest_id = $1)`,
+		c.ID).Scan(&final); err != nil {
 		return err
 	}
 	frozen := view == standings.ViewPublic && c.Freeze != nil && !now.Before(*c.Freeze)

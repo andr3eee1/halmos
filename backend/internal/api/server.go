@@ -100,18 +100,33 @@ type apiError struct {
 	Message string `json:"message"`
 }
 
-func (e *apiError) Error() string { return e.Message }
+func (e *apiError) Error() string {
+	return e.Message
+}
 
 func errBadRequest(msg string, a ...any) error {
 	return &apiError{http.StatusBadRequest, "bad_request", fmt.Sprintf(msg, a...)}
 }
+
 func errUnauthorized() error {
 	return &apiError{http.StatusUnauthorized, "unauthorized", "sign in required"}
 }
-func errForbidden(msg string) error { return &apiError{http.StatusForbidden, "forbidden", msg} }
-func errNotFound(msg string) error  { return &apiError{http.StatusNotFound, "not_found", msg} }
-func errConflict(msg string) error  { return &apiError{http.StatusConflict, "conflict", msg} }
-func errTooMany(msg string) error   { return &apiError{http.StatusTooManyRequests, "rate_limited", msg} }
+
+func errForbidden(msg string) error {
+	return &apiError{http.StatusForbidden, "forbidden", msg}
+}
+
+func errNotFound(msg string) error {
+	return &apiError{http.StatusNotFound, "not_found", msg}
+}
+
+func errConflict(msg string) error {
+	return &apiError{http.StatusConflict, "conflict", msg}
+}
+
+func errTooMany(msg string) error {
+	return &apiError{http.StatusTooManyRequests, "rate_limited", msg}
+}
 
 // pgError maps constraint violations to client errors with the database's
 // own explanation; anything else stays an internal error.
@@ -147,7 +162,11 @@ func (s *Server) wrap(fn handlerFunc) http.Handler {
 		if !errors.As(err, &ae) {
 			var mbe *http.MaxBytesError
 			if errors.As(err, &mbe) {
-				ae = &apiError{http.StatusRequestEntityTooLarge, "too_large", "request body is too large"}
+				ae = &apiError{
+					http.StatusRequestEntityTooLarge,
+					"too_large",
+					"request body is too large",
+				}
 			} else {
 				s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 				ae = &apiError{http.StatusInternalServerError, "internal", "internal error"}
@@ -205,8 +224,13 @@ type user struct {
 	Rating int    `json:"rating"`
 }
 
-func (u *user) staff() bool { return u != nil && (u.Role == "setter" || u.Role == "admin") }
-func (u *user) admin() bool { return u != nil && u.Role == "admin" }
+func (u *user) staff() bool {
+	return u != nil && (u.Role == "setter" || u.Role == "admin")
+}
+
+func (u *user) admin() bool {
+	return u != nil && u.Role == "admin"
+}
 
 func currentUser(r *http.Request) *user {
 	u, _ := r.Context().Value(userKey).(*user)
@@ -230,7 +254,9 @@ func (w *statusWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *statusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
 
 // Hijack lets the WebSocket upgrade through the logging wrapper.
 func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
@@ -252,12 +278,27 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			if p := recover(); p != nil {
 				s.log.Error("panic", "path", r.URL.Path, "panic", fmt.Sprint(p))
 				if sw.status == 0 {
-					writeJSON(sw, http.StatusInternalServerError, map[string]any{"error": &apiError{500, "internal", "internal error"}})
+					writeJSON(
+						sw,
+						http.StatusInternalServerError,
+						map[string]any{"error": &apiError{500, "internal", "internal error"}},
+					)
 				}
 			}
 			if r.URL.Path != "/healthz" {
-				s.log.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.status,
-					"ms", time.Since(start).Milliseconds(), "request_id", r.Header.Get("X-Request-ID"))
+				s.log.Info(
+					"http",
+					"method",
+					r.Method,
+					"path",
+					r.URL.Path,
+					"status",
+					sw.status,
+					"ms",
+					time.Since(start).Milliseconds(),
+					"request_id",
+					r.Header.Get("X-Request-ID"),
+				)
 			}
 		}()
 		r.Body = http.MaxBytesReader(sw, r.Body, 128<<10)
@@ -265,8 +306,15 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		// Cross-site request forgery: cookies are SameSite=Lax, and state-changing
 		// requests carrying a foreign Origin are refused outright.
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if o := r.Header.Get("Origin"); o != "" && s.cfg.PublicOrigin != "" && o != s.cfg.PublicOrigin {
-				writeJSON(sw, http.StatusForbidden, map[string]any{"error": &apiError{403, "bad_origin", "cross-origin request refused"}})
+			if o := r.Header.Get("Origin"); o != "" && s.cfg.PublicOrigin != "" &&
+				o != s.cfg.PublicOrigin {
+				writeJSON(
+					sw,
+					http.StatusForbidden,
+					map[string]any{
+						"error": &apiError{403, "bad_origin", "cross-origin request refused"},
+					},
+				)
 				return
 			}
 		}
@@ -292,8 +340,11 @@ func (s *Server) loadSessionUser(ctx context.Context, token string) (*user, erro
 	}
 	u := &user{}
 	var banned *time.Time
-	err = s.db.QueryRow(ctx,
-		`SELECT id, handle, email, role::text, tier::text, rating, banned_at FROM users WHERE id = $1`, id).
+	err = s.db.QueryRow(
+		ctx,
+		`SELECT id, handle, email, role::text, tier::text, rating, banned_at FROM users WHERE id = $1`,
+		id,
+	).
 		Scan(&u.ID, &u.Handle, &u.Email, &u.Role, &u.Tier, &u.Rating, &banned)
 	if errors.Is(err, pgx.ErrNoRows) || banned != nil {
 		return nil, nil
@@ -308,11 +359,19 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := s.db.Ping(ctx); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "postgres unavailable"})
+		writeJSON(
+			w,
+			http.StatusServiceUnavailable,
+			map[string]string{"status": "postgres unavailable"},
+		)
 		return
 	}
 	if err := s.rdb.Ping(ctx).Err(); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "redis unavailable"})
+		writeJSON(
+			w,
+			http.StatusServiceUnavailable,
+			map[string]string{"status": "redis unavailable"},
+		)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

@@ -132,7 +132,12 @@ func promote(handle, role string) error {
 		return err
 	}
 	defer db.Close()
-	tag, err := db.Exec(ctx, `UPDATE users SET role = $2::user_role WHERE handle = $1`, handle, role)
+	tag, err := db.Exec(
+		ctx,
+		`UPDATE users SET role = $2::user_role WHERE handle = $1`,
+		handle,
+		role,
+	)
 	if err != nil {
 		return err
 	}

@@ -30,15 +30,20 @@ type problemRow struct {
 	InEndedContest bool
 }
 
-func (p *problemRow) visibleTo(u *user) bool { return p.IsPublic || p.InStartedContest || u.staff() }
+func (p *problemRow) visibleTo(u *user) bool {
+	return p.IsPublic || p.InStartedContest || u.staff()
+}
 
 // practiceOpen reports whether submissions outside any contest are allowed.
-func (p *problemRow) practiceOpen(u *user) bool { return p.IsPublic || p.InEndedContest || u.staff() }
+func (p *problemRow) practiceOpen(u *user) bool {
+	return p.IsPublic || p.InEndedContest || u.staff()
+}
 
 func (s *Server) loadProblem(ctx context.Context, slug string) (*problemRow, error) {
 	p := &problemRow{}
 	err := s.db.QueryRow(ctx, `
-		SELECT p.id, p.slug, p.title, p.statement_typst, p.kind::text, p.difficulty, p.tags, p.param_schema,
+		SELECT p.id, p.slug, p.title, p.statement_typst, p.kind::text, p.difficulty,
+		       p.tags, p.param_schema,
 		       p.solver_key, p.template_version, p.time_limit_ms, p.is_public,
 		       EXISTS (SELECT 1 FROM contest_problems cp JOIN contests c ON c.id = cp.contest_id
 		                WHERE cp.problem_id = p.id AND c.is_published AND c.starts_at <= now()),
@@ -46,7 +51,8 @@ func (s *Server) loadProblem(ctx context.Context, slug string) (*problemRow, err
 		                WHERE cp.problem_id = p.id AND c.is_published AND c.ends_at <= now())
 		  FROM problems p WHERE p.slug = $1`, slug).
 		Scan(&p.ID, &p.Slug, &p.Title, &p.Statement, &p.Kind, &p.Difficulty, &p.Tags, &p.ParamSchema,
-			&p.SolverKey, &p.TemplateVersion, &p.TimeLimitMs, &p.IsPublic, &p.InStartedContest, &p.InEndedContest)
+			&p.SolverKey, &p.TemplateVersion, &p.TimeLimitMs, &p.IsPublic,
+			&p.InStartedContest, &p.InEndedContest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotFound("no such problem")
 	}
@@ -54,12 +60,20 @@ func (s *Server) loadProblem(ctx context.Context, slug string) (*problemRow, err
 }
 
 // instance returns the user's seeded instance of p, creating it on first use.
-func (s *Server) instance(ctx context.Context, p *problemRow, userID int64) (int64, json.RawMessage, error) {
+func (s *Server) instance(
+	ctx context.Context,
+	p *problemRow,
+	userID int64,
+) (int64, json.RawMessage, error) {
 	sd := seed.Derive(s.cfg.SeedKey, userID, p.ID, p.TemplateVersion)
 	params, err := seed.Expand(p.ParamSchema, sd)
 	if err != nil {
 		s.log.Error("param_schema expansion failed", "problem", p.Slug, "err", err)
-		return 0, nil, &apiError{http.StatusInternalServerError, "problem_misconfigured", "problem parameters are misconfigured"}
+		return 0, nil, &apiError{
+			http.StatusInternalServerError,
+			"problem_misconfigured",
+			"problem parameters are misconfigured",
+		}
 	}
 	if _, err := s.db.Exec(ctx, `
 		INSERT INTO problem_instances (problem_id, user_id, template_version, seed, params)
@@ -90,7 +104,8 @@ func (s *Server) listProblems(w http.ResponseWriter, r *http.Request) error {
 	tag := r.URL.Query().Get("tag")
 	rows, err := s.db.Query(r.Context(), `
 		SELECT p.slug, p.title, p.kind::text, p.difficulty, p.tags,
-		       (SELECT count(DISTINCT user_id) FROM submissions s WHERE s.problem_id = p.id AND s.verdict = 'halmos' AND s.kind = 'answer')
+		       (SELECT count(DISTINCT user_id) FROM submissions s
+		         WHERE s.problem_id = p.id AND s.verdict = 'halmos' AND s.kind = 'answer')
 		  FROM problems p
 		 WHERE p.is_public AND ($1 = '' OR $1 = ANY (p.tags))
 		 ORDER BY p.difficulty NULLS LAST, p.id
@@ -119,7 +134,11 @@ type checkpointOut struct {
 	MasterExpr *string  `json:"master_expr,omitempty"`
 }
 
-func (s *Server) checkpoints(ctx context.Context, problemID int64, withMaster bool) ([]checkpointOut, error) {
+func (s *Server) checkpoints(
+	ctx context.Context,
+	problemID int64,
+	withMaster bool,
+) ([]checkpointOut, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT ordinal, label, prompt_typst, points, variables, master_expr
 		  FROM problem_checkpoints WHERE problem_id = $1 ORDER BY ordinal`, problemID)

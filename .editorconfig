@@ -8,8 +8,16 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 2
 
+# gofmt requires tabs; render them two columns wide so Go reads like the
+# 2-space C++ (editors and GitHub both honour this).
 [*.go]
 indent_style = tab
+indent_size = 2
+tab_width = 2
+
+[{go.mod,go.sum}]
+indent_style = tab
+tab_width = 2
 
 [Makefile]
 indent_style = tab

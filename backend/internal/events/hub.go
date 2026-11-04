@@ -14,7 +14,9 @@ type Hub struct {
 	clients map[*Client]struct{}
 }
 
-func NewHub() *Hub { return &Hub{clients: map[*Client]struct{}{}} }
+func NewHub() *Hub {
+	return &Hub{clients: map[*Client]struct{}{}}
+}
 
 func (h *Hub) Add(c *Client) {
 	h.mu.Lock()

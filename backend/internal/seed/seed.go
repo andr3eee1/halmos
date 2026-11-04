@@ -97,12 +97,19 @@ func Expand(schema []byte, seed []byte) (string, error) {
 			if o.name == s.coprime {
 				found = true
 				if o.coprime != "" {
-					return "", fmt.Errorf("parameter %q: coprime_with target must be independent", s.name)
+					return "", fmt.Errorf(
+						"parameter %q: coprime_with target must be independent",
+						s.name,
+					)
 				}
 			}
 		}
 		if !found {
-			return "", fmt.Errorf("parameter %q: coprime_with references unknown %q", s.name, s.coprime)
+			return "", fmt.Errorf(
+				"parameter %q: coprime_with references unknown %q",
+				s.name,
+				s.coprime,
+			)
 		}
 	}
 	sort.Slice(specs, func(i, j int) bool {
