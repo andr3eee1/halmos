@@ -9,8 +9,8 @@ Competitive mathematics with automated proof judging. A perfect 7/7 verdict is a
 | `docker/` | Production `docker-compose.yml`, nginx, Redis config, PostgreSQL schema + roles, helper scripts |
 | `engine-cpp/` | C++20 judge daemon `halmosd`: seeds, AST + Schwartz-Zippel, Zhang-Shasha, Elo-MMR |
 | `backend/` | Go API: auth, seeded problem instances, contests, submissions → Redis queue, live standings, finalization |
-| `frontend/` | Contest arena and leaderboard (Phase 4) |
-| `.github/workflows/ci.yml` | Shellcheck, compose, `nginx -t`, schema smoke test, engine unit tests (ASan/UBSan), engine end-to-end test |
+| `frontend/` | React + Vite dark UI: contests, problems with live math preview, standings, profiles, admin authoring |
+| `.github/workflows/ci.yml` | Shellcheck, compose, `nginx -t`, schema smoke test, engine (clang-format, ASan/UBSan, e2e), backend (gofmt, vet, race), frontend (prettier, types, vitest), full-stack and browser end-to-end |
 
 ## Quickstart (single VPS or local)
 
@@ -20,7 +20,7 @@ bash docker/scripts/gen-dev-certs.sh          # self-signed cert until certbot r
 docker compose -f docker/docker-compose.yml up -d --wait postgres redis
 ```
 
-Full stack (nginx serves `frontend/dist`, which Phase 4 fills):
+Full stack (the nginx image is built from `frontend/` with the app baked in):
 
 ```bash
 docker compose -f docker/docker-compose.yml up -d --build --wait
@@ -50,7 +50,7 @@ docker compose -f docker/docker-compose.yml exec -T postgres \
 | Rating queue | `LPUSH halmos:rating:queue <contest_id>` once `contest_results` is final and the contest has ended. Ratings are applied at most once |
 | Events | Redis pub/sub `halmos:events`: `{"type":"verdict","submission_id",…,"verdict","score","attempt"}` and `{"type":"ratings","contest_id","players"}` |
 | Seeds | `HMAC-SHA256(SEED_HMAC_KEY, "halmos:v1:<user_id>:<problem_id>:<template_version>")`, computed by the API only; expansion into parameters is specified in `engine-cpp/src/params.h` (golden vectors in `tests/test_params.cpp`) |
-| Frontend | Static build in `frontend/dist`, content-hashed files under `/assets/` |
+| Frontend | Built into the nginx image from `frontend/` (`npm run build` → `dist/`); content-hashed files under `/assets/`; SPA fallback to `index.html` |
 
 Database invariants (instance ownership, contest windows, verdict mirroring, rating application) are enforced in `docker/postgres/schema.sql`. Privileges are split per role in `docker/postgres/roles.sh`.
 
@@ -99,3 +99,23 @@ Scoring (`internal/standings`): each contest problem earns 0–7. On numeric pro
 Optional env: `SUBMIT_PER_MINUTE` (12), `BACKGROUND_INTERVAL_SECONDS` (30), `HALMOS_ENV=development` (drops the Secure cookie flag).
 
 Full-stack end-to-end test through nginx (60 checks, from authoring to ratings): `bash backend/tests/e2e.sh`.
+
+## Frontend (`frontend/`)
+
+React 18 + Vite + TypeScript, plain CSS (dark, high density), no UI framework. nginx serves the static build; `/api` and `/ws` go to the Go API.
+
+| Page | What it does |
+|---|---|
+| `/problems/:slug` (`?contest=`) | Typeset statement, your personal instance parameters, final-answer form, one card per checkpoint with a live LaTeX preview of the closed form being typed (flags syntax errors and unknown variables before submitting), your submissions with verdicts pushed live over the WebSocket |
+| `/contests/:slug`, `/standings` | Countdown, registration, problem set once started; scoreboard with solved (∎ + time), partial (k/7) and wrong (−n) cells, freeze indicator, live refresh |
+| `/leaderboard`, `/users/:handle` | Rating tiers (Lemma → Halmos), rating chart and contest history |
+| `/submissions/:id` | Verdict details: parse-error caret, or the point where a wrong closed form differs from the reference |
+| `/admin` | Setters author problems (statement with live preview, param_schema), checkpoints and contests; admins rejudge and review plagiarism reports |
+
+Math: statements use a Typst subset (`src/typst.ts`: paragraphs, `= headings`, lists, `*strong*`, `_emphasis_`, `` `raw` ``, `$inline$` and `$ display $` math) translated to LaTeX and typeset with KaTeX, which is self-hosted, so the strict CSP holds. Full Typst (tables, figures) would need the typst.ts WebAssembly compiler.
+
+```bash
+cd frontend && npm ci && npm test && npm run build
+```
+
+Browser end-to-end test (Chromium through nginx: admin authoring → contestant solves live → scoreboard; fails on any console error or CSP violation): `bash frontend/tests/ui.sh`.

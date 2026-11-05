@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Lint shell scripts
-        run: shellcheck --severity=warning init_repo.sh docker/scripts/*.sh docker/postgres/roles.sh engine-cpp/tests/integration.sh backend/tests/*.sh
+        run: shellcheck --severity=warning init_repo.sh docker/scripts/*.sh docker/postgres/roles.sh engine-cpp/tests/integration.sh backend/tests/*.sh frontend/tests/*.sh
 
   compose:
     name: compose config
@@ -133,6 +133,47 @@ jobs:
         run: bash docker/scripts/gen-secrets.sh ci.halmos.test
       - name: End-to-end test
         run: bash backend/tests/e2e.sh
+      - name: Tear down
+        if: always()
+        run: docker compose -f docker/docker-compose.yml down -v
+
+  frontend:
+    name: frontend format + types + unit tests + build
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Prettier
+        run: npm run format:check
+      - name: Unit tests
+        run: npm test
+      - name: Type-check and build
+        run: npm run build
+
+  ui:
+    name: browser end-to-end (Playwright through nginx)
+    runs-on: ubuntu-24.04
+    needs: [frontend, engine-integration]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Generate throwaway secrets
+        run: bash docker/scripts/gen-secrets.sh ci.halmos.test
+      - name: Browser end-to-end test
+        run: bash frontend/tests/ui.sh
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: frontend/tests/test-results
       - name: Tear down
         if: always()
         run: docker compose -f docker/docker-compose.yml down -v
