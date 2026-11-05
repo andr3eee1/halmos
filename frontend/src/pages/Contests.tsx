@@ -1,8 +1,17 @@
 import { Link } from "react-router-dom";
 
-import type { Contest } from "../api";
-import { Countdown, Panel, Status, useApi } from "../components";
-import { formatDateTime, formatDuration } from "../format";
+import type { Contest } from "@/api";
+import { Countdown, Empty, Panel, Status, useApi } from "@/components/common";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { formatDateTime, formatDuration } from "@/format";
 
 function length(c: Contest): string {
   const secs =
@@ -10,53 +19,88 @@ function length(c: Contest): string {
   return formatDuration(secs);
 }
 
-function ContestTable({
-  contests,
-  past,
-}: {
-  contests: Contest[];
-  past?: boolean;
-}) {
+export function StatusBadge({ status }: { status: Contest["status"] }) {
+  if (status === "running") {
+    return (
+      <Badge variant="outline" className="gap-1.5 text-emerald-400">
+        <span className="size-1.5 rounded-full bg-emerald-400" />
+        Running
+      </Badge>
+    );
+  }
   return (
-    <table className="table">
-      <thead>
-        <tr>
-          <th>Contest</th>
-          <th>Start</th>
-          <th className="num">Length</th>
-          <th className="num">Registered</th>
-          <th className="right">{past ? "" : "Status"}</th>
-        </tr>
-      </thead>
-      <tbody>
+    <Badge variant="outline" className="text-muted-foreground font-normal">
+      {status === "upcoming" ? "Upcoming" : "Ended"}
+    </Badge>
+  );
+}
+
+function ContestTable({ contests }: { contests: Contest[] }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow className="bg-muted/30 hover:bg-muted/30">
+          <TableHead className="px-5">Contest</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead>Start</TableHead>
+          <TableHead className="text-right">Length</TableHead>
+          <TableHead className="text-right">Registered</TableHead>
+          <TableHead className="px-5 text-right" />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {contests.map((c) => (
-          <tr key={c.slug}>
-            <td>
-              <Link to={`/contests/${c.slug}`}>{c.title}</Link>
-              {c.is_rated && <span className="tag">rated</span>}
-              {!c.is_published && <span className="tag warn">draft</span>}
-            </td>
-            <td className="muted">{formatDateTime(c.starts_at)}</td>
-            <td className="num">{length(c)}</td>
-            <td className="num">{c.registrants}</td>
-            <td className="right">
-              {c.status === "running" && (
-                <span className="nowrap">
-                  <span className="live-dot" />
-                  <Countdown target={c.ends_at} label="ends in" />
+          <TableRow key={c.slug}>
+            <TableCell className="px-5">
+              <Link
+                to={`/contests/${c.slug}`}
+                className="font-medium hover:underline"
+              >
+                {c.title}
+              </Link>
+              {c.is_rated && (
+                <span className="text-muted-foreground ml-2 text-xs">
+                  rated
                 </span>
+              )}
+              {!c.is_published && (
+                <Badge variant="outline" className="ml-2 text-amber-400">
+                  draft
+                </Badge>
+              )}
+            </TableCell>
+            <TableCell>
+              <StatusBadge status={c.status} />
+            </TableCell>
+            <TableCell className="text-muted-foreground">
+              {formatDateTime(c.starts_at)}
+            </TableCell>
+            <TableCell className="text-right font-mono tabular-nums">
+              {length(c)}
+            </TableCell>
+            <TableCell className="text-right font-mono tabular-nums">
+              {c.registrants}
+            </TableCell>
+            <TableCell className="px-5 text-right">
+              {c.status === "running" && (
+                <Countdown target={c.ends_at} label="ends in" />
               )}
               {c.status === "upcoming" && (
                 <Countdown target={c.starts_at} label="starts in" />
               )}
               {c.status === "ended" && (
-                <Link to={`/contests/${c.slug}/standings`}>Standings</Link>
+                <Link
+                  to={`/contests/${c.slug}/standings`}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  Standings
+                </Link>
               )}
-            </td>
-          </tr>
+            </TableCell>
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   );
 }
 
@@ -71,18 +115,22 @@ export function ContestsPage() {
   return (
     <>
       <Status loaded={loaded} />
-      <Panel title="Running and upcoming">
+      <Panel title="Running and upcoming" bodyClassName="p-0">
         {active.length === 0 ? (
-          <div className="muted pad">Nothing scheduled.</div>
+          <div className="px-5">
+            <Empty>Nothing scheduled.</Empty>
+          </div>
         ) : (
           <ContestTable contests={active} />
         )}
       </Panel>
-      <Panel title="Past contests">
+      <Panel title="Past contests" bodyClassName="p-0">
         {past.length === 0 ? (
-          <div className="muted pad">No past contests.</div>
+          <div className="px-5">
+            <Empty>No past contests.</Empty>
+          </div>
         ) : (
-          <ContestTable contests={past} past />
+          <ContestTable contests={past} />
         )}
       </Panel>
     </>

@@ -1,10 +1,23 @@
+// Shared building blocks, composed from the Watermelon UI primitives in
+// components/ui (button, badge, card, table, avatar, input, textarea, tabs).
+
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import { api, ApiError, type RatingChange, type Submission } from "./api";
-import { formatCountdown, ratingTier, TIERS, VERDICT_LABEL } from "./format";
-import { previewExpression } from "./mathexpr";
-import { renderMath, renderTypst } from "./typst";
+import { api, ApiError, type RatingChange, type Submission } from "@/api";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { formatCountdown, ratingTier, TIERS, VERDICT_LABEL } from "@/format";
+import { cn } from "@/lib/utils";
+import { previewExpression } from "@/mathexpr";
+import { renderMath, renderTypst } from "@/typst";
 
 // ----------------------------------------------------------- data hook
 
@@ -61,13 +74,13 @@ export function Status({ loaded }: { loaded: Loaded<unknown> }) {
     const notFound =
       loaded.error instanceof ApiError && loaded.error.status === 404;
     return (
-      <div className="notice error">
+      <div className="rounded-md border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-300">
         {notFound ? "Not found." : loaded.error.message}
       </div>
     );
   }
   if (loaded.loading && loaded.data === null) {
-    return <div className="muted pad">Loading…</div>;
+    return <div className="text-muted-foreground py-3 text-sm">Loading…</div>;
   }
   return null;
 }
@@ -77,7 +90,11 @@ export function ErrorText({ error }: { error: unknown }) {
     return null;
   }
   const msg = error instanceof Error ? error.message : String(error);
-  return <div className="form-error">{msg}</div>;
+  return <div className="text-sm text-red-400">{msg}</div>;
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="text-muted-foreground py-6 text-sm">{children}</div>;
 }
 
 // --------------------------------------------------------------- math
@@ -108,12 +125,18 @@ export function ExpressionPreview({
   allowed?: string[];
 }) {
   const p = useMemo(() => previewExpression(source), [source]);
+  const box =
+    "preview bg-muted/40 min-h-11 rounded-md border border-dashed px-3 py-2";
   if (source.trim() === "") {
-    return <div className="preview muted">Preview appears here</div>;
+    return (
+      <div className={cn(box, "text-muted-foreground text-sm")}>
+        Preview appears here
+      </div>
+    );
   }
   if (p.error) {
     return (
-      <div className="preview error">
+      <div className={cn(box, "text-sm text-red-400")}>
         {p.error} at column {(p.pos ?? 0) + 1}
       </div>
     );
@@ -122,10 +145,10 @@ export function ExpressionPreview({
     ? p.variables.filter((v) => !allowed.includes(v))
     : [];
   return (
-    <div className="preview">
+    <div className={cn(box, "overflow-x-auto text-base")}>
       <Tex latex={p.latex!} />
       {unknown.length > 0 && (
-        <div className="warn">
+        <div className="mt-1 text-xs text-amber-400">
           Unknown variable{unknown.length > 1 ? "s" : ""}: {unknown.join(", ")}
           {allowed!.length > 0 && <> (allowed: {allowed!.join(", ")})</>}
         </div>
@@ -166,8 +189,11 @@ export function Countdown({
     }
   }, [elapsed]);
   return (
-    <span className="countdown">
-      {label} <b className="mono">{formatCountdown(left)}</b>
+    <span className="text-muted-foreground text-sm whitespace-nowrap">
+      {label}{" "}
+      <span className="text-foreground font-mono tabular-nums">
+        {formatCountdown(left)}
+      </span>
     </span>
   );
 }
@@ -178,32 +204,22 @@ export function VerdictBadge({
   s: Pick<Submission, "status" | "verdict" | "score">;
 }) {
   if (s.status !== "judged" || !s.verdict) {
-    return <span className="verdict pending">Judging…</span>;
+    return (
+      <Badge variant="outline" className="text-muted-foreground font-normal">
+        Judging…
+      </Badge>
+    );
   }
   return (
-    <span className={`verdict v-${s.verdict}`}>
+    <Badge
+      variant="outline"
+      className={cn("verdict gap-1.5 font-medium", `v-${s.verdict}`)}
+    >
       {VERDICT_LABEL[s.verdict]}
       {s.verdict === "halmos" && <Qed />}
       {s.verdict === "partial" && ` ${s.score}/7`}
-    </span>
+    </Badge>
   );
-}
-
-// Avatar shows a handle's initial in its rating-tier colour.
-export function Avatar({ handle, rating }: { handle: string; rating: number }) {
-  return (
-    <span
-      className={`avatar ${ratingTier(rating).className}`}
-      aria-hidden="true"
-    >
-      <span>{handle.slice(0, 1).toUpperCase()}</span>
-    </span>
-  );
-}
-
-// RankBadge highlights the podium.
-export function RankBadge({ rank }: { rank: number }) {
-  return <span className={`rank-badge${rank <= 3 ? " top" : ""}`}>{rank}</span>;
 }
 
 export function UserLink({
@@ -215,38 +231,91 @@ export function UserLink({
 }) {
   const cls = rating === undefined ? "" : ratingTier(rating).className;
   return (
-    <Link to={`/users/${handle}`} className={`handle ${cls}`}>
+    <Link
+      to={`/users/${handle}`}
+      className={cn("handle font-medium hover:underline", cls)}
+    >
       {handle}
     </Link>
   );
 }
 
+// UserAvatar shows a handle's initials, tinted by rating tier.
+export function UserAvatar({
+  handle,
+  rating,
+  className,
+}: {
+  handle: string;
+  rating: number;
+  className?: string;
+}) {
+  return (
+    <Avatar className={cn("size-7", className)}>
+      <AvatarFallback
+        className={cn(
+          "bg-muted text-[11px] font-semibold",
+          ratingTier(rating).className,
+        )}
+      >
+        {handle.slice(0, 2).toUpperCase()}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
+
+export function Rank({ rank }: { rank: number }) {
+  return (
+    <span
+      className={cn(
+        "font-mono tabular-nums",
+        rank <= 3 ? "text-foreground font-semibold" : "text-muted-foreground",
+      )}
+    >
+      {rank}
+    </span>
+  );
+}
+
+// Panel is a Card with an optional title row and actions.
 export function Panel({
   title,
   actions,
   children,
+  className,
+  bodyClassName,
 }: {
   title?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
+  className?: string;
+  bodyClassName?: string;
 }) {
   return (
-    <section className="panel">
+    <Card className={cn("gap-0 rounded-md py-0 shadow-none", className)}>
       {(title || actions) && (
-        <header className="panel-head">
-          <h2>{title}</h2>
-          <div className="panel-actions">{actions}</div>
-        </header>
+        <CardHeader className="flex items-center border-b px-5 py-3.5 [.border-b]:pb-3.5">
+          <CardTitle className="text-sm font-semibold">
+            <h2>{title}</h2>
+          </CardTitle>
+          {actions && (
+            <CardAction className="flex items-center gap-3 self-center text-sm">
+              {actions}
+            </CardAction>
+          )}
+        </CardHeader>
       )}
-      <div className="panel-body">{children}</div>
-    </section>
+      <CardContent className={cn("px-5 py-4", bodyClassName)}>
+        {children}
+      </CardContent>
+    </Card>
   );
 }
 
 // RatingChart draws rating history over the tier bands.
 export function RatingChart({ history }: { history: RatingChange[] }) {
   if (history.length === 0) {
-    return <div className="muted pad">No rated contests yet.</div>;
+    return <Empty>No rated contests yet.</Empty>;
   }
   const W = 640;
   const H = 200;
@@ -286,7 +355,7 @@ export function RatingChart({ history }: { history: RatingChange[] }) {
       ))}
       <polyline points={points} className="line" />
       {values.map((v, i) => (
-        <circle key={i} cx={x(i)} cy={y(v)} r={3.5} className="dot">
+        <circle key={i} cx={x(i)} cy={y(v)} r={3} className="dot">
           <title>
             {i === 0 ? `start ${v}` : `${history[i - 1].title}: ${v}`}
           </title>

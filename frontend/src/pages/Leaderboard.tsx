@@ -1,15 +1,25 @@
 import { useSearchParams } from "react-router-dom";
 
-import type { LeaderboardEntry } from "../api";
+import type { LeaderboardEntry } from "@/api";
 import {
-  Avatar,
+  Empty,
   Panel,
-  RankBadge,
+  Rank,
   Status,
+  UserAvatar,
   UserLink,
   useApi,
-} from "../components";
-import { ratingTier } from "../format";
+} from "@/components/common";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { ratingTier } from "@/format";
 
 const PAGE = 50;
 
@@ -25,64 +35,81 @@ export function LeaderboardPage() {
     <Panel
       title="Leaderboard"
       actions={
-        <div className="pager">
-          <button
-            className="link"
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
             disabled={page === 0}
             onClick={() => setParams({ page: String(page - 1) })}
           >
-            ← Prev
-          </button>
-          <button
-            className="link"
+            Previous
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             disabled={users.length < PAGE}
             onClick={() => setParams({ page: String(page + 1) })}
           >
-            Next →
-          </button>
+            Next
+          </Button>
         </div>
       }
+      bodyClassName="p-0"
     >
-      <Status loaded={loaded} />
-      {loaded.data && users.length === 0 && (
-        <div className="muted pad">Nobody is rated yet.</div>
-      )}
+      <div className="px-5">
+        <Status loaded={loaded} />
+        {loaded.data && users.length === 0 && (
+          <Empty>Nobody is rated yet.</Empty>
+        )}
+      </div>
       {users.length > 0 && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th className="num">#</th>
-              <th>Handle</th>
-              <th>Tier</th>
-              <th className="num">Rating</th>
-              <th className="num">Peak</th>
-              <th className="num">Contests</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-muted/30 hover:bg-muted/30">
+              <TableHead className="w-14 px-5">#</TableHead>
+              <TableHead>Contestant</TableHead>
+              <TableHead>Tier</TableHead>
+              <TableHead className="text-right">Rating</TableHead>
+              <TableHead className="text-right">Peak</TableHead>
+              <TableHead className="px-5 text-right">Contests</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {users.map((u) => {
               const tier = ratingTier(u.rating);
               return (
-                <tr key={u.handle}>
-                  <td>
-                    <RankBadge rank={u.rank} />
-                  </td>
-                  <td>
-                    <Avatar handle={u.handle} rating={u.rating} />
-                    <UserLink handle={u.handle} rating={u.rating} />
-                    {u.country_code && (
-                      <span className="muted small"> {u.country_code}</span>
-                    )}
-                  </td>
-                  <td className={tier.className}>{tier.name}</td>
-                  <td className="num">{u.rating}</td>
-                  <td className="num muted">{u.max_rating}</td>
-                  <td className="num">{u.rated_contests}</td>
-                </tr>
+                <TableRow key={u.handle}>
+                  <TableCell className="px-5">
+                    <Rank rank={u.rank} />
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-3">
+                      <UserAvatar handle={u.handle} rating={u.rating} />
+                      <div>
+                        <UserLink handle={u.handle} rating={u.rating} />
+                        {u.country_code && (
+                          <div className="text-muted-foreground text-xs">
+                            {u.country_code}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className={tier.className}>{tier.name}</TableCell>
+                  <TableCell className="text-right font-mono font-semibold tabular-nums">
+                    {u.rating}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-right font-mono tabular-nums">
+                    {u.max_rating}
+                  </TableCell>
+                  <TableCell className="px-5 text-right font-mono tabular-nums">
+                    {u.rated_contests}
+                  </TableCell>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
     </Panel>
   );

@@ -1,10 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  Link,
-  useLocation,
-  useParams,
-  useSearchParams,
-} from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import {
   api,
@@ -12,8 +7,8 @@ import {
   type Contest,
   type Problem,
   type Submission,
-} from "../api";
-import { useAuth } from "../auth";
+} from "@/api";
+import { useAuth } from "@/auth";
 import {
   Countdown,
   ErrorText,
@@ -24,9 +19,14 @@ import {
   Typst,
   VerdictBadge,
   useApi,
-} from "../components";
-import { useLiveEvents } from "../events";
-import { formatDateTime } from "../format";
+} from "@/components/common";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { useLiveEvents } from "@/events";
+import { formatDateTime } from "@/format";
 
 interface SubmitBody {
   kind?: "answer" | "proof";
@@ -98,36 +98,56 @@ export function ProblemPage() {
   }
 
   return (
-    <div className="problem-layout">
-      <div className="problem-main">
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="flex min-w-0 flex-col gap-6">
         <Status loaded={problem} />
         {c && (
-          <div className="contest-strip">
-            <Link to={`/contests/${c.slug}`}>{c.title}</Link>
-            {label && <span className="tag">Problem {label}</span>}
-            {c.status === "running" && (
-              <Countdown
-                target={c.ends_at}
-                label="ends in"
-                onElapsed={contest.reload}
-              />
+          <div className="flex flex-wrap items-center gap-4 border-b pb-4 text-sm">
+            <Link
+              to={`/contests/${c.slug}`}
+              className="font-medium hover:underline"
+            >
+              {c.title}
+            </Link>
+            {label && (
+              <Badge variant="outline" className="font-mono">
+                {label}
+              </Badge>
             )}
-            <Link to={`/contests/${c.slug}/standings`}>Standings</Link>
+            <span className="ml-auto flex items-center gap-4">
+              {c.status === "running" && (
+                <Countdown
+                  target={c.ends_at}
+                  label="ends in"
+                  onElapsed={contest.reload}
+                />
+              )}
+              <Link
+                to={`/contests/${c.slug}/standings`}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                Standings
+              </Link>
+            </span>
           </div>
         )}
+
         {p && (
-          <article className="statement panel">
-            <header className="statement-head">
-              <h1>{p.title}</h1>
-              <div className="muted small">
-                {p.kind}
-                {p.difficulty !== null && <> · difficulty {p.difficulty}</>}
-                {p.tags.length > 0 && <> · {p.tags.join(", ")}</>}
+          <article className="statement">
+            <header className="mb-6">
+              <h1 className="font-serif text-4xl font-medium tracking-tight">
+                {p.title}
+              </h1>
+              <div className="text-muted-foreground mt-2 flex flex-wrap gap-x-3 text-sm">
+                <span>{p.kind}</span>
+                {p.difficulty !== null && <span>difficulty {p.difficulty}</span>}
+                {p.tags.length > 0 && <span>{p.tags.join(", ")}</span>}
               </div>
             </header>
             <Typst source={p.statement_typst} />
           </article>
         )}
+
         {p &&
           p.checkpoints.map((cp) => (
             <CheckpointCard
@@ -141,36 +161,37 @@ export function ProblemPage() {
           ))}
       </div>
 
-      <aside className="problem-side">
+      <aside className="problem-side flex flex-col gap-4 lg:sticky lg:top-20">
         {p?.instance && (
           <Panel title="Your instance">
-            <div className="params">
+            <div className="params overflow-x-auto py-1 text-lg">
               <Tex
                 latex={Object.entries(p.instance.params)
                   .map(([k, v]) => `${k} = ${v}`)
                   .join(",\\quad ")}
               />
             </div>
-            <div className="muted small">
-              Parameters are unique to you. Template v{p.template_version}.
-            </div>
+            <p className="text-muted-foreground mt-2 text-xs">
+              Unique to you · template v{p.template_version}
+            </p>
           </Panel>
         )}
 
         {p && (p.accepts_answer || p.kind === "proof") && (
           <Panel title={p.kind === "proof" ? "Submit a proof" : "Final answer"}>
             {closedReason ? (
-              <div className="muted">
+              <p className="text-muted-foreground text-sm">
                 {closedReason}{" "}
                 {!user && (
                   <Link
                     to="/login"
                     state={{ from: location.pathname + location.search }}
+                    className="text-foreground underline"
                   >
                     Sign in
                   </Link>
                 )}
-              </div>
+              </p>
             ) : p.kind === "proof" ? (
               <ProofForm
                 onSubmit={(payload) => submit({ kind: "proof", payload })}
@@ -184,7 +205,7 @@ export function ProblemPage() {
         )}
 
         {user && (
-          <Panel title="My submissions">
+          <Panel title="My submissions" bodyClassName="p-0">
             <SubmissionList subs={subs.data?.submissions ?? []} />
           </Panel>
         )}
@@ -219,18 +240,20 @@ function useSubmitter(onSubmit: (payload: string) => Promise<void>) {
 function AnswerForm({ onSubmit }: { onSubmit: (p: string) => Promise<void> }) {
   const s = useSubmitter(onSubmit);
   return (
-    <form className="inline-form" onSubmit={s.handle}>
-      <input
-        name="answer"
-        className="mono"
-        placeholder="Integer or fraction, e.g. 767 or -7/3"
-        value={s.value}
-        onChange={(e) => s.setValue(e.target.value)}
-        autoComplete="off"
-      />
-      <button type="submit" disabled={s.busy}>
-        Submit
-      </button>
+    <form className="grid gap-2" onSubmit={s.handle}>
+      <div className="flex gap-2">
+        <Input
+          name="answer"
+          className="font-mono"
+          placeholder="767 or -7/3"
+          value={s.value}
+          onChange={(e) => s.setValue(e.target.value)}
+          autoComplete="off"
+        />
+        <Button type="submit" disabled={s.busy}>
+          Submit
+        </Button>
+      </div>
       <ErrorText error={s.error} />
     </form>
   );
@@ -239,18 +262,18 @@ function AnswerForm({ onSubmit }: { onSubmit: (p: string) => Promise<void> }) {
 function ProofForm({ onSubmit }: { onSubmit: (p: string) => Promise<void> }) {
   const s = useSubmitter(onSubmit);
   return (
-    <form className="stack" onSubmit={s.handle}>
-      <textarea
+    <form className="grid gap-2" onSubmit={s.handle}>
+      <Textarea
         name="proof"
         rows={10}
         placeholder="Write your proof in Typst markup."
         value={s.value}
         onChange={(e) => s.setValue(e.target.value)}
       />
-      <button type="submit" disabled={s.busy}>
+      <Button type="submit" disabled={s.busy}>
         Submit proof
-      </button>
-      <div className="muted small">Proofs are queued for review.</div>
+      </Button>
+      <p className="text-muted-foreground text-xs">Proofs are queued for review.</p>
       <ErrorText error={s.error} />
     </form>
   );
@@ -267,27 +290,35 @@ function CheckpointCard({
 }) {
   const s = useSubmitter(onSubmit);
   return (
-    <section className="panel checkpoint">
-      <header className="panel-head">
-        <h2>
-          Checkpoint {cp.ordinal}: {cp.label}
-        </h2>
-        <span className="points">
+    <Panel
+      className="checkpoint"
+      title={
+        <>
+          <span className="text-muted-foreground mr-2 font-mono font-normal">
+            {cp.ordinal}.
+          </span>
+          {cp.label}
+        </>
+      }
+      actions={
+        <span className="text-muted-foreground font-mono text-xs">
           {cp.points} pt{cp.points === 1 ? "" : "s"}
         </span>
-      </header>
-      <div className="panel-body">
+      }
+    >
+      <div className="grid gap-3">
         <Typst source={cp.prompt_typst} />
         {cp.master_expr && (
-          <div className="muted small">
-            Reference (staff only): <code>{cp.master_expr}</code>
-          </div>
+          <p className="text-muted-foreground text-xs">
+            Reference (staff only):{" "}
+            <code className="font-mono">{cp.master_expr}</code>
+          </p>
         )}
-        <form className="stack" onSubmit={s.handle}>
-          <div className="inline-form">
-            <input
+        <form className="grid gap-2" onSubmit={s.handle}>
+          <div className="flex gap-2">
+            <Input
               name={`checkpoint-${cp.ordinal}`}
-              className="mono"
+              className="font-mono"
               placeholder={
                 cp.variables.length
                   ? `Closed form in ${cp.variables.join(", ")}, e.g. n(n+1)/2`
@@ -299,48 +330,57 @@ function CheckpointCard({
               autoComplete="off"
               spellCheck={false}
             />
-            <button type="submit" disabled={disabled || s.busy}>
+            <Button type="submit" variant="outline" disabled={disabled || s.busy}>
               Check
-            </button>
+            </Button>
           </div>
           <ExpressionPreview source={s.value} allowed={cp.variables} />
           <ErrorText error={s.error} />
         </form>
       </div>
-    </section>
+    </Panel>
   );
 }
 
 function SubmissionList({ subs }: { subs: Submission[] }) {
   if (subs.length === 0) {
-    return <div className="muted">No submissions yet.</div>;
+    return (
+      <p className="text-muted-foreground px-5 py-4 text-sm">
+        No submissions yet.
+      </p>
+    );
   }
   return (
-    <table className="table compact">
-      <tbody>
+    <Table>
+      <TableBody>
         {subs.map((s) => (
-          <tr key={s.id}>
-            <td>
-              <Link to={`/submissions/${s.id}`}>#{s.id}</Link>
-            </td>
-            <td className="muted">
+          <TableRow key={s.id}>
+            <TableCell className="pl-5">
+              <Link
+                to={`/submissions/${s.id}`}
+                className="font-mono text-xs hover:underline"
+              >
+                #{s.id}
+              </Link>
+            </TableCell>
+            <TableCell className="text-muted-foreground text-xs">
               {s.kind === "checkpoint" ? `CP ${s.checkpoint}` : s.kind}
-            </td>
-            <td>
+            </TableCell>
+            <TableCell>
               <VerdictBadge s={s} />
-            </td>
-            <td
-              className="muted small right nowrap"
+            </TableCell>
+            <TableCell
+              className="text-muted-foreground pr-5 text-right font-mono text-xs"
               title={formatDateTime(s.created_at)}
             >
               {new Date(s.created_at).toLocaleTimeString([], {
                 hour: "2-digit",
                 minute: "2-digit",
               })}
-            </td>
-          </tr>
+            </TableCell>
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   );
 }

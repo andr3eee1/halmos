@@ -1,34 +1,59 @@
 import { useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import type { Cell, Contest, Standings } from "../api";
-import { isStaff, useAuth } from "../auth";
-import { Panel, Qed, RankBadge, Status, UserLink, useApi } from "../components";
-import { useLiveEvents } from "../events";
-import { formatDuration } from "../format";
+import type { Cell, Contest, Standings } from "@/api";
+import { isStaff, useAuth } from "@/auth";
+import {
+  Empty,
+  Panel,
+  Qed,
+  Rank,
+  Status,
+  UserLink,
+  useApi,
+} from "@/components/common";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useLiveEvents } from "@/events";
+import { formatDuration } from "@/format";
+import { cn } from "@/lib/utils";
 
 function CellView({ cell }: { cell?: Cell }) {
   if (!cell) {
-    return <td className="cell" />;
+    return <TableCell className="cell" />;
   }
   if (cell.score7 === 7) {
     return (
-      <td className="cell solved" title={`${cell.points} points`}>
+      <TableCell className="cell solved" title={`${cell.points} points`}>
         <Qed />
-        {cell.wrong > 0 && <sup>+{cell.wrong}</sup>}
-        <div className="cell-time">{formatDuration(cell.solved_at ?? 0)}</div>
-      </td>
+        {cell.wrong > 0 && <sup className="ml-0.5">+{cell.wrong}</sup>}
+        <div className="text-muted-foreground text-[11px]">
+          {formatDuration(cell.solved_at ?? 0)}
+        </div>
+      </TableCell>
     );
   }
   if (cell.score7 > 0) {
     return (
-      <td className="cell partial" title={`${cell.points} points`}>
+      <TableCell className="cell partial" title={`${cell.points} points`}>
         {cell.score7}/7
-        {cell.wrong > 0 && <div className="cell-time">−{cell.wrong}</div>}
-      </td>
+        {cell.wrong > 0 && (
+          <div className="text-muted-foreground text-[11px]">
+            −{cell.wrong}
+          </div>
+        )}
+      </TableCell>
     );
   }
-  return <td className="cell wrong">−{cell.wrong}</td>;
+  return <TableCell className="cell wrong">−{cell.wrong}</TableCell>;
 }
 
 export function StandingsPage() {
@@ -43,13 +68,8 @@ export function StandingsPage() {
 
   // Coalesce bursts of verdicts into one refresh per second.
   const timer = useRef<number | undefined>(undefined);
-  useLiveEvents((e) => {
-    const id = contest.data?.contest.id;
-    if (
-      e.type === "standings" &&
-      e.contest_id === id &&
-      timer.current === undefined
-    ) {
+  useStandingsChanged(contest.data?.contest.id, () => {
+    if (timer.current === undefined) {
       timer.current = window.setTimeout(() => {
         timer.current = undefined;
         board.reload();
@@ -65,71 +85,103 @@ export function StandingsPage() {
     <Panel
       title={
         <>
-          {c ? <Link to={`/contests/${slug}`}>{c.title}</Link> : slug} ·
-          standings
+          {c ? (
+            <Link to={`/contests/${slug}`} className="hover:underline">
+              {c.title}
+            </Link>
+          ) : (
+            slug
+          )}{" "}
+          <span className="text-muted-foreground font-normal">standings</span>
         </>
       }
       actions={
         <>
-          {s?.final && <span className="tag">final</span>}
-          {s?.frozen && <span className="tag warn">frozen</span>}
+          {s?.final && (
+            <Badge variant="outline" className="font-normal">
+              final
+            </Badge>
+          )}
+          {s?.frozen && (
+            <Badge variant="outline" className="text-amber-400">
+              frozen
+            </Badge>
+          )}
           {isStaff(user) && (
-            <button
-              className="link"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setQuery(live ? {} : { view: "live" })}
             >
               {live ? "Public view" : "Live view (staff)"}
-            </button>
+            </Button>
           )}
         </>
       }
+      bodyClassName="p-0"
     >
-      <Status loaded={board} />
-      {s && s.rows.length === 0 && (
-        <div className="muted pad">No judged submissions yet.</div>
-      )}
+      <div className="px-5">
+        <Status loaded={board} />
+        {s && s.rows.length === 0 && <Empty>No judged submissions yet.</Empty>}
+      </div>
       {s && s.rows.length > 0 && (
-        <div className="scroll-x">
-          <table className="table standings">
-            <thead>
-              <tr>
-                <th className="num">#</th>
-                <th>Contestant</th>
-                <th className="num">Score</th>
-                <th className="num">Penalty</th>
-                {problems.map((p) => (
-                  <th key={p.label} className="cell" title={p.title}>
-                    <Link to={`/problems/${p.slug}?contest=${slug}`}>
-                      {p.label}
-                    </Link>
-                    <div className="cell-time">{p.points}</div>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {s.rows.map((r) => (
-                <tr
-                  key={r.user_id}
-                  className={r.handle === user?.handle ? "me" : ""}
-                >
-                  <td className="num">
-                    <RankBadge rank={r.rank} />
-                  </td>
-                  <td>
-                    <UserLink handle={r.handle} />
-                  </td>
-                  <td className="num strong">{r.score}</td>
-                  <td className="num muted">{formatDuration(r.penalty)}</td>
-                  {problems.map((p) => (
-                    <CellView key={p.label} cell={r.cells[p.label]} />
-                  ))}
-                </tr>
+        <Table className="standings">
+          <TableHeader>
+            <TableRow className="bg-muted/30 hover:bg-muted/30">
+              <TableHead className="w-14 px-5">#</TableHead>
+              <TableHead>Contestant</TableHead>
+              <TableHead className="text-right">Score</TableHead>
+              <TableHead className="text-right">Penalty</TableHead>
+              {problems.map((p) => (
+                <TableHead key={p.label} className="text-center" title={p.title}>
+                  <Link
+                    to={`/problems/${p.slug}?contest=${slug}`}
+                    className="font-mono font-semibold hover:underline"
+                  >
+                    {p.label}
+                  </Link>
+                  <div className="text-muted-foreground font-mono text-[11px] font-normal">
+                    {p.points}
+                  </div>
+                </TableHead>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {s.rows.map((r) => (
+              <TableRow
+                key={r.user_id}
+                className={cn(r.handle === user?.handle && "me")}
+              >
+                <TableCell className="px-5">
+                  <Rank rank={r.rank} />
+                </TableCell>
+                <TableCell>
+                  <UserLink handle={r.handle} />
+                </TableCell>
+                <TableCell className="num strong text-right font-mono font-semibold tabular-nums">
+                  {r.score}
+                </TableCell>
+                <TableCell className="text-muted-foreground text-right font-mono tabular-nums">
+                  {formatDuration(r.penalty)}
+                </TableCell>
+                {problems.map((p) => (
+                  <CellView key={p.label} cell={r.cells[p.label]} />
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
     </Panel>
   );
+}
+
+// Runs `fn` whenever the scoreboard of `contestId` changes.
+function useStandingsChanged(contestId: number | undefined, fn: () => void) {
+  useLiveEvents((e) => {
+    if (e.type === "standings" && e.contest_id === contestId) {
+      fn();
+    }
+  });
 }

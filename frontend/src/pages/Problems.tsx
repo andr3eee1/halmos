@@ -1,7 +1,17 @@
 import { Link, useSearchParams } from "react-router-dom";
 
-import type { ProblemSummary } from "../api";
-import { Panel, Status, useApi } from "../components";
+import type { ProblemSummary } from "@/api";
+import { Empty, Panel, Status, useApi } from "@/components/common";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 export function ProblemsPage() {
   const [params, setParams] = useSearchParams();
@@ -16,51 +26,68 @@ export function ProblemsPage() {
       title="Problems"
       actions={
         tag && (
-          <button className="link" onClick={() => setParams({})}>
-            Clear tag “{tag}”
-          </button>
+          <Button variant="ghost" size="sm" onClick={() => setParams({})}>
+            Clear “{tag}”
+          </Button>
         )
       }
+      bodyClassName="p-0"
     >
-      <Status loaded={loaded} />
-      {loaded.data && problems.length === 0 && (
-        <div className="muted pad">No public problems yet.</div>
-      )}
+      <div className="px-5">
+        <Status loaded={loaded} />
+        {loaded.data && problems.length === 0 && (
+          <Empty>No public problems yet.</Empty>
+        )}
+      </div>
       {problems.length > 0 && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Problem</th>
-              <th>Kind</th>
-              <th>Tags</th>
-              <th className="num">Difficulty</th>
-              <th className="num">Solvers</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-muted/30 hover:bg-muted/30">
+              <TableHead className="px-5">Problem</TableHead>
+              <TableHead>Kind</TableHead>
+              <TableHead>Tags</TableHead>
+              <TableHead className="text-right">Difficulty</TableHead>
+              <TableHead className="px-5 text-right">Solvers</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {problems.map((p) => (
-              <tr key={p.slug}>
-                <td>
-                  <Link to={`/problems/${p.slug}`}>{p.title}</Link>
-                </td>
-                <td className="muted">{p.kind}</td>
-                <td>
-                  {p.tags.map((t) => (
-                    <button
-                      key={t}
-                      className="tag"
-                      onClick={() => setParams({ tag: t })}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </td>
-                <td className="num">{p.difficulty ?? "–"}</td>
-                <td className="num">{p.solvers}</td>
-              </tr>
+              <TableRow key={p.slug}>
+                <TableCell className="px-5">
+                  <Link
+                    to={`/problems/${p.slug}`}
+                    className="font-medium hover:underline"
+                  >
+                    {p.title}
+                  </Link>
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {p.kind}
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-1.5">
+                    {p.tags.map((t) => (
+                      <button key={t} onClick={() => setParams({ tag: t })}>
+                        <Badge
+                          variant="outline"
+                          className="text-muted-foreground hover:text-foreground font-normal"
+                        >
+                          {t}
+                        </Badge>
+                      </button>
+                    ))}
+                  </div>
+                </TableCell>
+                <TableCell className="text-right font-mono tabular-nums">
+                  {p.difficulty ?? "–"}
+                </TableCell>
+                <TableCell className="px-5 text-right font-mono tabular-nums">
+                  {p.solvers}
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
     </Panel>
   );

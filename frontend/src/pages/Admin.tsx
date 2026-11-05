@@ -15,7 +15,7 @@ import {
   Panel,
   Typst,
   useApi,
-} from "../components";
+} from "../components/common";
 
 type Tab = "problem" | "checkpoint" | "contest" | "moderation";
 
