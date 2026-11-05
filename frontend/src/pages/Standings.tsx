@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import type { Cell, Contest, Standings } from "../api";
 import { isStaff, useAuth } from "../auth";
-import { Panel, Qed, Status, UserLink, useApi } from "../components";
+import { Panel, Qed, RankBadge, Status, UserLink, useApi } from "../components";
 import { useLiveEvents } from "../events";
 import { formatDuration } from "../format";
 
@@ -113,7 +113,9 @@ export function StandingsPage() {
                   key={r.user_id}
                   className={r.handle === user?.handle ? "me" : ""}
                 >
-                  <td className="num">{r.rank}</td>
+                  <td className="num">
+                    <RankBadge rank={r.rank} />
+                  </td>
                   <td>
                     <UserLink handle={r.handle} />
                   </td>

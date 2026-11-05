@@ -1310,3 +1310,210 @@ textarea:focus {
   margin-left: 0.18em;
   vertical-align: 0.04em;
 }
+
+/* ---------------------------------------------- refresh: page polish */
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.status-pill.running {
+  color: var(--green);
+  background: var(--green-bg);
+}
+
+.status-pill.running::before,
+.live-dot {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 10px var(--green);
+  animation: pulse 1.8s ease-in-out infinite;
+}
+
+.status-pill.running::before {
+  margin-right: 0;
+}
+
+.status-pill.upcoming {
+  color: var(--accent);
+  background: rgba(124, 157, 255, 0.12);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-pill.running::before,
+  .live-dot {
+    animation: none;
+  }
+
+  button,
+  .button {
+    transition: none;
+  }
+}
+
+.contest-head {
+  padding: 26px 28px;
+  background: radial-gradient(
+      80% 140% at 100% 0%,
+      rgba(124, 157, 255, 0.12),
+      transparent 60%
+    ),
+    linear-gradient(180deg, rgba(24, 29, 40, 0.85), rgba(15, 18, 26, 0.85));
+}
+
+.contest-head h1 {
+  font-size: 28px;
+  letter-spacing: -0.025em;
+}
+
+.contest-actions .countdown {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(7, 9, 14, 0.55);
+}
+
+/* Scoreboard: solved / partial / wrong as rounded tiles. */
+.standings td.cell {
+  padding: 4px;
+  background: none !important;
+}
+
+.standings td.cell.solved,
+.standings td.cell.partial,
+.standings td.cell.wrong {
+  position: relative;
+}
+
+.standings td.cell.solved::before,
+.standings td.cell.partial::before,
+.standings td.cell.wrong::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: 0;
+  border-radius: 8px;
+}
+
+.standings td.cell.solved::before {
+  background: var(--green-bg);
+  box-shadow: inset 0 0 0 1px rgba(63, 185, 80, 0.3);
+}
+
+.standings td.cell.partial::before {
+  background: var(--amber-bg);
+  box-shadow: inset 0 0 0 1px rgba(214, 162, 58, 0.3);
+}
+
+.standings td.cell.wrong::before {
+  background: var(--red-bg);
+  box-shadow: inset 0 0 0 1px rgba(240, 96, 90, 0.25);
+}
+
+.standings td.cell > * {
+  position: relative;
+  z-index: 1;
+}
+
+.standings td.cell.wrong,
+.standings td.cell.partial {
+  line-height: 2.4;
+}
+
+.standings tr.me {
+  outline: none;
+  background: rgba(124, 157, 255, 0.08);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.standings thead th {
+  position: sticky;
+  top: 0;
+  background: rgba(18, 22, 31, 0.95);
+}
+
+/* Profile header with a large avatar. */
+.profile-head {
+  padding: 26px 28px;
+  background: radial-gradient(
+      70% 140% at 0% 0%,
+      rgba(185, 140, 255, 0.12),
+      transparent 60%
+    ),
+    linear-gradient(180deg, rgba(24, 29, 40, 0.85), rgba(15, 18, 26, 0.85));
+}
+
+.profile-id {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.profile-id .avatar {
+  width: 60px;
+  height: 60px;
+  margin-right: 14px;
+  font-size: 24px;
+  box-shadow: 0 0 30px -6px currentColor;
+}
+
+.stats > div {
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(7, 9, 14, 0.45);
+}
+
+/* Admin tabs as a segmented control. */
+.tabs {
+  align-self: flex-start;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(7, 9, 14, 0.55);
+}
+
+.tabs button {
+  padding: 6px 16px;
+  border: none;
+  border-radius: 999px;
+}
+
+.tabs button.active {
+  color: var(--text);
+  background: rgba(124, 157, 255, 0.16);
+  border: none;
+}
+
+.auth-card {
+  margin-top: 56px;
+  padding: 30px;
+}
+
+.auth-card h1 {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}

@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 
 import type { Profile, RatingChange } from "../api";
-import { Panel, Qed, RatingChart, Status, useApi } from "../components";
+import { Avatar, Panel, Qed, RatingChart, Status, useApi } from "../components";
 import { formatDateTime, ratingTier, signed } from "../format";
 
 export function ProfilePage() {
@@ -18,12 +18,15 @@ export function ProfilePage() {
   return (
     <>
       <section className="panel profile-head">
-        <div>
-          <h1 className={tier.className}>{user.handle}</h1>
-          <div className={`tier-name ${tier.className}`}>{tier.name}</div>
-          {user.display_name && (
-            <div className="muted">{user.display_name}</div>
-          )}
+        <div className="profile-id">
+          <Avatar handle={user.handle} rating={user.rating} />
+          <div>
+            <h1 className={tier.className}>{user.handle}</h1>
+            <div className={`tier-name ${tier.className}`}>{tier.name}</div>
+            {user.display_name && (
+              <div className="muted">{user.display_name}</div>
+            )}
+          </div>
         </div>
         <dl className="stats">
           <div>

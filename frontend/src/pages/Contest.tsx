@@ -48,6 +48,7 @@ export function ContestPage() {
     <>
       <section className="contest-head panel">
         <div>
+          <span className={`status-pill ${c.status}`}>{c.status}</span>
           <h1>{c.title}</h1>
           <div className="muted small">
             {formatDateTime(c.starts_at)} · {formatDuration(length)} ·{" "}
