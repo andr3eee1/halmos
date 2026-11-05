@@ -137,6 +137,14 @@ test("a new contestant registers, solves live and lands on the scoreboard", asyn
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.locator(".account .handle")).toHaveText(PLAYER);
 
+  // Members get their home page at "/", not the landing page.
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: PLAYER }),
+  ).toBeVisible();
+  await expect(page.getByText("Welcome back")).toBeVisible();
+  await expect(page.locator("#pricing")).toHaveCount(0);
+
   await page.goto(`/contests/${CONTEST}`);
   await expect(page.getByRole("heading", { name: "UI Round" })).toBeVisible();
   await page.getByRole("button", { name: "Register" }).click();
@@ -218,6 +226,34 @@ test("anonymous visitors can browse but must sign in to submit", async ({
     "judged to the last",
   );
 
+  // Landing page for visitors: its sections, the FAQ and link previews.
+  for (const name of [
+    "From statement to verdict",
+    "Three kinds of answers, one standard",
+    "Free to compete",
+    "Questions, answered",
+  ]) {
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+  }
+  const faq = page.getByRole("button", {
+    name: "Can I hand in a handwritten proof?",
+  });
+  await expect(faq).toHaveAttribute("aria-expanded", "false");
+  await faq.click();
+  await expect(faq).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Up to six pages per proof.")).toBeVisible();
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+    "content",
+    "https://halmos.gg/og.png",
+  );
+  const ogType = await page.evaluate(() =>
+    fetch("/og.png").then((r) => r.headers.get("content-type")),
+  );
+  expect(ogType).toBe("image/png");
+  await page.locator("#pricing").getByRole("link").click();
+  await expect(page).toHaveURL(/\/register$/);
+  await page.goto("/");
+
   // Theme: follows the system (light here) until toggled; the choice survives
   // a reload and is applied before paint.
   const html = page.locator("html");
@@ -228,7 +264,8 @@ test("anonymous visitors can browse but must sign in to submit", async ({
   await expect(html).toHaveClass(/dark/);
   await page.getByRole("button", { name: "Switch to light theme" }).click();
   await expect(html).not.toHaveClass(/dark/);
-  await page.getByRole("link", { name: "Contests", exact: true }).click();
+  const header = page.getByRole("banner");
+  await header.getByRole("link", { name: "Contests", exact: true }).click();
   await page.getByRole("link", { name: "UI Round" }).first().click();
   await page.getByRole("link", { name: "Tower of Powers" }).click();
   await expect(
@@ -236,7 +273,7 @@ test("anonymous visitors can browse but must sign in to submit", async ({
   ).toBeVisible();
   await expect(page.locator(".params")).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Leaderboard" }).click();
+  await header.getByRole("link", { name: "Leaderboard" }).click();
   await expect(
     page.getByRole("heading", { name: "Leaderboard" }),
   ).toBeVisible();
