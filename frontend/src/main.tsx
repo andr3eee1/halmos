@@ -1,6 +1,7 @@
 import "katex/dist/katex.min.css";
 import "@fontsource-variable/inter";
-import "./styles.css";
+import "@fontsource-variable/source-serif-4";
+import "./index.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

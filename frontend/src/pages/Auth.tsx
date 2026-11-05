@@ -1,13 +1,71 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
-import { useAuth } from "../auth";
-import { ErrorText } from "../components";
+import { useAuth } from "@/auth";
+import { ErrorText } from "@/components/common";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 
 // After signing in, return to the page that sent the visitor here.
 function useReturnTo(): string {
   const loc = useLocation();
   return (loc.state as { from?: string } | null)?.from ?? "/";
+}
+
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="grid content-start gap-1.5 text-sm">
+      <span className="font-medium">{label}</span>
+      {children}
+      {hint && <span className="text-muted-foreground text-xs">{hint}</span>}
+    </label>
+  );
+}
+
+function AuthCard({
+  title,
+  description,
+  footer,
+  children,
+  onSubmit,
+}: {
+  title: string;
+  description: string;
+  footer: ReactNode;
+  children: ReactNode;
+  onSubmit: (e: FormEvent) => void;
+}) {
+  return (
+    <Card className="mx-auto mt-12 w-full max-w-sm rounded-md shadow-none">
+      <CardHeader>
+        <CardTitle className="font-serif text-2xl font-medium">
+          <h1>{title}</h1>
+        </CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="grid gap-4" onSubmit={onSubmit}>
+          {children}
+        </form>
+        <p className="text-muted-foreground mt-6 text-sm">{footer}</p>
+      </CardContent>
+    </Card>
+  );
 }
 
 export function LoginPage() {
@@ -33,21 +91,30 @@ export function LoginPage() {
   }
 
   return (
-    <form className="auth-card" onSubmit={submit}>
-      <h1>Sign in</h1>
-      <label>
-        Handle or email
-        <input
+    <AuthCard
+      title="Sign in"
+      description="Welcome back."
+      onSubmit={submit}
+      footer={
+        <>
+          New here?{" "}
+          <Link to="/register" className="text-foreground underline">
+            Create an account
+          </Link>
+        </>
+      }
+    >
+      <Field label="Handle or email">
+        <Input
           name="login"
           autoComplete="username"
           value={form.login}
           onChange={(e) => setForm({ ...form, login: e.target.value })}
           required
         />
-      </label>
-      <label>
-        Password
-        <input
+      </Field>
+      <Field label="Password">
+        <Input
           name="password"
           type="password"
           autoComplete="current-password"
@@ -55,15 +122,12 @@ export function LoginPage() {
           onChange={(e) => setForm({ ...form, password: e.target.value })}
           required
         />
-      </label>
+      </Field>
       <ErrorText error={error} />
-      <button type="submit" disabled={busy}>
+      <Button type="submit" disabled={busy}>
         {busy ? "Signing in…" : "Sign in"}
-      </button>
-      <p className="muted">
-        New here? <Link to="/register">Create an account</Link>
-      </p>
-    </form>
+      </Button>
+    </AuthCard>
   );
 }
 
@@ -90,11 +154,21 @@ export function RegisterPage() {
   }
 
   return (
-    <form className="auth-card" onSubmit={submit}>
-      <h1>Create an account</h1>
-      <label>
-        Handle
-        <input
+    <AuthCard
+      title="Create an account"
+      description="Your handle appears on scoreboards."
+      onSubmit={submit}
+      footer={
+        <>
+          Already registered?{" "}
+          <Link to="/login" className="text-foreground underline">
+            Sign in
+          </Link>
+        </>
+      }
+    >
+      <Field label="Handle">
+        <Input
           name="handle"
           autoComplete="username"
           pattern="[A-Za-z0-9_]{3,24}"
@@ -103,10 +177,9 @@ export function RegisterPage() {
           onChange={(e) => setForm({ ...form, handle: e.target.value })}
           required
         />
-      </label>
-      <label>
-        Email
-        <input
+      </Field>
+      <Field label="Email">
+        <Input
           name="email"
           type="email"
           autoComplete="email"
@@ -114,10 +187,9 @@ export function RegisterPage() {
           onChange={(e) => setForm({ ...form, email: e.target.value })}
           required
         />
-      </label>
-      <label>
-        Password
-        <input
+      </Field>
+      <Field label="Password" hint="At least 10 characters.">
+        <Input
           name="password"
           type="password"
           autoComplete="new-password"
@@ -126,15 +198,11 @@ export function RegisterPage() {
           onChange={(e) => setForm({ ...form, password: e.target.value })}
           required
         />
-        <span className="hint">At least 10 characters.</span>
-      </label>
+      </Field>
       <ErrorText error={error} />
-      <button type="submit" disabled={busy}>
+      <Button type="submit" disabled={busy}>
         {busy ? "Creating…" : "Create account"}
-      </button>
-      <p className="muted">
-        Already registered? <Link to="/login">Sign in</Link>
-      </p>
-    </form>
+      </Button>
+    </AuthCard>
   );
 }

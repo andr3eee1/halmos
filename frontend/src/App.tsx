@@ -1,57 +1,84 @@
 import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
 
-import { isStaff, useAuth } from "./auth";
-import { Qed, UserLink } from "./components";
-import { AdminPage } from "./pages/Admin";
-import { LoginPage, RegisterPage } from "./pages/Auth";
-import { ContestPage } from "./pages/Contest";
-import { ContestsPage } from "./pages/Contests";
-import { HomePage } from "./pages/Home";
-import { LeaderboardPage } from "./pages/Leaderboard";
-import { NotFoundPage } from "./pages/NotFound";
-import { ProblemPage } from "./pages/Problem";
-import { ProblemsPage } from "./pages/Problems";
-import { ProfilePage } from "./pages/Profile";
-import { StandingsPage } from "./pages/Standings";
-import { SubmissionPage } from "./pages/Submission";
+import { isStaff, useAuth } from "@/auth";
+import { Qed, UserLink } from "@/components/common";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { AdminPage } from "@/pages/Admin";
+import { LoginPage, RegisterPage } from "@/pages/Auth";
+import { ContestPage } from "@/pages/Contest";
+import { ContestsPage } from "@/pages/Contests";
+import { HomePage } from "@/pages/Home";
+import { LeaderboardPage } from "@/pages/Leaderboard";
+import { NotFoundPage } from "@/pages/NotFound";
+import { ProblemPage } from "@/pages/Problem";
+import { ProblemsPage } from "@/pages/Problems";
+import { ProfilePage } from "@/pages/Profile";
+import { StandingsPage } from "@/pages/Standings";
+import { SubmissionPage } from "@/pages/Submission";
+
+const navClass = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    "text-sm transition-colors hover:text-foreground",
+    isActive ? "text-foreground" : "text-muted-foreground",
+  );
 
 function Header() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   return (
-    <header className="topbar">
-      <NavLink to="/" className="brand" aria-label="halmos.gg home">
-        <span className="tombstone" aria-hidden="true" />
-        halmos
-      </NavLink>
-      <nav className="nav">
-        <NavLink to="/problems">Problems</NavLink>
-        <NavLink to="/contests">Contests</NavLink>
-        <NavLink to="/leaderboard">Leaderboard</NavLink>
-        {isStaff(user) && <NavLink to="/admin">Admin</NavLink>}
-      </nav>
-      <div className="account">
-        {user ? (
-          <>
-            <UserLink handle={user.handle} rating={user.rating} />
-            <button
-              className="link"
-              onClick={async () => {
-                await logout();
-                navigate("/");
-              }}
-            >
-              Sign out
-            </button>
-          </>
-        ) : (
-          <>
-            <NavLink to="/login">Sign in</NavLink>
-            <NavLink to="/register" className="button small">
-              Register
+    <header className="bg-background/95 sticky top-0 z-20 border-b backdrop-blur-sm">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-8 px-6">
+        <NavLink
+          to="/"
+          className="flex items-center gap-2 text-[15px] font-semibold tracking-tight"
+          aria-label="halmos.gg home"
+        >
+          <span className="bg-foreground inline-block size-3" aria-hidden />
+          halmos
+        </NavLink>
+        <nav className="flex items-center gap-6">
+          <NavLink to="/problems" className={navClass}>
+            Problems
+          </NavLink>
+          <NavLink to="/contests" className={navClass}>
+            Contests
+          </NavLink>
+          <NavLink to="/leaderboard" className={navClass}>
+            Leaderboard
+          </NavLink>
+          {isStaff(user) && (
+            <NavLink to="/admin" className={navClass}>
+              Admin
             </NavLink>
-          </>
-        )}
+          )}
+        </nav>
+        <div className="account ml-auto flex items-center gap-3 text-sm">
+          {user ? (
+            <>
+              <UserLink handle={user.handle} rating={user.rating} />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={async () => {
+                  await logout();
+                  navigate("/");
+                }}
+              >
+                Sign out
+              </Button>
+            </>
+          ) : (
+            <>
+              <NavLink to="/login" className={navClass}>
+                Sign in
+              </NavLink>
+              <Button asChild size="sm">
+                <NavLink to="/register">Register</NavLink>
+              </Button>
+            </>
+          )}
+        </div>
       </div>
     </header>
   );
@@ -61,7 +88,7 @@ export function App() {
   return (
     <>
       <Header />
-      <main className="page">
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-6 py-8">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
@@ -78,7 +105,7 @@ export function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
-      <footer className="footer muted">
+      <footer className="text-muted-foreground border-t py-6 text-center text-xs">
         halmos.gg · a complete proof ends with <Qed />
       </footer>
     </>

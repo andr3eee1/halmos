@@ -1,0 +1,257 @@
+@import "tailwindcss";
+
+/* halmos.gg theme: monochrome zinc, crisp 1px borders, colour only where it
+   carries meaning (verdicts, rating tiers). Tokens follow the shadcn names
+   the Watermelon UI components in components/ui expect. */
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Source Serif 4 Variable", ui-serif, Georgia, serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --radius: 0.375rem;
+  --background: #09090b;
+  --foreground: #fafafa;
+  --card: #0c0c0e;
+  --card-foreground: #fafafa;
+  --popover: #0c0c0e;
+  --popover-foreground: #fafafa;
+  --primary: #fafafa;
+  --primary-foreground: #09090b;
+  --secondary: #18181b;
+  --secondary-foreground: #fafafa;
+  --muted: #18181b;
+  --muted-foreground: #a1a1aa;
+  --accent: #1c1c20;
+  --accent-foreground: #fafafa;
+  --destructive: #dc2626;
+  --border: #27272a;
+  --input: #27272a;
+  --ring: #71717a;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    background: var(--background);
+  }
+
+  body {
+    min-height: 100vh;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #root {
+    display: flex;
+    min-height: 100vh;
+    flex-direction: column;
+  }
+
+  ::selection {
+    background: #3f3f46;
+  }
+}
+
+/* ------------------------------------------------- problem statements */
+
+.typst {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 1.7;
+  color: #e4e4e7;
+}
+
+.typst .p {
+  margin: 0 0 0.85em;
+}
+
+.typst h3,
+.typst h4,
+.typst h5 {
+  margin: 1.2em 0 0.4em;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.typst ul,
+.typst ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.4em;
+}
+
+.typst ul {
+  list-style: disc;
+}
+
+.typst ol {
+  list-style: decimal;
+}
+
+.typst code {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  background: var(--muted);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.katex {
+  font-size: 1.08em;
+}
+
+/* --------------------------------------------------------- tombstone */
+
+.qed {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-left: 0.25em;
+  background: currentColor;
+  vertical-align: baseline;
+}
+
+/* ------------------------------------------------------------ verdicts */
+
+.v-halmos {
+  color: #4ade80;
+}
+
+.v-partial,
+.v-parse_error,
+.v-time_limit,
+.v-judge_error {
+  color: #fbbf24;
+}
+
+.v-wrong_answer,
+.v-plagiarism {
+  color: #f87171;
+}
+
+/* -------------------------------------------------------- rating tiers */
+
+.tier-lemma {
+  color: #a1a1aa;
+}
+
+.tier-conjecture {
+  color: #4ade80;
+}
+
+.tier-corollary {
+  color: #2dd4bf;
+}
+
+.tier-proposition {
+  color: #60a5fa;
+}
+
+.tier-theorem {
+  color: #c084fc;
+}
+
+.tier-axiom {
+  color: #fb923c;
+}
+
+.tier-halmos {
+  color: #f87171;
+}
+
+/* ---------------------------------------------------------- scoreboard */
+
+table.standings td.cell {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  width: 72px;
+}
+
+table.standings td.cell.solved {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.07);
+}
+
+table.standings td.cell.partial {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.07);
+}
+
+table.standings td.cell.wrong {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.06);
+}
+
+table.standings tr.me {
+  box-shadow: inset 2px 0 0 var(--foreground);
+  background: var(--accent);
+}
+
+/* --------------------------------------------------------- rating chart */
+
+.rating-chart {
+  width: 100%;
+  height: auto;
+}
+
+.rating-chart .band {
+  fill: currentColor;
+  opacity: 0.07;
+}
+
+.rating-chart .line {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 1.5;
+}
+
+.rating-chart .dot {
+  fill: var(--foreground);
+}
+
+.rating-chart .axis {
+  fill: var(--muted-foreground);
+  font-size: 10px;
+}
+
+h1 .qed {
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: 0.15em;
+}
