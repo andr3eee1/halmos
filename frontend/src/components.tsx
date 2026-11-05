@@ -189,6 +189,23 @@ export function VerdictBadge({
   );
 }
 
+// Avatar shows a handle's initial in its rating-tier colour.
+export function Avatar({ handle, rating }: { handle: string; rating: number }) {
+  return (
+    <span
+      className={`avatar ${ratingTier(rating).className}`}
+      aria-hidden="true"
+    >
+      <span>{handle.slice(0, 1).toUpperCase()}</span>
+    </span>
+  );
+}
+
+// RankBadge highlights the podium.
+export function RankBadge({ rank }: { rank: number }) {
+  return <span className={`rank-badge${rank <= 3 ? " top" : ""}`}>{rank}</span>;
+}
+
 export function UserLink({
   handle,
   rating,
