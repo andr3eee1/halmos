@@ -15,7 +15,6 @@ COMPOSE=(docker compose -f "$(native "$ROOT/docker")/docker-compose.yml")
 [[ -f "$ROOT/docker/.env" ]] || bash "$ROOT/docker/scripts/gen-secrets.sh" halmos.test
 DOMAIN="$(sed -n 's/^HALMOS_DOMAIN=//p' "$ROOT/docker/.env" | tail -n 1)"
 bash "$ROOT/docker/scripts/gen-dev-certs.sh" "$DOMAIN" >/dev/null
-mkdir -p "$ROOT/frontend/dist"
 
 echo "== starting the full stack"
 "${COMPOSE[@]}" up -d --build --wait

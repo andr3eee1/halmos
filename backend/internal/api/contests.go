@@ -37,6 +37,7 @@ func (c *contestRow) status(now time.Time) string {
 
 func (c *contestRow) json(now time.Time) map[string]any {
 	return map[string]any{
+		"id":                    c.ID,
 		"slug":                  c.Slug,
 		"title":                 c.Title,
 		"description_typst":     c.Description,

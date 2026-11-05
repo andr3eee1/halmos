@@ -150,12 +150,10 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// me reports the signed-in user, or {"user": null} for anonymous visitors
+// (not an error: every page load asks).
 func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
-	u, err := requireUser(r)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": u})
+	writeJSON(w, http.StatusOK, map[string]any{"user": currentUser(r)})
 	return nil
 }
 

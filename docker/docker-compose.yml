@@ -16,7 +16,8 @@
 #   judge-worker : built from /engine-cpp (halmosd). Pops submission ids from
 #                  JUDGE_QUEUE_KEY and contest ids from RATING_QUEUE_KEY,
 #                  publishes verdict/rating events on EVENTS_CHANNEL.
-#   frontend     : static build output in /frontend/dist, served by nginx.
+#   nginx        : built from /frontend (React app baked into nginx:1.28-alpine);
+#                  config is bind-mounted from docker/nginx.
 
 name: halmos
 
@@ -35,7 +36,9 @@ x-hardening: &hardening
 
 services:
   nginx:
-    image: nginx:1.28-alpine
+    build:
+      context: ../frontend
+    image: halmos/web:${HALMOS_VERSION:-latest}
     restart: unless-stopped
     depends_on:
       api:
@@ -51,7 +54,6 @@ services:
       - ./nginx/snippets:/etc/nginx/snippets:ro
       - ${LETSENCRYPT_DIR:-./certs}:/etc/letsencrypt:ro
       - ${ACME_WEBROOT:-./acme}:/var/www/certbot:ro
-      - ../frontend/dist:/usr/share/nginx/html:ro
     security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]

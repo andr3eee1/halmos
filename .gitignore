@@ -28,3 +28,8 @@ frontend/.vite/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Playwright
+frontend/tests/test-results/
+frontend/test-results/
+frontend/playwright-report/
