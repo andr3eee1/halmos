@@ -74,7 +74,7 @@ export function Status({ loaded }: { loaded: Loaded<unknown> }) {
     const notFound =
       loaded.error instanceof ApiError && loaded.error.status === 404;
     return (
-      <div className="rounded-md border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-300">
+      <div className="rounded-md border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad">
         {notFound ? "Not found." : loaded.error.message}
       </div>
     );
@@ -90,7 +90,7 @@ export function ErrorText({ error }: { error: unknown }) {
     return null;
   }
   const msg = error instanceof Error ? error.message : String(error);
-  return <div className="text-sm text-red-400">{msg}</div>;
+  return <div className="text-sm text-bad">{msg}</div>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
@@ -136,7 +136,7 @@ export function ExpressionPreview({
   }
   if (p.error) {
     return (
-      <div className={cn(box, "text-sm text-red-400")}>
+      <div className={cn(box, "text-sm text-bad")}>
         {p.error} at column {(p.pos ?? 0) + 1}
       </div>
     );
@@ -148,7 +148,7 @@ export function ExpressionPreview({
     <div className={cn(box, "overflow-x-auto text-base")}>
       <Tex latex={p.latex!} />
       {unknown.length > 0 && (
-        <div className="mt-1 text-xs text-amber-400">
+        <div className="mt-1 text-xs text-warn">
           Unknown variable{unknown.length > 1 ? "s" : ""}: {unknown.join(", ")}
           {allowed!.length > 0 && <> (allowed: {allowed!.join(", ")})</>}
         </div>

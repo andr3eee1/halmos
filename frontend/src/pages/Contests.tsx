@@ -22,8 +22,8 @@ function length(c: Contest): string {
 export function StatusBadge({ status }: { status: Contest["status"] }) {
   if (status === "running") {
     return (
-      <Badge variant="outline" className="gap-1.5 text-emerald-400">
-        <span className="size-1.5 rounded-full bg-emerald-400" />
+      <Badge variant="outline" className="gap-1.5 text-ok">
+        <span className="size-1.5 rounded-full bg-ok" />
         Running
       </Badge>
     );
@@ -64,7 +64,7 @@ function ContestTable({ contests }: { contests: Contest[] }) {
                 </span>
               )}
               {!c.is_published && (
-                <Badge variant="outline" className="ml-2 text-amber-400">
+                <Badge variant="outline" className="ml-2 text-warn">
                   draft
                 </Badge>
               )}

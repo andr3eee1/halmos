@@ -12,12 +12,12 @@ function Details({ s }: { s: Submission }) {
     const pos = typeof d.position === "number" ? d.position : null;
     return (
       <div className="grid gap-2">
-        <p className="text-sm text-red-400">{d.error}</p>
+        <p className="text-sm text-bad">{d.error}</p>
         {pos !== null && s.payload && (
           <pre className="bg-muted/40 overflow-x-auto rounded-md border px-3 py-2 font-mono text-sm">
             {s.payload}
             {"\n"}
-            <span className="text-red-400">{" ".repeat(pos)}^</span>
+            <span className="text-bad">{" ".repeat(pos)}^</span>
           </pre>
         )}
       </div>
@@ -38,7 +38,7 @@ function Details({ s }: { s: Submission }) {
           <dt className="text-muted-foreground">expected</dt>
           <dd>{String(d.expected)}</dd>
           <dt className="text-muted-foreground">yours</dt>
-          <dd className="text-red-400">{String(d.got)}</dd>
+          <dd className="text-bad">{String(d.got)}</dd>
         </dl>
       </div>
     );

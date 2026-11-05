@@ -1,9 +1,11 @@
+import { Moon, Sun } from "lucide-react";
 import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
 
 import { isStaff, useAuth } from "@/auth";
 import { Qed, UserLink } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useTheme } from "@/theme";
 import { AdminPage } from "@/pages/Admin";
 import { LoginPage, RegisterPage } from "@/pages/Auth";
 import { ContestPage } from "@/pages/Contest";
@@ -22,6 +24,24 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
     "text-sm transition-colors hover:text-foreground",
     isActive ? "text-foreground" : "text-muted-foreground",
   );
+
+// ThemeToggle flips between light and dark; until clicked, the page follows
+// the system preference.
+function ThemeToggle() {
+  const { resolved, setTheme } = useTheme();
+  const next = resolved === "dark" ? "light" : "dark";
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={`Switch to ${next} theme`}
+      title={`Switch to ${next} theme`}
+      onClick={() => setTheme(next)}
+    >
+      {resolved === "dark" ? <Sun /> : <Moon />}
+    </Button>
+  );
+}
 
 function Header() {
   const { user, logout } = useAuth();
@@ -54,6 +74,7 @@ function Header() {
           )}
         </nav>
         <div className="account ml-auto flex items-center gap-3 text-sm">
+          <ThemeToggle />
           {user ? (
             <>
               <UserLink handle={user.handle} rating={user.rating} />

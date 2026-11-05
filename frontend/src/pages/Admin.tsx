@@ -103,9 +103,7 @@ function Result({ action }: { action: ReturnType<typeof useAction> }) {
   return (
     <>
       <ErrorText error={action.error} />
-      {action.done && (
-        <div className="text-sm text-emerald-400">{action.done}</div>
-      )}
+      {action.done && <div className="text-sm text-ok">{action.done}</div>}
     </>
   );
 }
@@ -855,7 +853,7 @@ function Moderation() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="text-red-400"
+                      className="text-bad"
                       onClick={() => decide(r, "confirmed")}
                     >
                       Confirm

@@ -101,7 +101,7 @@ export function StandingsPage() {
             </Badge>
           )}
           {s?.frozen && (
-            <Badge variant="outline" className="text-amber-400">
+            <Badge variant="outline" className="text-warn">
               frozen
             </Badge>
           )}
