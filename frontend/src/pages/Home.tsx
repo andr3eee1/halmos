@@ -1,0 +1,91 @@
+import { Link } from "react-router-dom";
+
+import type { Contest, LeaderboardEntry } from "../api";
+import { Countdown, Panel, Qed, UserLink, useApi } from "../components";
+import { formatDateTime } from "../format";
+
+export function HomePage() {
+  const contests = useApi<{ contests: Contest[] }>("/contests");
+  const top = useApi<{ users: LeaderboardEntry[] }>("/leaderboard?limit=10");
+  const live = (contests.data?.contests ?? []).filter(
+    (c) => c.status !== "ended",
+  );
+
+  return (
+    <div className="home">
+      <section className="hero">
+        <h1>
+          Mathematics, judged to the last <Qed />
+        </h1>
+        <p className="muted">
+          Personalised problems, instant verdicts on closed forms, and rated
+          contests. A perfect 7/7 is a <b>HALMOS</b>.
+        </p>
+        <div className="hero-actions">
+          <Link to="/contests" className="button">
+            Enter a contest
+          </Link>
+          <Link to="/problems" className="button secondary">
+            Practise problems
+          </Link>
+        </div>
+      </section>
+
+      <div className="grid-2">
+        <Panel
+          title="Running and upcoming"
+          actions={<Link to="/contests">All contests</Link>}
+        >
+          {live.length === 0 ? (
+            <div className="muted pad">No contests scheduled right now.</div>
+          ) : (
+            <table className="table">
+              <tbody>
+                {live.map((c) => (
+                  <tr key={c.slug}>
+                    <td>
+                      <Link to={`/contests/${c.slug}`}>{c.title}</Link>
+                      {c.is_rated && <span className="tag">rated</span>}
+                    </td>
+                    <td className="right">
+                      {c.status === "running" ? (
+                        <Countdown target={c.ends_at} label="ends in" />
+                      ) : (
+                        <span className="muted">
+                          {formatDateTime(c.starts_at)}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+
+        <Panel
+          title="Top rated"
+          actions={<Link to="/leaderboard">Leaderboard</Link>}
+        >
+          {(top.data?.users ?? []).length === 0 ? (
+            <div className="muted pad">No rated contests yet.</div>
+          ) : (
+            <table className="table">
+              <tbody>
+                {top.data!.users.map((u) => (
+                  <tr key={u.handle}>
+                    <td className="num muted">{u.rank}</td>
+                    <td>
+                      <UserLink handle={u.handle} rating={u.rating} />
+                    </td>
+                    <td className="num">{u.rating}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+      </div>
+    </div>
+  );
+}
