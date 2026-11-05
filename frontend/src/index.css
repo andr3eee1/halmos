@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 /* halmos.gg theme: monochrome zinc, crisp 1px borders, colour only where it
-   carries meaning (verdicts, rating tiers). Tokens follow the shadcn names
-   the Watermelon UI components in components/ui expect. */
+   carries meaning (verdicts, rating tiers). Light by default; the `dark` class
+   on <html> (set by public/theme-init.js and theme.ts) switches to dark.
+   Tokens follow the shadcn names the Watermelon UI components expect. */
 
 @custom-variant dark (&:is(.dark *));
 
@@ -25,6 +26,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  /* Semantic status colours: text-ok, bg-bad/10, border-warn/30, ... */
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --color-warn: var(--warn);
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);
@@ -35,8 +40,42 @@
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   --radius: 0.375rem;
+  --background: #ffffff;
+  --foreground: #09090b;
+  --card: #ffffff;
+  --card-foreground: #09090b;
+  --popover: #ffffff;
+  --popover-foreground: #09090b;
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --destructive: #dc2626;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --ring: #a1a1aa;
+  --ok: #15803d;
+  --bad: #dc2626;
+  --warn: #b45309;
+  --statement: #27272a;
+  --selection: #e4e4e7;
+  --tier-lemma: #71717a;
+  --tier-conjecture: #15803d;
+  --tier-corollary: #0f766e;
+  --tier-proposition: #1d4ed8;
+  --tier-theorem: #7e22ce;
+  --tier-axiom: #c2410c;
+  --tier-halmos: #b91c1c;
+}
+
+.dark {
+  color-scheme: dark;
   --background: #09090b;
   --foreground: #fafafa;
   --card: #0c0c0e;
@@ -51,10 +90,21 @@
   --muted-foreground: #a1a1aa;
   --accent: #1c1c20;
   --accent-foreground: #fafafa;
-  --destructive: #dc2626;
   --border: #27272a;
   --input: #27272a;
   --ring: #71717a;
+  --ok: #4ade80;
+  --bad: #f87171;
+  --warn: #fbbf24;
+  --statement: #e4e4e7;
+  --selection: #3f3f46;
+  --tier-lemma: #a1a1aa;
+  --tier-conjecture: #4ade80;
+  --tier-corollary: #2dd4bf;
+  --tier-proposition: #60a5fa;
+  --tier-theorem: #c084fc;
+  --tier-axiom: #fb923c;
+  --tier-halmos: #f87171;
 }
 
 @layer base {
@@ -83,7 +133,7 @@
   }
 
   ::selection {
-    background: #3f3f46;
+    background: var(--selection);
   }
 }
 
@@ -93,7 +143,7 @@
   font-family: var(--font-serif);
   font-size: 17px;
   line-height: 1.7;
-  color: #e4e4e7;
+  color: var(--statement);
 }
 
 .typst .p {
@@ -146,52 +196,58 @@
   vertical-align: baseline;
 }
 
+h1 .qed {
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: 0.15em;
+}
+
 /* ------------------------------------------------------------ verdicts */
 
 .v-halmos {
-  color: #4ade80;
+  color: var(--ok);
 }
 
 .v-partial,
 .v-parse_error,
 .v-time_limit,
 .v-judge_error {
-  color: #fbbf24;
+  color: var(--warn);
 }
 
 .v-wrong_answer,
 .v-plagiarism {
-  color: #f87171;
+  color: var(--bad);
 }
 
 /* -------------------------------------------------------- rating tiers */
 
 .tier-lemma {
-  color: #a1a1aa;
+  color: var(--tier-lemma);
 }
 
 .tier-conjecture {
-  color: #4ade80;
+  color: var(--tier-conjecture);
 }
 
 .tier-corollary {
-  color: #2dd4bf;
+  color: var(--tier-corollary);
 }
 
 .tier-proposition {
-  color: #60a5fa;
+  color: var(--tier-proposition);
 }
 
 .tier-theorem {
-  color: #c084fc;
+  color: var(--tier-theorem);
 }
 
 .tier-axiom {
-  color: #fb923c;
+  color: var(--tier-axiom);
 }
 
 .tier-halmos {
-  color: #f87171;
+  color: var(--tier-halmos);
 }
 
 /* ---------------------------------------------------------- scoreboard */
@@ -204,18 +260,18 @@ table.standings td.cell {
 }
 
 table.standings td.cell.solved {
-  color: #4ade80;
-  background: rgba(74, 222, 128, 0.07);
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
 }
 
 table.standings td.cell.partial {
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.07);
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
 }
 
 table.standings td.cell.wrong {
-  color: #f87171;
-  background: rgba(248, 113, 113, 0.06);
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 7%, transparent);
 }
 
 table.standings tr.me {
@@ -232,7 +288,7 @@ table.standings tr.me {
 
 .rating-chart .band {
   fill: currentColor;
-  opacity: 0.07;
+  opacity: 0.08;
 }
 
 .rating-chart .line {
@@ -248,10 +304,4 @@ table.standings tr.me {
 .rating-chart .axis {
   fill: var(--muted-foreground);
   font-size: 10px;
-}
-
-h1 .qed {
-  width: 0.4em;
-  height: 0.4em;
-  margin-left: 0.15em;
 }

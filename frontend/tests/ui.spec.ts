@@ -179,6 +179,17 @@ test("anonymous visitors can browse but must sign in to submit", async ({
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
     "judged to the last",
   );
+
+  // Theme: follows the system (light here) until toggled; the choice survives
+  // a reload and is applied before paint.
+  const html = page.locator("html");
+  await expect(html).not.toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(html).toHaveClass(/dark/);
+  await page.reload();
+  await expect(html).toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(html).not.toHaveClass(/dark/);
   await page.getByRole("link", { name: "Contests", exact: true }).click();
   await page.getByRole("link", { name: "UI Round" }).first().click();
   await page.getByRole("link", { name: "Tower of Powers" }).click();

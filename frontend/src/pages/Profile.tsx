@@ -134,7 +134,7 @@ export function ProfilePage() {
                   <TableCell
                     className={cn(
                       "text-right font-mono tabular-nums",
-                      h.delta >= 0 ? "text-emerald-400" : "text-red-400",
+                      h.delta >= 0 ? "text-ok" : "text-bad",
                     )}
                   >
                     {signed(h.delta)}
