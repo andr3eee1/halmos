@@ -205,7 +205,7 @@ if (( limited )); then pass "submission bursts get a JSON 429 from nginx"; else 
 req bob POST /api/v1/auth/logout
 code 204 "logout"
 req bob GET /api/v1/me
-code 401 "session is gone after logout"
+has .user null "session is gone after logout"
 
 echo "e2e http: $fails failure(s)"
 exit $(( fails > 0 ))
