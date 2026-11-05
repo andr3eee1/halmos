@@ -9,7 +9,7 @@ Competitive mathematics with automated proof judging. A perfect 7/7 verdict is a
 | `docker/` | Production `docker-compose.yml`, nginx, Redis config, PostgreSQL schema + roles, helper scripts |
 | `engine-cpp/` | C++20 judge daemon `halmosd`: seeds, AST + Schwartz-Zippel, Zhang-Shasha, Elo-MMR |
 | `backend/` | Go API: auth, seeded problem instances, contests, submissions → Redis queue, live standings, finalization |
-| `frontend/` | React + Vite dark UI: contests, problems with live math preview, standings, profiles, admin authoring |
+| `frontend/` | React + Tailwind + Watermelon UI: contests, problems with live math preview, standings, profiles, admin authoring |
 | `.github/workflows/ci.yml` | Shellcheck, compose, `nginx -t`, schema smoke test, engine (clang-format, ASan/UBSan, e2e), backend (gofmt, vet, race), frontend (prettier, types, vitest), full-stack and browser end-to-end |
 
 ## Quickstart (single VPS or local)
@@ -102,7 +102,7 @@ Full-stack end-to-end test through nginx (60 checks, from authoring to ratings):
 
 ## Frontend (`frontend/`)
 
-React 18 + Vite + TypeScript, plain CSS (dark, high density), no UI framework. nginx serves the static build; `/api` and `/ws` go to the Go API.
+React 19 + Vite + TypeScript + Tailwind v4, built on [Watermelon UI](https://ui.watermelon.sh) components (button, badge, card, table, animated tabs, avatar, input, textarea) installed with the shadcn CLI from `registry.watermelon.sh` into `src/components/ui/` (see `components.json`). Restrained zinc theme in `src/index.css`; problem statements are set in Source Serif. nginx serves the static build; `/api` and `/ws` go to the Go API.
 
 | Page | What it does |
 |---|---|

@@ -249,3 +249,9 @@ table.standings tr.me {
   fill: var(--muted-foreground);
   font-size: 10px;
 }
+
+h1 .qed {
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: 0.15em;
+}

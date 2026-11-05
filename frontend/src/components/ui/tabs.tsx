@@ -1,16 +1,22 @@
-"use client"
+"use client";
 
-import * as React from 'react';
+import * as React from "react";
 
-import { motion, type Transition, type HTMLMotionProps, isMotionComponent, AnimatePresence } from 'motion/react';
-import { cn } from '@/lib/utils';
+import {
+  motion,
+  type Transition,
+  type HTMLMotionProps,
+  isMotionComponent,
+  AnimatePresence,
+} from "motion/react";
+import { cn } from "@/lib/utils";
 
 type TabsProps = TabsPrimitiveProps;
 
 function Tabs({ className, ...props }: TabsProps) {
   return (
     <TabsPrimitive
-      className={cn('flex flex-col gap-2', className)}
+      className={cn("flex flex-col gap-2", className)}
       {...props}
     />
   );
@@ -23,7 +29,7 @@ function TabsList({ className, ...props }: TabsListProps) {
     <TabsHighlightPrimitive className="absolute z-0 inset-0 border border-transparent rounded-md bg-background dark:border-input dark:bg-input/30 shadow-sm">
       <TabsListPrimitive
         className={cn(
-          'bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-[3px]',
+          "bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-[3px]",
           className,
         )}
         {...props}
@@ -59,7 +65,7 @@ type TabsContentProps = TabsContentPrimitiveProps;
 function TabsContent({ className, ...props }: TabsContentProps) {
   return (
     <TabsContentPrimitive
-      className={cn('outline-none', className)}
+      className={cn("outline-none", className)}
       {...props}
     />
   );
@@ -85,9 +91,9 @@ type TabsContextType = {
 };
 
 const [TabsProvider, useTabs] =
-  getStrictContext<TabsContextType>('TabsContext');
+  getStrictContext<TabsContextType>("TabsContext");
 
-type BaseTabsProps = React.ComponentProps<'div'> & {
+type BaseTabsProps = React.ComponentProps<"div"> & {
   children: React.ReactNode;
 };
 
@@ -174,10 +180,13 @@ function TabsPrimitive({
   );
 }
 
-type TabsHighlightPrimitiveProps = Omit<HighlightProps, 'controlledItems' | 'value'>;
+type TabsHighlightPrimitiveProps = Omit<
+  HighlightProps,
+  "controlledItems" | "value"
+>;
 
 function TabsHighlightPrimitive({
-  transition = { type: 'spring', stiffness: 200, damping: 25 },
+  transition = { type: "spring", stiffness: 200, damping: 25 },
   ...props
 }: TabsHighlightPrimitiveProps) {
   const { activeValue } = useTabs();
@@ -194,7 +203,7 @@ function TabsHighlightPrimitive({
   );
 }
 
-type TabsListPrimitiveProps = React.ComponentProps<'div'> & {
+type TabsListPrimitiveProps = React.ComponentProps<"div"> & {
   children: React.ReactNode;
 };
 
@@ -214,7 +223,7 @@ type TabsTriggerPrimitiveProps = WithAsChild<
   {
     value: string;
     children: React.ReactNode;
-  } & HTMLMotionProps<'button'>
+  } & HTMLMotionProps<"button">
 >;
 
 function TabsTriggerPrimitive({
@@ -241,13 +250,13 @@ function TabsTriggerPrimitive({
       data-slot="tabs-trigger"
       role="tab"
       onClick={() => handleValueChange(value)}
-      data-state={activeValue === value ? 'active' : 'inactive'}
+      data-state={activeValue === value ? "active" : "inactive"}
       {...props}
     />
   );
 }
 
-type TabsContentsPrimitiveProps = HTMLMotionProps<'div'> & {
+type TabsContentsPrimitiveProps = HTMLMotionProps<"div"> & {
   children: React.ReactNode;
   transition?: Transition;
 };
@@ -255,7 +264,7 @@ type TabsContentsPrimitiveProps = HTMLMotionProps<'div'> & {
 function TabsContentsPrimitive({
   children,
   transition = {
-    type: 'spring',
+    type: "spring",
     stiffness: 300,
     damping: 30,
     bounce: 0,
@@ -268,9 +277,9 @@ function TabsContentsPrimitive({
   const activeIndex = childrenArray.findIndex(
     (child): child is React.ReactElement<{ value: string }> =>
       React.isValidElement(child) &&
-      typeof child.props === 'object' &&
+      typeof child.props === "object" &&
       child.props !== null &&
-      'value' in child.props &&
+      "value" in child.props &&
       child.props.value === activeValue,
   );
 
@@ -287,18 +296,18 @@ function TabsContentsPrimitive({
     const base = pane.getBoundingClientRect().height || 0;
 
     const cs = getComputedStyle(container);
-    const isBorderBox = cs.boxSizing === 'border-box';
+    const isBorderBox = cs.boxSizing === "border-box";
     const paddingY =
-      (parseFloat(cs.paddingTop || '0') || 0) +
-      (parseFloat(cs.paddingBottom || '0') || 0);
+      (parseFloat(cs.paddingTop || "0") || 0) +
+      (parseFloat(cs.paddingBottom || "0") || 0);
     const borderY =
-      (parseFloat(cs.borderTopWidth || '0') || 0) +
-      (parseFloat(cs.borderBottomWidth || '0') || 0);
+      (parseFloat(cs.borderTopWidth || "0") || 0) +
+      (parseFloat(cs.borderBottomWidth || "0") || 0);
 
     let total = base + (isBorderBox ? paddingY + borderY : 0);
 
     const dpr =
-      typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
     total = Math.ceil(total * dpr) / dpr;
 
     return total;
@@ -342,14 +351,14 @@ function TabsContentsPrimitive({
     <motion.div
       ref={containerRef}
       data-slot="tabs-contents"
-      style={{ overflow: 'hidden' }}
+      style={{ overflow: "hidden" }}
       animate={{ height }}
       transition={transition}
       {...props}
     >
       <motion.div
         className="flex -mx-2"
-        animate={{ x: activeIndex * -100 + '%' }}
+        animate={{ x: activeIndex * -100 + "%" }}
         transition={transition}
       >
         {childrenArray.map((child, index) => (
@@ -372,7 +381,7 @@ type TabsContentPrimitiveProps = WithAsChild<
   {
     value: string;
     children?: React.ReactNode;
-  } & HTMLMotionProps<'div'>
+  } & HTMLMotionProps<"div">
 >;
 
 function TabsContentPrimitive({
@@ -391,16 +400,15 @@ function TabsContentPrimitive({
       role="tabpanel"
       data-slot="tabs-content"
       inert={!isActive}
-      style={{ overflow: 'hidden', ...style }}
-      initial={{ filter: 'blur(0px)' }}
-      animate={{ filter: isActive ? 'blur(0px)' : 'blur(4px)' }}
-      exit={{ filter: 'blur(0px)' }}
-      transition={{ type: 'spring', stiffness: 200, damping: 25 }}
+      style={{ overflow: "hidden", ...style }}
+      initial={{ filter: "blur(0px)" }}
+      animate={{ filter: isActive ? "blur(0px)" : "blur(4px)" }}
+      exit={{ filter: "blur(0px)" }}
+      transition={{ type: "spring", stiffness: 200, damping: 25 }}
       {...props}
     />
   );
 }
-
 
 function getStrictContext<T>(
   name?: string,
@@ -427,7 +435,7 @@ function getStrictContext<T>(
   const useSafeContext = () => {
     const ctx = React.useContext(Context);
     if (ctx === undefined) {
-      throw new Error(`useContext must be used within ${name ?? 'a Provider'}`);
+      throw new Error(`useContext must be used within ${name ?? "a Provider"}`);
     }
     return ctx;
   };
@@ -437,12 +445,11 @@ function getStrictContext<T>(
 
 export { getStrictContext };
 
-
 type AnyProps = Record<string, unknown>;
 
 type DOMMotionProps<T extends HTMLElement = HTMLElement> = Omit<
   HTMLMotionProps<keyof HTMLElementTagNameMap>,
-  'ref'
+  "ref"
 > & { ref?: React.Ref<T> };
 
 type WithAsChild<Base extends object> =
@@ -460,7 +467,7 @@ function mergeRefs<T>(
   return (node) => {
     refs.forEach((ref) => {
       if (!ref) return;
-      if (typeof ref === 'function') {
+      if (typeof ref === "function") {
         ref(node);
       } else {
         (ref as React.RefObject<T | null>).current = node;
@@ -498,7 +505,7 @@ function Slot<T extends HTMLElement = HTMLElement>({
   ...props
 }: SlotProps<T>) {
   const isAlreadyMotion =
-    typeof children.type === 'object' &&
+    typeof children.type === "object" &&
     children.type !== null &&
     isMotionComponent(children.type);
 
@@ -530,8 +537,7 @@ export {
   type AnyProps,
 };
 
-
-type HighlightMode = 'children' | 'parent';
+type HighlightMode = "children" | "parent";
 
 type Bounds = {
   top: number;
@@ -576,12 +582,12 @@ const HighlightContext = React.createContext<
 function useHighlight<T extends string>(): HighlightContextType<T> {
   const context = React.useContext(HighlightContext);
   if (!context) {
-    throw new Error('useHighlight must be used within a HighlightProvider');
+    throw new Error("useHighlight must be used within a HighlightProvider");
   }
   return context as unknown as HighlightContextType<T>;
 }
 
-type BaseHighlightProps<T extends React.ElementType = 'div'> = {
+type BaseHighlightProps<T extends React.ElementType = "div"> = {
   as?: T;
   ref?: React.Ref<HTMLDivElement>;
   mode?: HighlightMode;
@@ -604,65 +610,65 @@ type ParentModeHighlightProps = {
   forceUpdateBounds?: boolean;
 };
 
-type ControlledParentModeHighlightProps<T extends React.ElementType = 'div'> =
+type ControlledParentModeHighlightProps<T extends React.ElementType = "div"> =
   BaseHighlightProps<T> &
     ParentModeHighlightProps & {
-      mode: 'parent';
+      mode: "parent";
       controlledItems: true;
       children: React.ReactNode;
     };
 
-type ControlledChildrenModeHighlightProps<T extends React.ElementType = 'div'> =
+type ControlledChildrenModeHighlightProps<T extends React.ElementType = "div"> =
   BaseHighlightProps<T> & {
-    mode?: 'children' | undefined;
+    mode?: "children" | undefined;
     controlledItems: true;
     children: React.ReactNode;
   };
 
-type UncontrolledParentModeHighlightProps<T extends React.ElementType = 'div'> =
+type UncontrolledParentModeHighlightProps<T extends React.ElementType = "div"> =
   BaseHighlightProps<T> &
     ParentModeHighlightProps & {
-      mode: 'parent';
+      mode: "parent";
       controlledItems?: false;
       itemsClassName?: string;
       children: React.ReactElement | React.ReactElement[];
     };
 
 type UncontrolledChildrenModeHighlightProps<
-  T extends React.ElementType = 'div',
+  T extends React.ElementType = "div",
 > = BaseHighlightProps<T> & {
-  mode?: 'children';
+  mode?: "children";
   controlledItems?: false;
   itemsClassName?: string;
   children: React.ReactElement | React.ReactElement[];
 };
 
-type HighlightProps<T extends React.ElementType = 'div'> =
+type HighlightProps<T extends React.ElementType = "div"> =
   | ControlledParentModeHighlightProps<T>
   | ControlledChildrenModeHighlightProps<T>
   | UncontrolledParentModeHighlightProps<T>
   | UncontrolledChildrenModeHighlightProps<T>;
 
-function Highlight<T extends React.ElementType = 'div'>({
+function Highlight<T extends React.ElementType = "div">({
   ref,
   ...props
 }: HighlightProps<T>) {
   const {
-    as: Component = 'div',
+    as: Component = "div",
     children,
     value,
     defaultValue,
     onValueChange,
     className,
     style,
-    transition = { type: 'spring', stiffness: 350, damping: 35 },
+    transition = { type: "spring", stiffness: 350, damping: 35 },
     hover = false,
     click = true,
     enabled = true,
     controlledItems,
     disabled = false,
     exitDelay = 200,
-    mode = 'children',
+    mode = "children",
   } = props;
 
   const localRef = React.useRef<HTMLDivElement>(null);
@@ -701,7 +707,7 @@ function Highlight<T extends React.ElementType = 'div'>({
   );
   const [boundsState, setBoundsState] = React.useState<Bounds | null>(null);
   const [activeClassNameState, setActiveClassNameState] =
-    React.useState<string>('');
+    React.useState<string>("");
 
   const safeSetActiveValue = (id: string | null) => {
     setActiveValue((prev) => {
@@ -761,7 +767,7 @@ function Highlight<T extends React.ElementType = 'div'>({
   const id = React.useId();
 
   React.useEffect(() => {
-    if (mode !== 'parent') return;
+    if (mode !== "parent") return;
     const container = localRef.current;
     if (!container) return;
 
@@ -774,17 +780,17 @@ function Highlight<T extends React.ElementType = 'div'>({
         safeSetBoundsRef.current?.(activeEl.getBoundingClientRect());
     };
 
-    container.addEventListener('scroll', onScroll, { passive: true });
-    return () => container.removeEventListener('scroll', onScroll);
+    container.addEventListener("scroll", onScroll, { passive: true });
+    return () => container.removeEventListener("scroll", onScroll);
   }, [mode, activeValue]);
 
   const render = (children: React.ReactNode) => {
-    if (mode === 'parent') {
+    if (mode === "parent") {
       return (
         <Component
           ref={localRef}
           data-slot="motion-highlight-container"
-          style={{ position: 'relative', zIndex: 1 }}
+          style={{ position: "relative", zIndex: 1 }}
           className={(props as ParentModeHighlightProps)?.containerClassName}
         >
           <AnimatePresence initial={false} mode="wait">
@@ -813,7 +819,7 @@ function Highlight<T extends React.ElementType = 'div'>({
                   },
                 }}
                 transition={transition}
-                style={{ position: 'absolute', zIndex: 0, ...style }}
+                style={{ position: "absolute", zIndex: 0, ...style }}
                 className={cn(className, activeClassNameState)}
               />
             )}
@@ -879,17 +885,17 @@ function getNonOverridingDataAttributes(
   );
 }
 
-type ExtendedChildProps = React.ComponentProps<'div'> & {
+type ExtendedChildProps = React.ComponentProps<"div"> & {
   id?: string;
   ref?: React.Ref<HTMLElement>;
-  'data-active'?: string;
-  'data-value'?: string;
-  'data-disabled'?: boolean;
-  'data-highlight'?: boolean;
-  'data-slot'?: string;
+  "data-active"?: string;
+  "data-value"?: string;
+  "data-disabled"?: boolean;
+  "data-highlight"?: boolean;
+  "data-slot"?: string;
 };
 
-type HighlightItemProps<T extends React.ElementType = 'div'> =
+type HighlightItemProps<T extends React.ElementType = "div"> =
   React.ComponentProps<T> & {
     as?: T;
     children: React.ReactElement;
@@ -941,10 +947,10 @@ function HighlightItem<T extends React.ElementType>({
     setActiveClassName,
   } = useHighlight();
 
-  const Component = as ?? 'div';
+  const Component = as ?? "div";
   const element = children as React.ReactElement<ExtendedChildProps>;
   const childValue =
-    id ?? value ?? element.props?.['data-value'] ?? element.props?.id ?? itemId;
+    id ?? value ?? element.props?.["data-value"] ?? element.props?.id ?? itemId;
   const isActive = activeValue === childValue;
   const isDisabled = disabled === undefined ? contextDisabled : disabled;
   const itemTransition = transition ?? contextTransition;
@@ -957,7 +963,7 @@ function HighlightItem<T extends React.ElementType>({
   }, []);
 
   React.useEffect(() => {
-    if (mode !== 'parent') return;
+    if (mode !== "parent") return;
     let rafId: number;
     let previousBounds: Bounds | null = null;
     const shouldUpdateBounds =
@@ -989,7 +995,7 @@ function HighlightItem<T extends React.ElementType>({
 
     if (isActive) {
       updateBounds();
-      setActiveClassName(activeClassName ?? '');
+      setActiveClassName(activeClassName ?? "");
     } else if (!activeValue) clearBounds();
 
     if (shouldUpdateBounds) return () => cancelAnimationFrame(rafId);
@@ -1008,11 +1014,11 @@ function HighlightItem<T extends React.ElementType>({
   if (!React.isValidElement(children)) return children;
 
   const dataAttributes = {
-    'data-active': isActive ? 'true' : 'false',
-    'aria-selected': isActive,
-    'data-disabled': isDisabled,
-    'data-value': childValue,
-    'data-highlight': true,
+    "data-active": isActive ? "true" : "false",
+    "aria-selected": isActive,
+    "data-disabled": isDisabled,
+    "data-value": childValue,
+    "data-highlight": true,
   };
 
   const commonHandlers = hover
@@ -1036,16 +1042,16 @@ function HighlightItem<T extends React.ElementType>({
       : {};
 
   if (asChild) {
-    if (mode === 'children') {
+    if (mode === "children") {
       return React.cloneElement(
         element,
         {
           key: childValue,
           ref: refCallback,
-          className: cn('relative', element.props.className),
+          className: cn("relative", element.props.className),
           ...getNonOverridingDataAttributes(element, {
             ...dataAttributes,
-            'data-slot': 'motion-highlight-item-container',
+            "data-slot": "motion-highlight-item-container",
           }),
           ...commonHandlers,
           ...props,
@@ -1057,7 +1063,7 @@ function HighlightItem<T extends React.ElementType>({
                 layoutId={`transition-background-${contextId}`}
                 data-slot="motion-highlight"
                 style={{
-                  position: 'absolute',
+                  position: "absolute",
                   zIndex: 0,
                   ...contextStyle,
                   ...style,
@@ -1082,7 +1088,7 @@ function HighlightItem<T extends React.ElementType>({
 
           <Component
             data-slot="motion-highlight-item"
-            style={{ position: 'relative', zIndex: 1 }}
+            style={{ position: "relative", zIndex: 1 }}
             className={className}
             {...dataAttributes}
           >
@@ -1096,7 +1102,7 @@ function HighlightItem<T extends React.ElementType>({
       ref: refCallback,
       ...getNonOverridingDataAttributes(element, {
         ...dataAttributes,
-        'data-slot': 'motion-highlight-item',
+        "data-slot": "motion-highlight-item",
       }),
       ...commonHandlers,
     });
@@ -1107,19 +1113,19 @@ function HighlightItem<T extends React.ElementType>({
       key={childValue}
       ref={localRef}
       data-slot="motion-highlight-item-container"
-      className={cn(mode === 'children' && 'relative', className)}
+      className={cn(mode === "children" && "relative", className)}
       {...dataAttributes}
       {...props}
       {...commonHandlers}
     >
-      {mode === 'children' && (
+      {mode === "children" && (
         <AnimatePresence initial={false} mode="wait">
           {isActive && !isDisabled && (
             <motion.div
               layoutId={`transition-background-${contextId}`}
               data-slot="motion-highlight"
               style={{
-                position: 'absolute',
+                position: "absolute",
                 zIndex: 0,
                 ...contextStyle,
                 ...style,
@@ -1144,11 +1150,11 @@ function HighlightItem<T extends React.ElementType>({
       )}
 
       {React.cloneElement(element, {
-        style: { position: 'relative', zIndex: 1 },
+        style: { position: "relative", zIndex: 1 },
         className: element.props.className,
         ...getNonOverridingDataAttributes(element, {
           ...dataAttributes,
-          'data-slot': 'motion-highlight-item',
+          "data-slot": "motion-highlight-item",
         }),
       })}
     </Component>

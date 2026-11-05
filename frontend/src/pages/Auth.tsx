@@ -29,7 +29,7 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="grid gap-1.5 text-sm">
+    <label className="grid content-start gap-1.5 text-sm">
       <span className="font-medium">{label}</span>
       {children}
       {hint && <span className="text-muted-foreground text-xs">{hint}</span>}

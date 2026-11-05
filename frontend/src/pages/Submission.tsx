@@ -1,13 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 
 import type { Submission } from "@/api";
-import {
-  Panel,
-  Status,
-  Tex,
-  VerdictBadge,
-  useApi,
-} from "@/components/common";
+import { Panel, Status, Tex, VerdictBadge, useApi } from "@/components/common";
 import { useLiveEvents } from "@/events";
 import { formatDateTime } from "@/format";
 import { previewExpression } from "@/mathexpr";

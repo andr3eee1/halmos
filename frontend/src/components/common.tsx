@@ -294,7 +294,7 @@ export function Panel({
   return (
     <Card className={cn("gap-0 rounded-md py-0 shadow-none", className)}>
       {(title || actions) && (
-        <CardHeader className="flex items-center border-b px-5 py-3.5 [.border-b]:pb-3.5">
+        <CardHeader className="flex items-center justify-between gap-4 border-b px-5 py-3.5 [.border-b]:pb-3.5">
           <CardTitle className="text-sm font-semibold">
             <h2>{title}</h2>
           </CardTitle>

@@ -7,15 +7,19 @@ import {
   type Contest,
   type PlagiarismReport,
   type Problem,
-} from "../api";
-import { isStaff, useAuth } from "../auth";
+} from "@/api";
+import { isStaff, useAuth } from "@/auth";
 import {
   ErrorText,
   ExpressionPreview,
   Panel,
   Typst,
   useApi,
-} from "../components/common";
+} from "@/components/common";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 
 type Tab = "problem" | "checkpoint" | "contest" | "moderation";
 
@@ -40,17 +44,15 @@ export function AdminPage() {
   }
   return (
     <>
-      <nav className="tabs">
-        {tabs.map(([key, label]) => (
-          <button
-            key={key}
-            className={tab === key ? "active" : ""}
-            onClick={() => setTab(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+        <TabsList>
+          {tabs.map(([key, label]) => (
+            <TabsTrigger key={key} value={key} className="px-4">
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
       {tab === "problem" && <ProblemEditor />}
       {tab === "checkpoint" && <CheckpointEditor />}
       {tab === "contest" && <ContestEditor />}
@@ -89,10 +91,10 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <label>
-      {label}
+    <label className="grid content-start gap-1.5 text-sm">
+      <span className="font-medium">{label}</span>
       {children}
-      {hint && <span className="hint">{hint}</span>}
+      {hint && <span className="text-muted-foreground text-xs">{hint}</span>}
     </label>
   );
 }
@@ -101,7 +103,9 @@ function Result({ action }: { action: ReturnType<typeof useAction> }) {
   return (
     <>
       <ErrorText error={action.error} />
-      {action.done && <div className="form-ok">{action.done}</div>}
+      {action.done && (
+        <div className="text-sm text-emerald-400">{action.done}</div>
+      )}
     </>
   );
 }
@@ -187,35 +191,37 @@ function ProblemEditor() {
   }
 
   return (
-    <form onSubmit={save} className="editor">
+    <form onSubmit={save} className="flex flex-col gap-6">
       <Panel
         title={exists ? `Edit ${f.slug}` : "New problem"}
         actions={
           <>
-            <button
+            <Button
               type="button"
-              className="link"
+              variant="ghost"
+              size="sm"
               onClick={load}
               disabled={!f.slug}
             >
               Load by slug
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="link"
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 setF(EMPTY_PROBLEM);
                 setExists(false);
               }}
             >
               Reset
-            </button>
+            </Button>
           </>
         }
       >
-        <div className="form-grid">
+        <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Slug" hint="lowercase-words-with-dashes">
-            <input
+            <Input
               value={f.slug}
               onChange={(e) => set({ slug: e.target.value })}
               disabled={exists}
@@ -223,7 +229,7 @@ function ProblemEditor() {
             />
           </Field>
           <Field label="Title">
-            <input
+            <Input
               value={f.title}
               onChange={(e) => set({ title: e.target.value })}
               required
@@ -231,6 +237,7 @@ function ProblemEditor() {
           </Field>
           <Field label="Kind">
             <select
+              className="border-input h-9 w-full rounded-md border bg-transparent px-3 text-sm"
               value={f.kind}
               onChange={(e) => set({ kind: e.target.value as Problem["kind"] })}
             >
@@ -243,14 +250,14 @@ function ProblemEditor() {
             label="Solver key"
             hint="numeric problems: modular_tower, lattice_paths, linear_congruence"
           >
-            <input
-              className="mono"
+            <Input
+              className="mono font-mono"
               value={f.solver_key}
               onChange={(e) => set({ solver_key: e.target.value })}
             />
           </Field>
           <Field label="Difficulty">
-            <input
+            <Input
               type="number"
               min={800}
               max={4000}
@@ -259,13 +266,13 @@ function ProblemEditor() {
             />
           </Field>
           <Field label="Tags" hint="comma separated">
-            <input
+            <Input
               value={f.tags}
               onChange={(e) => set({ tags: e.target.value })}
             />
           </Field>
           <Field label="Template version" hint="bump to issue new instances">
-            <input
+            <Input
               type="number"
               min={1}
               value={f.template_version}
@@ -273,7 +280,7 @@ function ProblemEditor() {
             />
           </Field>
           <Field label="Time limit (ms)">
-            <input
+            <Input
               type="number"
               min={100}
               max={30000}
@@ -282,8 +289,9 @@ function ProblemEditor() {
             />
           </Field>
         </div>
-        <label className="check">
+        <label className="flex items-center gap-2 text-sm">
           <input
+            className="accent-foreground size-4"
             type="checkbox"
             checked={f.is_public}
             onChange={(e) => set({ is_public: e.target.checked })}
@@ -292,11 +300,11 @@ function ProblemEditor() {
         </label>
       </Panel>
 
-      <div className="grid-2">
+      <div className="grid gap-6 md:grid-cols-2">
         <Panel title="Statement (Typst)">
-          <textarea
+          <Textarea
             rows={14}
-            className="mono"
+            className="mono min-h-72 font-mono"
             value={f.statement_typst}
             onChange={(e) => set({ statement_typst: e.target.value })}
             placeholder="Compute $a^b mod p$."
@@ -308,17 +316,17 @@ function ProblemEditor() {
       </div>
 
       <Panel title="Parameter schema (JSON)">
-        <textarea
+        <Textarea
           rows={8}
-          className="mono"
+          className="mono min-h-40 font-mono"
           value={f.param_schema}
           onChange={(e) => set({ param_schema: e.target.value })}
           placeholder='{"a": {"type": "int", "min": 2, "max": 50}, "p": {"type": "prime", "min": 1000, "max": 100000}}'
         />
-        <div className="actions">
-          <button type="submit" disabled={action.busy}>
+        <div className="mt-4 flex items-center gap-3">
+          <Button type="submit" disabled={action.busy}>
             {exists ? "Save problem" : "Create problem"}
-          </button>
+          </Button>
           <Result action={action} />
         </div>
       </Panel>
@@ -387,26 +395,27 @@ function CheckpointEditor() {
       <Panel
         title="Checkpoint"
         actions={
-          <button
+          <Button
             type="button"
-            className="link"
+            variant="ghost"
+            size="sm"
             onClick={load}
             disabled={!f.problem}
           >
             Load
-          </button>
+          </Button>
         }
       >
-        <div className="form-grid">
+        <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Problem slug">
-            <input
+            <Input
               value={f.problem}
               onChange={(e) => set({ problem: e.target.value })}
               required
             />
           </Field>
           <Field label="Ordinal">
-            <input
+            <Input
               type="number"
               min={1}
               value={f.ordinal}
@@ -415,14 +424,14 @@ function CheckpointEditor() {
             />
           </Field>
           <Field label="Label">
-            <input
+            <Input
               value={f.label}
               onChange={(e) => set({ label: e.target.value })}
               required
             />
           </Field>
           <Field label="Points (1-7)">
-            <input
+            <Input
               type="number"
               min={1}
               max={7}
@@ -432,8 +441,8 @@ function CheckpointEditor() {
             />
           </Field>
           <Field label="Free variables" hint="comma separated, e.g. n, x">
-            <input
-              className="mono"
+            <Input
+              className="mono font-mono"
               value={f.variables}
               onChange={(e) => set({ variables: e.target.value })}
             />
@@ -442,8 +451,8 @@ function CheckpointEditor() {
             label="Reference expression"
             hint="may use template parameters, e.g. n(n+1)/2 + a*n"
           >
-            <input
-              className="mono"
+            <Input
+              className="mono font-mono"
               value={f.master_expr}
               onChange={(e) => set({ master_expr: e.target.value })}
               required
@@ -452,18 +461,18 @@ function CheckpointEditor() {
         </div>
         <ExpressionPreview source={f.master_expr} />
         <Field label="Prompt (Typst)">
-          <textarea
+          <Textarea
             rows={4}
-            className="mono"
+            className="mono min-h-24 font-mono"
             value={f.prompt_typst}
             onChange={(e) => set({ prompt_typst: e.target.value })}
           />
         </Field>
         <Typst source={f.prompt_typst} />
-        <div className="actions">
-          <button type="submit" disabled={action.busy}>
+        <div className="mt-4 flex items-center gap-3">
+          <Button type="submit" disabled={action.busy}>
             Save checkpoint
-          </button>
+          </Button>
           <Result action={action} />
         </div>
       </Panel>
@@ -473,7 +482,7 @@ function CheckpointEditor() {
 
 // ----------------------------------------------------------- contests
 
-// <input type="datetime-local"> works in local time without a zone.
+// <Input type="datetime-local"> works in local time without a zone.
 function toLocalInput(iso: string | null): string {
   if (!iso) {
     return "";
@@ -582,19 +591,20 @@ function ContestEditor() {
         <Panel
           title={exists ? `Edit ${f.slug}` : "New contest"}
           actions={
-            <button
+            <Button
               type="button"
-              className="link"
+              variant="ghost"
+              size="sm"
               onClick={load}
               disabled={!f.slug}
             >
               Load by slug
-            </button>
+            </Button>
           }
         >
-          <div className="form-grid">
+          <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="Slug">
-              <input
+              <Input
                 value={f.slug}
                 onChange={(e) => set({ slug: e.target.value })}
                 disabled={exists}
@@ -602,14 +612,14 @@ function ContestEditor() {
               />
             </Field>
             <Field label="Title">
-              <input
+              <Input
                 value={f.title}
                 onChange={(e) => set({ title: e.target.value })}
                 required
               />
             </Field>
             <Field label="Starts">
-              <input
+              <Input
                 type="datetime-local"
                 value={f.starts_at}
                 onChange={(e) => set({ starts_at: e.target.value })}
@@ -617,7 +627,7 @@ function ContestEditor() {
               />
             </Field>
             <Field label="Ends">
-              <input
+              <Input
                 type="datetime-local"
                 value={f.ends_at}
                 onChange={(e) => set({ ends_at: e.target.value })}
@@ -625,14 +635,14 @@ function ContestEditor() {
               />
             </Field>
             <Field label="Scoreboard freeze" hint="optional">
-              <input
+              <Input
                 type="datetime-local"
                 value={f.freeze_at}
                 onChange={(e) => set({ freeze_at: e.target.value })}
               />
             </Field>
             <Field label="Wrong-answer penalty (minutes)">
-              <input
+              <Input
                 type="number"
                 min={0}
                 value={f.wrong_penalty_minutes}
@@ -640,17 +650,19 @@ function ContestEditor() {
               />
             </Field>
           </div>
-          <div className="checks">
-            <label className="check">
+          <div className="mb-4 flex gap-6">
+            <label className="flex items-center gap-2 text-sm">
               <input
+                className="accent-foreground size-4"
                 type="checkbox"
                 checked={f.is_rated}
                 onChange={(e) => set({ is_rated: e.target.checked })}
               />
               Rated
             </label>
-            <label className="check">
+            <label className="flex items-center gap-2 text-sm">
               <input
+                className="accent-foreground size-4"
                 type="checkbox"
                 checked={f.is_published}
                 onChange={(e) => set({ is_published: e.target.checked })}
@@ -659,17 +671,17 @@ function ContestEditor() {
             </label>
           </div>
           <Field label="Description (Typst)">
-            <textarea
+            <Textarea
               rows={4}
-              className="mono"
+              className="mono min-h-24 font-mono"
               value={f.description_typst}
               onChange={(e) => set({ description_typst: e.target.value })}
             />
           </Field>
-          <div className="actions">
-            <button type="submit" disabled={action.busy}>
+          <div className="mt-4 flex items-center gap-3">
+            <Button type="submit" disabled={action.busy}>
               {exists ? "Save contest" : "Create contest"}
-            </button>
+            </Button>
             <Result action={action} />
           </div>
         </Panel>
@@ -682,29 +694,38 @@ function ContestEditor() {
             actions={
               <>
                 <Link to={`/contests/${f.slug}`}>Open contest</Link>
-                <button type="button" className="link" onClick={finalize}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={finalize}
+                >
                   Finalize now
-                </button>
+                </Button>
               </>
             }
           >
             {(contest.data?.contest.problems ?? []).length > 0 && (
-              <table className="table compact">
+              <table className="mb-4 w-full text-sm [&_td]:border-b [&_td]:px-2 [&_td]:py-1.5">
                 <tbody>
                   {contest.data!.contest.problems!.map((p) => (
                     <tr key={p.label}>
-                      <td className="label">{p.label}</td>
+                      <td className="font-mono font-semibold">{p.label}</td>
                       <td>{p.title}</td>
-                      <td className="muted mono">{p.slug}</td>
-                      <td className="num">{p.points}</td>
+                      <td className="mono text-muted-foreground font-mono">
+                        {p.slug}
+                      </td>
+                      <td className="num text-right font-mono tabular-nums">
+                        {p.points}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
-            <div className="form-grid">
+            <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <Field label="Label">
-                <input
+                <Input
                   value={cp.label}
                   pattern="[A-Z][0-9]?"
                   onChange={(e) => setCp({ ...cp, label: e.target.value })}
@@ -712,14 +733,14 @@ function ContestEditor() {
                 />
               </Field>
               <Field label="Problem slug">
-                <input
+                <Input
                   value={cp.problem}
                   onChange={(e) => setCp({ ...cp, problem: e.target.value })}
                   required
                 />
               </Field>
               <Field label="Points">
-                <input
+                <Input
                   type="number"
                   min={1}
                   value={cp.points}
@@ -728,10 +749,10 @@ function ContestEditor() {
                 />
               </Field>
             </div>
-            <div className="actions">
-              <button type="submit" disabled={cpAction.busy}>
+            <div className="mt-4 flex items-center gap-3">
+              <Button type="submit" disabled={cpAction.busy}>
                 Set problem
-              </button>
+              </Button>
               <Result action={cpAction} />
             </div>
           </Panel>
@@ -764,7 +785,7 @@ function Moderation() {
     <>
       <Panel title="Rejudge">
         <form
-          className="inline-form"
+          className="flex gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
             await rejudge.run(async () => {
@@ -773,7 +794,7 @@ function Moderation() {
             });
           }}
         >
-          <input
+          <Input
             type="number"
             min={1}
             placeholder="Submission id"
@@ -781,9 +802,9 @@ function Moderation() {
             onChange={(e) => setId(e.target.value)}
             required
           />
-          <button type="submit" disabled={rejudge.busy}>
+          <Button type="submit" disabled={rejudge.busy}>
             Rejudge
-          </button>
+          </Button>
         </form>
         <Result action={rejudge} />
       </Panel>
@@ -793,22 +814,28 @@ function Moderation() {
           <ErrorText error={reports.error} />
         )}
         {(reports.data?.reports ?? []).length === 0 ? (
-          <div className="muted pad">Nothing flagged.</div>
+          <div className="text-muted-foreground py-4 text-sm">
+            Nothing flagged.
+          </div>
         ) : (
-          <table className="table">
+          <table className="w-full text-sm [&_td]:border-b [&_td]:px-2 [&_td]:py-2 [&_th]:border-b [&_th]:px-2 [&_th]:py-2 [&_th]:text-left [&_th]:font-medium [&_th]:text-muted-foreground">
             <thead>
               <tr>
                 <th>Problem</th>
                 <th>Pair</th>
-                <th className="num">Distance</th>
-                <th className="num">Similarity</th>
+                <th className="num text-right font-mono tabular-nums">
+                  Distance
+                </th>
+                <th className="num text-right font-mono tabular-nums">
+                  Similarity
+                </th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {reports.data!.reports.map((r) => (
                 <tr key={r.id}>
-                  <td className="mono">{r.problem}</td>
+                  <td className="mono font-mono">{r.problem}</td>
                   <td>
                     <Link to={`/submissions/${r.submission_a}`}>
                       {r.handle_a} #{r.submission_a}
@@ -818,21 +845,28 @@ function Moderation() {
                       {r.handle_b} #{r.submission_b}
                     </Link>
                   </td>
-                  <td className="num">{r.tree_edit_distance}</td>
-                  <td className="num">{(r.similarity * 100).toFixed(0)}%</td>
-                  <td className="right">
-                    <button
-                      className="link danger"
+                  <td className="num text-right font-mono tabular-nums">
+                    {r.tree_edit_distance}
+                  </td>
+                  <td className="num text-right font-mono tabular-nums">
+                    {(r.similarity * 100).toFixed(0)}%
+                  </td>
+                  <td className="text-right">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-400"
                       onClick={() => decide(r, "confirmed")}
                     >
                       Confirm
-                    </button>
-                    <button
-                      className="link"
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() => decide(r, "dismissed")}
                     >
                       Dismiss
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}

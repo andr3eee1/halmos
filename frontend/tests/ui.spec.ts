@@ -79,7 +79,7 @@ test("admin authors a problem and a running contest in the admin page", async ({
   await page.getByRole("button", { name: "Create problem" }).click();
   await expect(page.getByText("Created.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Checkpoints" }).click();
+  await page.getByRole("tab", { name: "Checkpoints" }).click();
   await page.getByLabel(/^Problem slug/).fill(PROBLEM);
   await page.getByLabel(/^Label/).fill("Sum of squares");
   await page.getByLabel(/^Reference expression/).fill("n(n+1)(2n+1)/6 + a*n");
@@ -90,7 +90,7 @@ test("admin authors a problem and a running contest in the admin page", async ({
   await page.getByRole("button", { name: "Save checkpoint" }).click();
   await expect(page.getByText("Checkpoint 1 saved.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Contest", exact: true }).click();
+  await page.getByRole("tab", { name: "Contest", exact: true }).click();
   const now = Date.now();
   await page.getByLabel(/^Slug/).fill(CONTEST);
   await page.getByLabel(/^Title/).fill("UI Round");

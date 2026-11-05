@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 
 import {
   api,
@@ -140,7 +145,9 @@ export function ProblemPage() {
               </h1>
               <div className="text-muted-foreground mt-2 flex flex-wrap gap-x-3 text-sm">
                 <span>{p.kind}</span>
-                {p.difficulty !== null && <span>difficulty {p.difficulty}</span>}
+                {p.difficulty !== null && (
+                  <span>difficulty {p.difficulty}</span>
+                )}
                 {p.tags.length > 0 && <span>{p.tags.join(", ")}</span>}
               </div>
             </header>
@@ -273,7 +280,9 @@ function ProofForm({ onSubmit }: { onSubmit: (p: string) => Promise<void> }) {
       <Button type="submit" disabled={s.busy}>
         Submit proof
       </Button>
-      <p className="text-muted-foreground text-xs">Proofs are queued for review.</p>
+      <p className="text-muted-foreground text-xs">
+        Proofs are queued for review.
+      </p>
       <ErrorText error={s.error} />
     </form>
   );
@@ -330,7 +339,11 @@ function CheckpointCard({
               autoComplete="off"
               spellCheck={false}
             />
-            <Button type="submit" variant="outline" disabled={disabled || s.busy}>
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={disabled || s.busy}
+            >
               Check
             </Button>
           </div>

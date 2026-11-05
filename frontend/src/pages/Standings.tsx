@@ -46,9 +46,7 @@ function CellView({ cell }: { cell?: Cell }) {
       <TableCell className="cell partial" title={`${cell.points} points`}>
         {cell.score7}/7
         {cell.wrong > 0 && (
-          <div className="text-muted-foreground text-[11px]">
-            −{cell.wrong}
-          </div>
+          <div className="text-muted-foreground text-[11px]">−{cell.wrong}</div>
         )}
       </TableCell>
     );
@@ -130,10 +128,14 @@ export function StandingsPage() {
             <TableRow className="bg-muted/30 hover:bg-muted/30">
               <TableHead className="w-14 px-5">#</TableHead>
               <TableHead>Contestant</TableHead>
-              <TableHead className="text-right">Score</TableHead>
-              <TableHead className="text-right">Penalty</TableHead>
+              <TableHead className="w-20 text-right">Score</TableHead>
+              <TableHead className="w-24 text-right">Penalty</TableHead>
               {problems.map((p) => (
-                <TableHead key={p.label} className="text-center" title={p.title}>
+                <TableHead
+                  key={p.label}
+                  className="text-center"
+                  title={p.title}
+                >
                   <Link
                     to={`/problems/${p.slug}?contest=${slug}`}
                     className="font-mono font-semibold hover:underline"
