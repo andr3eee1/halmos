@@ -1,5 +1,6 @@
 import { Moon, Sun } from "lucide-react";
-import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Link, NavLink, Route, Routes, useNavigate } from "react-router-dom";
 
 import { isStaff, useAuth } from "@/auth";
 import { Qed, UserLink } from "@/components/common";
@@ -11,6 +12,7 @@ import { LoginPage, RegisterPage } from "@/pages/Auth";
 import { ContestPage } from "@/pages/Contest";
 import { ContestsPage } from "@/pages/Contests";
 import { HomePage } from "@/pages/Home";
+import { LandingPage } from "@/pages/Landing";
 import { LeaderboardPage } from "@/pages/Leaderboard";
 import { NotFoundPage } from "@/pages/NotFound";
 import { ProblemPage } from "@/pages/Problem";
@@ -105,13 +107,67 @@ function Header() {
   );
 }
 
+// IndexPage shows the landing page to visitors and the home page to members.
+// Nothing renders until the session is known, so members never see the
+// landing page flash.
+function IndexPage() {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return null;
+  }
+  return user ? <HomePage user={user} /> : <LandingPage />;
+}
+
+function FooterLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link to={to} className="hover:text-foreground transition-colors">
+      {children}
+    </Link>
+  );
+}
+
+function Footer() {
+  const { user } = useAuth();
+  return (
+    <footer className="text-muted-foreground border-t text-sm">
+      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-10 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <div className="text-foreground flex items-center gap-2 font-semibold tracking-tight">
+            <span className="bg-foreground inline-block size-3" aria-hidden />
+            halmos
+          </div>
+          <p className="mt-2 text-xs">
+            Competitive mathematics. A complete proof ends with <Qed />
+          </p>
+        </div>
+        <nav
+          aria-label="Footer"
+          className="grid grid-cols-2 gap-x-12 gap-y-2 sm:grid-cols-3"
+        >
+          <FooterLink to="/problems">Problems</FooterLink>
+          <FooterLink to="/contests">Contests</FooterLink>
+          <FooterLink to="/leaderboard">Leaderboard</FooterLink>
+          {user ? (
+            <FooterLink to={`/users/${user.handle}`}>Your profile</FooterLink>
+          ) : (
+            <>
+              <FooterLink to="/register">Register</FooterLink>
+              <FooterLink to="/login">Sign in</FooterLink>
+            </>
+          )}
+        </nav>
+      </div>
+    </footer>
+  );
+}
+
 export function App() {
   return (
     <>
       <Header />
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-6 py-8">
         <Routes>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<IndexPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/problems" element={<ProblemsPage />} />
@@ -126,9 +182,7 @@ export function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
-      <footer className="text-muted-foreground border-t py-6 text-center text-xs">
-        halmos.gg · a complete proof ends with <Qed />
-      </footer>
+      <Footer />
     </>
   );
 }

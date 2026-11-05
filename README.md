@@ -119,6 +119,7 @@ React 19 + Vite + TypeScript + Tailwind v4, built on [Watermelon UI](https://ui.
 
 | Page | What it does |
 |---|---|
+| `/` | Visitors get the landing page: hero with a live verdict demo, running contests and top ratings, how it works, what gets judged, the rating tiers, pricing (free; Halmos Black announced as in the works) and an FAQ. Members get their home page instead. Link previews use `public/og.png` (1200×630) and the Open Graph tags in `index.html`, which point at `https://halmos.gg` |
 | `/problems/:slug` (`?contest=`) | Typeset statement, your personal instance parameters, final-answer form (proof problems: a Typst textarea plus **Take photo**, which opens the phone camera, and **Choose photos**; the browser shrinks photos before upload), one card per checkpoint with a live LaTeX preview of the closed form being typed (flags syntax errors and unknown variables before submitting), your submissions with verdicts pushed live over the WebSocket |
 | `/contests/:slug`, `/standings` | Countdown, registration, problem set once started; scoreboard with solved (∎ + time), partial (k/7) and wrong (−n) cells, freeze indicator, live refresh |
 | `/leaderboard`, `/users/:handle` | Rating tiers (Lemma → Halmos), rating chart and contest history |
