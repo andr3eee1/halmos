@@ -29,7 +29,11 @@ export function HomePage() {
             : "Rated contests, every week"}
         </div>
         <h1>
-          Mathematics, judged to the <em>last</em> <Qed />
+          Mathematics, judged to the{" "}
+          <span className="nowrap">
+            <em>last</em>
+            <Qed />
+          </span>
         </h1>
         <p className="muted">
           Personalised problems, instant verdicts on closed forms, and rated

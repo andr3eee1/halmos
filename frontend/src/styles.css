@@ -1293,3 +1293,20 @@ textarea:focus {
     grid-template-columns: 1fr;
   }
 }
+
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.hero h1 .qed {
+  width: 0.42em;
+  height: 0.42em;
+  margin-left: 0.18em;
+  vertical-align: 0.04em;
+}

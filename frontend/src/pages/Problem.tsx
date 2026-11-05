@@ -329,8 +329,14 @@ function SubmissionList({ subs }: { subs: Submission[] }) {
             <td>
               <VerdictBadge s={s} />
             </td>
-            <td className="muted small right">
-              {formatDateTime(s.created_at)}
+            <td
+              className="muted small right nowrap"
+              title={formatDateTime(s.created_at)}
+            >
+              {new Date(s.created_at).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
             </td>
           </tr>
         ))}
