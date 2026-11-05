@@ -1,7 +1,15 @@
 import { Link } from "react-router-dom";
 
 import type { Contest, LeaderboardEntry } from "../api";
-import { Countdown, Panel, Qed, UserLink, useApi } from "../components";
+import {
+  Avatar,
+  Countdown,
+  Panel,
+  Qed,
+  RankBadge,
+  UserLink,
+  useApi,
+} from "../components";
 import { formatDateTime } from "../format";
 
 export function HomePage() {
@@ -14,8 +22,18 @@ export function HomePage() {
   return (
     <div className="home">
       <section className="hero">
+        <div className="eyebrow">
+          <span className="dot" />
+          {live.length > 0
+            ? `${live.length} contest${live.length > 1 ? "s" : ""} open now`
+            : "Rated contests, every week"}
+        </div>
         <h1>
-          Mathematics, judged to the last <Qed />
+          Mathematics, judged to the{" "}
+          <span className="nowrap">
+            <em>last</em>
+            <Qed />
+          </span>
         </h1>
         <p className="muted">
           Personalised problems, instant verdicts on closed forms, and rated
@@ -28,6 +46,28 @@ export function HomePage() {
           <Link to="/problems" className="button secondary">
             Practise problems
           </Link>
+        </div>
+        <div className="features">
+          <div className="feature">
+            <b>Your own instance</b>
+            <span>
+              Every contestant gets unique parameters, so answers cannot be
+              shared.
+            </span>
+          </div>
+          <div className="feature">
+            <b>Instant closed-form verdicts</b>
+            <span>
+              Expressions are checked for equivalence over a finite field in
+              milliseconds.
+            </span>
+          </div>
+          <div className="feature">
+            <b>Elo-MMR ratings</b>
+            <span>
+              Rated rounds move you from Lemma to Halmos, one proof at a time.
+            </span>
+          </div>
         </div>
       </section>
 
@@ -74,8 +114,11 @@ export function HomePage() {
               <tbody>
                 {top.data!.users.map((u) => (
                   <tr key={u.handle}>
-                    <td className="num muted">{u.rank}</td>
                     <td>
+                      <RankBadge rank={u.rank} />
+                    </td>
+                    <td>
+                      <Avatar handle={u.handle} rating={u.rating} />
                       <UserLink handle={u.handle} rating={u.rating} />
                     </td>
                     <td className="num">{u.rating}</td>

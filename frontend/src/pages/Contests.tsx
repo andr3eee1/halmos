@@ -41,7 +41,10 @@ function ContestTable({
             <td className="num">{c.registrants}</td>
             <td className="right">
               {c.status === "running" && (
-                <Countdown target={c.ends_at} label="ends in" />
+                <span className="nowrap">
+                  <span className="live-dot" />
+                  <Countdown target={c.ends_at} label="ends in" />
+                </span>
               )}
               {c.status === "upcoming" && (
                 <Countdown target={c.starts_at} label="starts in" />

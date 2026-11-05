@@ -1,7 +1,14 @@
 import { useSearchParams } from "react-router-dom";
 
 import type { LeaderboardEntry } from "../api";
-import { Panel, Status, UserLink, useApi } from "../components";
+import {
+  Avatar,
+  Panel,
+  RankBadge,
+  Status,
+  UserLink,
+  useApi,
+} from "../components";
 import { ratingTier } from "../format";
 
 const PAGE = 50;
@@ -57,8 +64,11 @@ export function LeaderboardPage() {
               const tier = ratingTier(u.rating);
               return (
                 <tr key={u.handle}>
-                  <td className="num muted">{u.rank}</td>
                   <td>
+                    <RankBadge rank={u.rank} />
+                  </td>
+                  <td>
+                    <Avatar handle={u.handle} rating={u.rating} />
                     <UserLink handle={u.handle} rating={u.rating} />
                     {u.country_code && (
                       <span className="muted small"> {u.country_code}</span>

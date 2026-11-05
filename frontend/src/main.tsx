@@ -1,4 +1,5 @@
 import "katex/dist/katex.min.css";
+import "@fontsource-variable/inter";
 import "./styles.css";
 
 import { StrictMode } from "react";
