@@ -26,6 +26,8 @@ type Config struct {
 	SubmitPerMinute int
 	// BackgroundInterval paces contest finalization and the re-enqueue sweep.
 	BackgroundInterval time.Duration
+	// UploadDir holds proof photos (a Docker volume in production).
+	UploadDir string
 }
 
 func Load() (Config, error) {
@@ -40,6 +42,7 @@ func Load() (Config, error) {
 		EventsChannel: env("EVENTS_CHANNEL", "halmos:events"),
 		SeedKey:       []byte(os.Getenv("SEED_HMAC_KEY")),
 		SessionSecret: []byte(os.Getenv("SESSION_SECRET")),
+		UploadDir:     env("UPLOAD_DIR", "/data/uploads"),
 	}
 	c.CookieSecure = c.Env != "development"
 	var err error

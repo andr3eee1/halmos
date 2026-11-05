@@ -48,7 +48,7 @@ function Header() {
   const navigate = useNavigate();
   return (
     <header className="bg-background/95 sticky top-0 z-20 border-b backdrop-blur-sm">
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-8 px-6">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:h-14 sm:flex-nowrap sm:px-6">
         <NavLink
           to="/"
           className="flex items-center gap-2 text-[15px] font-semibold tracking-tight"
@@ -57,7 +57,7 @@ function Header() {
           <span className="bg-foreground inline-block size-3" aria-hidden />
           halmos
         </NavLink>
-        <nav className="flex items-center gap-6">
+        <nav className="order-last flex w-full items-center gap-6 overflow-x-auto border-t py-2.5 sm:order-none sm:w-auto sm:border-0 sm:py-0">
           <NavLink to="/problems" className={navClass}>
             Problems
           </NavLink>
@@ -73,7 +73,7 @@ function Header() {
             </NavLink>
           )}
         </nav>
-        <div className="account ml-auto flex items-center gap-3 text-sm">
+        <div className="account ml-auto flex h-14 items-center gap-2 text-sm sm:gap-3">
           <ThemeToggle />
           {user ? (
             <>

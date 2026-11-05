@@ -65,6 +65,10 @@ export function SubmissionPage() {
   if (!s) {
     return <Status loaded={loaded} />;
   }
+  const photos = s.photos ?? [];
+  // Photo-only proofs carry a placeholder payload; show the photos instead.
+  const photoOnly =
+    photos.length > 0 && /^\[\d+ photos? attached\]$/.test(s.payload ?? "");
   const preview =
     s.kind === "checkpoint" && s.payload ? previewExpression(s.payload) : null;
   const problemHref = `/problems/${s.problem}${s.contest ? `?contest=${s.contest}` : ""}`;
@@ -114,9 +118,35 @@ export function SubmissionPage() {
               <Tex latex={preview.latex} display />
             </div>
           )}
-          <pre className="bg-muted/40 overflow-x-auto rounded-md border px-3 py-2 font-mono text-sm whitespace-pre-wrap">
-            {s.payload}
-          </pre>
+          {!photoOnly && (
+            <pre className="bg-muted/40 overflow-x-auto rounded-md border px-3 py-2 font-mono text-sm whitespace-pre-wrap">
+              {s.payload}
+            </pre>
+          )}
+          {photos.length > 0 && (
+            <ul
+              className="photos grid gap-3 sm:grid-cols-2"
+              aria-label="Photos of the proof"
+            >
+              {photos.map((p) => (
+                <li key={p.ordinal} className="grid gap-1">
+                  <a href={p.url} target="_blank" rel="noreferrer">
+                    <img
+                      src={p.url}
+                      alt={`Page ${p.ordinal} of the proof`}
+                      width={p.width}
+                      height={p.height}
+                      loading="lazy"
+                      className="h-auto w-full rounded-md border"
+                    />
+                  </a>
+                  <span className="text-muted-foreground text-xs">
+                    Page {p.ordinal} of {photos.length}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         <Details s={s} />
       </div>

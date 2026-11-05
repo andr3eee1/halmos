@@ -54,7 +54,19 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 		Kind       string `json:"kind"`
 		Payload    string `json:"payload"`
 	}
-	if err := decode(r, &body); err != nil {
+	// Proofs may arrive as multipart forms carrying photos of handwritten work.
+	var photos [][]byte
+	if isMultipart(r) {
+		form, files, err := readSubmissionForm(r)
+		if err != nil {
+			return err
+		}
+		body.Problem = form.Get("problem")
+		body.Contest = form.Get("contest")
+		body.Kind = form.Get("kind")
+		body.Payload = form.Get("payload")
+		photos = files
+	} else if err := decode(r, &body); err != nil {
 		return err
 	}
 	ctx := r.Context()
@@ -91,7 +103,15 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 	default:
 		return errBadRequest("kind must be answer, checkpoint or proof")
 	}
+	if len(photos) > 0 && kind != "proof" {
+		return errBadRequest("photos can only be attached to proof submissions")
+	}
 	payload := strings.TrimSpace(body.Payload)
+	if payload == "" && len(photos) == 1 {
+		payload = "[1 photo attached]"
+	} else if payload == "" && len(photos) > 1 {
+		payload = fmt.Sprintf("[%d photos attached]", len(photos))
+	}
 	limit := maxAnswerLen
 	if kind == "proof" {
 		limit = maxProofLen
@@ -131,6 +151,10 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 	if err := s.rateLimit(ctx, u.ID); err != nil {
 		return err
 	}
+	processed, err := processPhotos(photos)
+	if err != nil {
+		return err
+	}
 
 	var instanceID, checkpointID *int64
 	if kind != "proof" {
@@ -155,9 +179,15 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 		checkpointID = &id
 	}
 
+	// The submission and its photos commit together.
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
 	var id int64
 	var created time.Time
-	err = s.db.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO submissions (user_id, problem_id, contest_id, instance_id,
 		                         checkpoint_id, kind, payload)
 		VALUES ($1, $2, $3, $4, $5, $6::submission_kind, $7)
@@ -170,11 +200,21 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return pgError(err)
 	}
+	written, err := s.savePhotos(ctx, tx, id, processed)
+	if err != nil {
+		removeFiles(written)
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		removeFiles(written)
+		return err
+	}
 	if kind != "proof" {
 		s.enqueue(ctx, id)
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"submission": map[string]any{
 		"id": id, "kind": kind, "status": "queued", "created_at": created,
+		"photos": len(processed),
 	}})
 	return nil
 }
@@ -194,6 +234,7 @@ type submissionOut struct {
 	CreatedAt  time.Time       `json:"created_at"`
 	JudgedAt   *time.Time      `json:"judged_at"`
 	Details    json.RawMessage `json:"details,omitempty"`
+	Photos     []attachmentOut `json:"photos,omitempty"`
 }
 
 const submissionSelect = `
@@ -250,6 +291,9 @@ func (s *Server) getSubmission(w http.ResponseWriter, r *http.Request) error {
 		return errNotFound("no such submission")
 	}
 	if err != nil {
+		return err
+	}
+	if o.Photos, err = s.attachments(r.Context(), id); err != nil {
 		return err
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"submission": o})

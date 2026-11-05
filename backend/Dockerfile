@@ -13,7 +13,11 @@ RUN go vet ./... \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
 
 FROM alpine:3.20
-RUN adduser -D -H -u 10002 halmos
+# /data/uploads is owned by the app user so a fresh named volume mounted
+# there inherits that ownership (the root filesystem stays read-only).
+RUN adduser -D -H -u 10002 halmos \
+ && mkdir -p /data/uploads \
+ && chown 10002:10002 /data/uploads
 COPY --from=build /out/api /app/api
 USER 10002
 EXPOSE 8080

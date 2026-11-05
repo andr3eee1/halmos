@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Camera, ImagePlus, X } from "lucide-react";
 import {
   Link,
   useLocation,
@@ -32,6 +33,7 @@ import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { useLiveEvents } from "@/events";
 import { formatDateTime } from "@/format";
+import { MAX_PHOTOS, shrinkPhoto } from "@/photos";
 
 interface SubmitBody {
   kind?: "answer" | "proof";
@@ -81,6 +83,24 @@ export function ProblemPage() {
       contest: contestSlug ?? undefined,
       ...body,
     });
+    pending.current.add(r.submission.id);
+    subs.reload();
+  }
+
+  // Proofs go as multipart so photos of handwritten work can ride along.
+  async function submitProof(payload: string, photos: Blob[]) {
+    const form = new FormData();
+    form.set("problem", slug);
+    if (contestSlug) {
+      form.set("contest", contestSlug);
+    }
+    form.set("kind", "proof");
+    form.set("payload", payload);
+    photos.forEach((p, i) => form.append("photos", p, `photo-${i + 1}.jpg`));
+    const r = await api.post<{ submission: { id: number } }>(
+      "/submissions",
+      form,
+    );
     pending.current.add(r.submission.id);
     subs.reload();
   }
@@ -169,7 +189,7 @@ export function ProblemPage() {
       </div>
 
       <aside className="problem-side flex flex-col gap-4 lg:sticky lg:top-20">
-        {p?.instance && (
+        {p?.instance && Object.keys(p.instance.params).length > 0 && (
           <Panel title="Your instance">
             <div className="params overflow-x-auto py-1 text-lg">
               <Tex
@@ -200,9 +220,7 @@ export function ProblemPage() {
                 )}
               </p>
             ) : p.kind === "proof" ? (
-              <ProofForm
-                onSubmit={(payload) => submit({ kind: "proof", payload })}
-              />
+              <ProofForm onSubmit={submitProof} />
             ) : (
               <AnswerForm
                 onSubmit={(payload) => submit({ kind: "answer", payload })}
@@ -266,24 +284,163 @@ function AnswerForm({ onSubmit }: { onSubmit: (p: string) => Promise<void> }) {
   );
 }
 
-function ProofForm({ onSubmit }: { onSubmit: (p: string) => Promise<void> }) {
-  const s = useSubmitter(onSubmit);
+interface PickedPhoto {
+  file: File;
+  url: string; // object URL for the thumbnail
+}
+
+// ProofForm takes typed Typst, photos of handwritten pages, or both. On a
+// phone, "Take photo" opens the camera directly.
+function ProofForm({
+  onSubmit,
+}: {
+  onSubmit: (payload: string, photos: Blob[]) => Promise<void>;
+}) {
+  const [text, setText] = useState("");
+  const [photos, setPhotos] = useState<PickedPhoto[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const library = useRef<HTMLInputElement>(null);
+
+  // Release thumbnail URLs when the form goes away.
+  const live = useRef(photos);
+  live.current = photos;
+  useEffect(
+    () => () => live.current.forEach((p) => URL.revokeObjectURL(p.url)),
+    [],
+  );
+
+  function add(files: FileList | null) {
+    if (!files) {
+      return;
+    }
+    const room = MAX_PHOTOS - photos.length;
+    const picked = Array.from(files)
+      .filter((f) => f.type.startsWith("image/"))
+      .slice(0, room)
+      .map((file) => ({ file, url: URL.createObjectURL(file) }));
+    if (files.length > room) {
+      setError(new Error(`At most ${MAX_PHOTOS} photos per proof.`));
+    }
+    setPhotos([...photos, ...picked]);
+  }
+
+  function remove(i: number) {
+    URL.revokeObjectURL(photos[i].url);
+    setPhotos(photos.filter((_, k) => k !== i));
+  }
+
+  async function handle(e: FormEvent) {
+    e.preventDefault();
+    if (text.trim() === "" && photos.length === 0) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const blobs = await Promise.all(photos.map((p) => shrinkPhoto(p.file)));
+      await onSubmit(text, blobs);
+      photos.forEach((p) => URL.revokeObjectURL(p.url));
+      setPhotos([]);
+      setText("");
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <form className="grid gap-2" onSubmit={s.handle}>
+    <form className="grid gap-3" onSubmit={handle}>
       <Textarea
         name="proof"
-        rows={10}
-        placeholder="Write your proof in Typst markup."
-        value={s.value}
-        onChange={(e) => s.setValue(e.target.value)}
+        rows={8}
+        className="min-h-40"
+        placeholder="Write your proof in Typst markup, or attach photos of your handwritten work."
+        value={text}
+        onChange={(e) => setText(e.target.value)}
       />
-      <Button type="submit" disabled={s.busy}>
-        Submit proof
+      {photos.length > 0 && (
+        <ul className="grid grid-cols-3 gap-2" aria-label="Attached photos">
+          {photos.map((p, i) => (
+            <li key={p.url} className="relative">
+              <img
+                src={p.url}
+                alt={`Page ${i + 1}`}
+                className="aspect-[3/4] w-full rounded-md border object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => remove(i)}
+                aria-label={`Remove page ${i + 1}`}
+                className="bg-background/90 absolute top-1 right-1 rounded-full border p-1"
+              >
+                <X className="size-3" />
+              </button>
+              <span className="bg-background/90 absolute bottom-1 left-1 rounded px-1.5 font-mono text-[10px]">
+                {i + 1}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={photos.length >= MAX_PHOTOS}
+          onClick={() => camera.current?.click()}
+        >
+          <Camera />
+          Take photo
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={photos.length >= MAX_PHOTOS}
+          onClick={() => library.current?.click()}
+        >
+          <ImagePlus />
+          Choose photos
+        </Button>
+        <input
+          ref={camera}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => {
+            add(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={library}
+          type="file"
+          name="photos"
+          accept="image/jpeg,image/png,image/webp,image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            add(e.target.files);
+            e.target.value = "";
+          }}
+        />
+      </div>
+      <Button
+        type="submit"
+        disabled={busy || (text.trim() === "" && photos.length === 0)}
+      >
+        {busy ? "Uploading…" : "Submit proof"}
       </Button>
       <p className="text-muted-foreground text-xs">
+        Up to {MAX_PHOTOS} photos. Location data is removed from every photo.
         Proofs are queued for review.
       </p>
-      <ErrorText error={s.error} />
+      <ErrorText error={error} />
     </form>
   );
 }

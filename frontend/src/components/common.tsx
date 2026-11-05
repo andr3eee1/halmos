@@ -201,12 +201,15 @@ export function Countdown({
 export function VerdictBadge({
   s,
 }: {
-  s: Pick<Submission, "status" | "verdict" | "score">;
+  s: Pick<Submission, "status" | "verdict" | "score"> & {
+    kind?: Submission["kind"];
+  };
 }) {
   if (s.status !== "judged" || !s.verdict) {
+    // Proofs are not graded automatically yet; they wait for a reviewer.
     return (
       <Badge variant="outline" className="text-muted-foreground font-normal">
-        Judging…
+        {s.kind === "proof" ? "Awaiting review" : "Judging…"}
       </Badge>
     );
   }

@@ -16,10 +16,15 @@ async function request<T>(
   path: string,
   body?: unknown,
 ): Promise<T> {
+  // FormData (proof photos) goes as multipart; the browser sets the boundary.
+  const isForm = body instanceof FormData;
   const res = await fetch(`/api/v1${path}`, {
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers:
+      body === undefined || isForm
+        ? {}
+        : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
   if (res.status === 204) {
     return undefined as T;
@@ -154,6 +159,14 @@ export type Verdict =
   | "plagiarism"
   | "judge_error";
 
+export interface SubmissionPhoto {
+  ordinal: number;
+  url: string;
+  width: number;
+  height: number;
+  byte_size: number;
+}
+
 export interface Submission {
   id: number;
   handle: string;
@@ -169,6 +182,7 @@ export interface Submission {
   created_at: string;
   judged_at: string | null;
   details?: Record<string, unknown>;
+  photos?: SubmissionPhoto[];
 }
 
 export interface Profile {
