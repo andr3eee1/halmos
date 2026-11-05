@@ -6,6 +6,12 @@ const ADMIN = `alice_${RUN}`;
 const PLAYER = `pia_${RUN}`;
 const PROBLEM = `ui-${RUN}-tower`;
 const CONTEST = `ui-${RUN}`;
+const PROOF = `ui-${RUN}-proof`;
+// A real 1x1 PNG, standing in for a phone photo of handwritten work.
+const PAGE_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 test.describe.configure({ mode: "serial" });
 
@@ -105,6 +111,18 @@ test("admin authors a problem and a running contest in the admin page", async ({
   await expect(page.getByText("Problem A set.")).toBeVisible();
   await expect(page.locator("td.mono", { hasText: PROBLEM })).toBeVisible();
 
+  // A proof problem, authored the same way.
+  await page.getByRole("tab", { name: "Problem", exact: true }).click();
+  await page.getByLabel(/^Slug/).fill(PROOF);
+  await page.getByLabel(/^Title/).fill("Irrational roots");
+  await page.getByLabel(/^Kind/).selectOption("proof");
+  await page
+    .getByPlaceholder("Compute $a^b mod p$.")
+    .fill("Prove that $sqrt(2)$ is irrational.");
+  await page.getByLabel("Public (listed for practice)").check();
+  await page.getByRole("button", { name: "Create problem" }).click();
+  await expect(page.getByText("Created.")).toBeVisible();
+
   expect(errors, errors.join(" | ")).toEqual([]);
 });
 
@@ -165,6 +183,26 @@ test("a new contestant registers, solves live and lands on the scoreboard", asyn
   await expect(page.getByRole("heading", { name: PLAYER })).toBeVisible();
   await expect(page.getByText("No rated contests yet.")).toBeVisible();
 
+  // Handwritten proof: attach a photo (on a phone, "Take photo" opens the
+  // camera), submit, and see it on the submission page.
+  await page.goto(`/problems/${PROOF}`);
+  await page.locator("input[name=photos]").setInputFiles({
+    name: "page-1.png",
+    mimeType: "image/png",
+    buffer: PAGE_PNG,
+  });
+  await expect(page.getByAltText("Page 1")).toBeVisible();
+  await page.getByRole("button", { name: "Submit proof" }).click();
+  const proofRow = page.locator(".problem-side tr", { hasText: "proof" });
+  await expect(proofRow).toHaveCount(1);
+  await proofRow.getByRole("link").click();
+  const shown = page.getByAltText("Page 1 of the proof");
+  await expect(shown).toBeVisible();
+  await expect
+    .poll(() => shown.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(page.getByText("Page 1 of 1")).toBeVisible();
+
   expect(errors, errors.join(" | ")).toEqual([]);
 });
 
@@ -204,6 +242,17 @@ test("anonymous visitors can browse but must sign in to submit", async ({
   ).toBeVisible();
   await page.goto("/no-such-page");
   await expect(page.getByText("This page does not exist")).toBeVisible();
+
+  // Phone width: nothing may force sideways scrolling.
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const path of ["/", `/problems/${PROOF}`, "/leaderboard"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading").first()).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow, `horizontal overflow on ${path}`).toBeLessThanOrEqual(0);
+  }
 
   expect(errors, errors.join(" | ")).toEqual([]);
   await context.close();

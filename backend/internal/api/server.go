@@ -74,6 +74,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /api/v1/submissions", s.createSubmission)
 	route("GET /api/v1/submissions", s.listSubmissions)
 	route("GET /api/v1/submissions/{id}", s.getSubmission)
+	route("GET /api/v1/submissions/{id}/attachments/{ordinal}", s.getAttachment)
 
 	route("POST /api/v1/admin/problems", s.adminCreateProblem)
 	route("PUT /api/v1/admin/problems/{slug}", s.adminUpdateProblem)
@@ -301,7 +302,12 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 				)
 			}
 		}()
-		r.Body = http.MaxBytesReader(sw, r.Body, 128<<10)
+		// Proof photos raise the body limit for that one endpoint only.
+		limit := int64(128 << 10)
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/submissions" && isMultipart(r) {
+			limit = maxUploadBytes
+		}
+		r.Body = http.MaxBytesReader(sw, r.Body, limit)
 
 		// Cross-site request forgery: cookies are SameSite=Lax, and state-changing
 		// requests carrying a foreign Origin are refused outright.

@@ -191,6 +191,45 @@ if jq -e --arg b "$B" --arg c "$C" '[.users[].handle] | (index($b) < index($c))'
 req anon GET "/api/v1/contests/$SLUG/standings"
 has .final true "standings are marked final"
 
+echo "== proof photos"
+# upload USER FIELD... : multipart POST /api/v1/submissions (paced like submit).
+upload(){
+  local who=$1
+  shift
+  sleep 1.1
+  local args=(-sk --connect-to "$DOMAIN:443:nginx:443" -X POST -o /tmp/body -w '%{http_code}'
+              -c "/tmp/$who.jar" -b "/tmp/$who.jar")
+  for f in "$@"; do args+=(-F "$f"); done
+  CODE="$(curl "${args[@]}" "$BASE/api/v1/submissions")"
+  BODY="$(cat /tmp/body)"
+}
+# A real 1x1 PNG, and a file that only pretends to be an image.
+base64 -d > /tmp/page.png <<<'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+printf '%%PDF-1.7 not an image' > /tmp/fake.png
+PP="e2e-$RUN-proof"
+req alice POST /api/v1/admin/problems "{\"slug\":\"$PP\",\"title\":\"Prove it\",\"statement_typst\":\"Prove that \$sqrt(2)\$ is irrational.\",\"kind\":\"proof\",\"is_public\":true}"
+code 201 "admin creates a proof problem"
+upload bob "problem=$PP" "kind=proof" "photos=@/tmp/page.png;type=image/png" "photos=@/tmp/page.png;type=image/png"
+code 201 "a proof is submitted as two photos"
+has .submission.photos 2 "both photos are stored"
+SP="$(field .submission.id)"
+req bob GET "/api/v1/submissions/$SP"
+has '.submission.photos | length' 2 "the submission lists its photos"
+has '.submission.payload' "[2 photos attached]" "photo-only proofs get a placeholder payload"
+PHOTO="$(field '.submission.photos[0].url')"
+PCODE="$(curl -sk --connect-to "$DOMAIN:443:nginx:443" -b /tmp/bob.jar -o /tmp/photo -w '%{http_code} %{content_type}' "$BASE$PHOTO")"
+if [[ "$PCODE" == "200 image/png" ]] && cmp -s <(head -c 8 /tmp/photo) <(head -c 8 /tmp/page.png); then pass "the author can view the photo"; else CODE=$PCODE; fail "the author can view the photo"; fi
+PCODE="$(curl -sk --connect-to "$DOMAIN:443:nginx:443" -b /tmp/carol.jar -o /dev/null -w '%{http_code}' "$BASE$PHOTO")"
+if [[ "$PCODE" == 404 ]]; then pass "other users cannot view the photo"; else CODE=$PCODE; fail "other users cannot view the photo"; fi
+PCODE="$(curl -sk --connect-to "$DOMAIN:443:nginx:443" -b /tmp/alice.jar -o /dev/null -w '%{http_code}' "$BASE$PHOTO")"
+if [[ "$PCODE" == 200 ]]; then pass "staff can view the photo"; else CODE=$PCODE; fail "staff can view the photo"; fi
+upload bob "problem=$PP" "kind=proof" "photos=@/tmp/fake.png;type=image/png"
+code 400 "a file that is not an image is rejected"
+upload bob "problem=$PP" "kind=proof" "payload=see attached" "photos=@/tmp/page.png" "photos=@/tmp/page.png" "photos=@/tmp/page.png" "photos=@/tmp/page.png" "photos=@/tmp/page.png" "photos=@/tmp/page.png" "photos=@/tmp/page.png"
+code 400 "more than six photos are rejected"
+upload bob "problem=$P" "photos=@/tmp/page.png"
+code 400 "photos are only accepted on proof problems"
+
 echo "== moderation and logout"
 req alice POST "/api/v1/admin/submissions/$S2/rejudge"
 code 202 "admin rejudges a submission"

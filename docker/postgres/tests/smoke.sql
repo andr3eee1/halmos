@@ -1,4 +1,6 @@
--- =============================================================================
+SELECT s.id, 1, 'image/jpeg', 1234, 1200, 1600, sha256('page'::bytea), 'sub/' || s.id || '/1-abc.jpg'
+  FROM submissions s JOIN users u ON u.id = s.user_id
+ WHERE s.kind = 'proof' AND u.handle = 'noether';-- =============================================================================
 -- halmos.gg :: schema + grants smoke test
 --
 -- Exercises the full submission -> verdict -> standings -> rating lifecycle as
@@ -277,6 +279,42 @@ BEGIN
   ASSERT total = 0, 'two-player deltas must be zero-sum';
 END
 $$;
+
+-- ------------------------------------------------------- proof photos
+
+SET LOCAL ROLE halmos_api;
+INSERT INTO submissions (user_id, problem_id, kind, payload)
+SELECT u.id, p.id, 'proof', '[1 photo attached]'
+  FROM users u, problems p WHERE u.handle = 'noether' AND p.slug = 'modular-tower';
+INSERT INTO submission_attachments (submission_id, ordinal, content_type, byte_size,
+                                    width, height, sha256, storage_key)
+SELECT id, 1, 'image/jpeg', 1234, 1200, 1600, sha256('page'::bytea), 'sub/' || id || '/1-abc.jpg'
+  FROM submissions WHERE kind = 'proof';
+
+-- Only sanitised JPEG/PNG may be recorded.
+SELECT smoke_expect($q$
+  INSERT INTO submission_attachments (submission_id, ordinal, content_type, byte_size,
+                                      width, height, sha256, storage_key)
+  SELECT s.id, 2, 'image/svg+xml', 10, 1, 1, sha256('x'::bytea), 'sub/x/2.svg'
+    FROM submissions s JOIN users u ON u.id = s.user_id
+   WHERE s.kind = 'proof' AND u.handle = 'noether'
+$q$, '23514');
+
+-- The API stores photos but never edits them.
+SELECT smoke_expect($q$ UPDATE submission_attachments SET byte_size = 1 $q$, '42501');
+RESET ROLE;
+
+SET LOCAL ROLE halmos_judge;
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM submission_attachments a
+            JOIN submissions s ON s.id = a.submission_id
+            JOIN users u ON u.id = s.user_id
+           WHERE u.handle = 'noether') = 1,
+    'the judge can read proof photos for future grading';
+END
+$$;
+RESET ROLE;
 
 \echo 'halmos smoke: all assertions passed'
 ROLLBACK;

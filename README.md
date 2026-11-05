@@ -40,6 +40,16 @@ docker compose -f docker/docker-compose.yml exec -T postgres \
   < docker/postgres/tests/smoke.sql
 ```
 
+Upgrading an existing database: `schema.sql` only runs on an empty volume, so apply new migrations by hand (each one is idempotent):
+
+```bash
+docker compose -f docker/docker-compose.yml exec -T postgres \
+  sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < docker/postgres/migrations/002_submission_attachments.sql
+```
+
+Backups: proof photos live in the `uploads` volume (`/data/uploads` in the `api` container). Back it up together with Postgres, because the `submission_attachments` rows point into it.
+
 ## Service contracts
 
 | Service | Contract |
@@ -90,13 +100,16 @@ JSON over `/api/v1`, session cookie `halmos_session` (HttpOnly, Secure, SameSite
 | Problems | `GET /problems?tag=` · `GET /problems/{slug}` (signed in: creates and returns your seeded `instance.params`) |
 | Contests | `GET /contests` · `GET /contests/{slug}` · `POST`/`DELETE /contests/{slug}/register` · `GET /contests/{slug}/standings` |
 | Submissions | `POST /submissions` `{problem, contest?, checkpoint?, kind?, payload}` · `GET /submissions?problem=&contest=` · `GET /submissions/{id}` |
+| Proof photos | `POST /submissions` as `multipart/form-data` (the same fields plus up to 6 `photos`) · `GET /submissions/{id}/attachments/{n}` (author and staff only) |
 | Setters/admins | `POST /admin/problems` · `PUT /admin/problems/{slug}` · `PUT /admin/problems/{slug}/checkpoints/{n}` · `POST /admin/contests` · `PUT /admin/contests/{slug}` · `PUT /admin/contests/{slug}/problems/{label}` |
 | Admins | `POST /admin/contests/{slug}/finalize` · `POST /admin/submissions/{id}/rejudge` · `GET /admin/plagiarism` · `POST /admin/plagiarism/{id}` `{status}` |
 | Live | `GET /ws/events` (WebSocket): your verdicts, `standings` pings, rating updates |
 
 Scoring (`internal/standings`): each contest problem earns 0–7. On numeric problems, a HALMOS final answer gives 7 and checkpoints alone are capped at 6. On expression problems, checkpoint points add up to at most 7. Proof problems score 0 until proofs are graded. Contest points are `floor(score7 × points / 7)`. Solved problems add penalty: seconds from the start plus `wrong_penalty_seconds` per earlier wrong answer. The public scoreboard stops at `freeze_at` while the contest runs. Once a contest ends and every submission is judged, the API writes `contest_results` and queues rated contests for Elo-MMR.
 
-Optional env: `SUBMIT_PER_MINUTE` (12), `BACKGROUND_INTERVAL_SECONDS` (30), `HALMOS_ENV=development` (drops the Secure cookie flag).
+Proof photos (`internal/photo`): contestants can photograph handwritten proofs and upload them. Each submission takes up to 6 JPEG, PNG or WebP images: 10 MB per image, 64 MB per request. nginx allows 64 MB on that one route only. The server decodes every image, applies its EXIF orientation and re-encodes it. PNG stays PNG; everything else becomes JPEG q85. The longest side is at most 2400 px. Re-encoding drops all metadata, GPS location included. Images over 40 megapixels are refused before decoding, which blocks decompression bombs. Files go under `UPLOAD_DIR`, and their `submission_attachments` rows are written in the same transaction. A proof made only of photos stores `[N photos attached]` as its payload.
+
+Optional env: `UPLOAD_DIR` (`/data/uploads`), `SUBMIT_PER_MINUTE` (12), `BACKGROUND_INTERVAL_SECONDS` (30), `HALMOS_ENV=development` (drops the Secure cookie flag).
 
 Full-stack end-to-end test through nginx (60 checks, from authoring to ratings): `bash backend/tests/e2e.sh`.
 
@@ -106,10 +119,10 @@ React 19 + Vite + TypeScript + Tailwind v4, built on [Watermelon UI](https://ui.
 
 | Page | What it does |
 |---|---|
-| `/problems/:slug` (`?contest=`) | Typeset statement, your personal instance parameters, final-answer form, one card per checkpoint with a live LaTeX preview of the closed form being typed (flags syntax errors and unknown variables before submitting), your submissions with verdicts pushed live over the WebSocket |
+| `/problems/:slug` (`?contest=`) | Typeset statement, your personal instance parameters, final-answer form (proof problems: a Typst textarea plus **Take photo**, which opens the phone camera, and **Choose photos**; the browser shrinks photos before upload), one card per checkpoint with a live LaTeX preview of the closed form being typed (flags syntax errors and unknown variables before submitting), your submissions with verdicts pushed live over the WebSocket |
 | `/contests/:slug`, `/standings` | Countdown, registration, problem set once started; scoreboard with solved (∎ + time), partial (k/7) and wrong (−n) cells, freeze indicator, live refresh |
 | `/leaderboard`, `/users/:handle` | Rating tiers (Lemma → Halmos), rating chart and contest history |
-| `/submissions/:id` | Verdict details: parse-error caret, or the point where a wrong closed form differs from the reference |
+| `/submissions/:id` | Verdict details: parse-error caret, or the point where a wrong closed form differs from the reference; proof photos shown as numbered pages |
 | `/admin` | Setters author problems (statement with live preview, param_schema), checkpoints and contests; admins rejudge and review plagiarism reports |
 
 Math: statements use a Typst subset (`src/typst.ts`: paragraphs, `= headings`, lists, `*strong*`, `_emphasis_`, `` `raw` ``, `$inline$` and `$ display $` math) translated to LaTeX and typeset with KaTeX, which is self-hosted, so the strict CSP holds. Full Typst (tables, figures) would need the typst.ts WebAssembly compiler.

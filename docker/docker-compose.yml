@@ -91,6 +91,10 @@ services:
       EVENTS_CHANNEL: halmos:events
       SEED_HMAC_KEY: ${SEED_HMAC_KEY:?set SEED_HMAC_KEY}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      # Proof photos. Back this volume up together with Postgres.
+      - uploads:/data/uploads
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -240,3 +244,4 @@ networks:
 volumes:
   pgdata:
   redisdata:
+  uploads:

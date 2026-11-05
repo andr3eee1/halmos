@@ -69,6 +69,9 @@ GRANT UPDATE (status, reviewed_by, reviewed_at) ON plagiarism_reports TO halmos_
 
 GRANT INSERT, UPDATE, DELETE ON contest_results TO halmos_api;
 
+-- Proof photos: the API stores and serves them; it never edits or deletes rows.
+GRANT SELECT, INSERT ON submission_attachments TO halmos_api;
+
 -- ------------------------------------------------------------- halmos_judge
 
 GRANT SELECT (id, handle, rating, rating_mu, rating_sigma, max_rating, rated_contests, banned_at)
@@ -84,6 +87,8 @@ TO halmos_judge;
 GRANT UPDATE (status, ast_canonical) ON submissions TO halmos_judge;
 GRANT INSERT ON verdicts, plagiarism_reports, rating_changes TO halmos_judge;
 GRANT UPDATE (ratings_applied_at) ON contests TO halmos_judge;
+-- Read-only, for the future proof-grading pipeline.
+GRANT SELECT ON submission_attachments TO halmos_judge;
 
 -- ---------------------------------------------------------------- sequences
 
