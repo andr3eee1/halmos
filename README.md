@@ -132,4 +132,11 @@ Math: statements use a Typst subset (`src/typst.ts`: paragraphs, `= headings`, l
 cd frontend && npm ci && npm test && npm run build
 ```
 
+Local development with hot reload: run the stack with the dev overlay, which publishes nginx on `https://localhost:8443` instead of ports 80/443, then start Vite. Vite serves `http://localhost:5173` and proxies `/api` and `/ws` to the stack, using the stack's own origin so the API's origin checks pass. Set `HALMOS_STACK` to point it elsewhere. `.claude/launch.json` holds the same Vite command for Claude Code's preview.
+
+```bash
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.dev.yml up -d --build --wait
+cd frontend && npm ci && npm run dev
+```
+
 Browser end-to-end test (Chromium through nginx: admin authoring → contestant solves live → scoreboard; fails on any console error or CSP violation): `bash frontend/tests/ui.sh`.

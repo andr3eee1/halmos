@@ -1,0 +1,9 @@
+# Local development overlay: publishes nginx on https://localhost:8443
+# instead of ports 80/443, which another local web server often holds.
+# The Vite dev server (`npm run dev` in frontend/) proxies /api and /ws here.
+#
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.dev.yml up -d --build --wait
+services:
+  nginx:
+    ports: !override
+      - "127.0.0.1:8443:443"
