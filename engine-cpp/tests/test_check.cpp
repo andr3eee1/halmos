@@ -262,9 +262,55 @@ void test_judge_proofs() {
   CHECK_EQ(judge_run(in).verdict, std::string("judge_error"));
 }
 
+void test_reviews() {
+  // A step the engine cannot check (an inequality) blocks the verdict until
+  // a reviewer accepts its line; then the rest is judged as usual.
+  ProofCheckIn in;
+  in.text = "Then $x^2 >= 0$.\nDeci $x = 2$ sau $x = 3$.\n";
+  in.spec.hypotheses = {"x^2 - 5x + 6 = 0"};
+  in.spec.goal = "x = 2 or x = 3";
+  in.seed = 7;
+  CHECK(proof_check(in).review);
+  in.accepted_lines = {1};
+  ProofCheckOut o = proof_check(in);
+  CHECK(!o.review);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  CHECK(o.report.find("\"tactic\":\"accepted\"") != std::string::npos);
+  CHECK(o.report.find("accepted by a reviewer") != std::string::npos);
+  // Accepting a line does not hide a definite error elsewhere.
+  in.text = "Then $x^2 >= 0$.\nDeci $x = 4$.\n";
+  CHECK_EQ(proof_check(in).verdict, std::string("wrong_answer"));
+
+  // A reviewer's grade replaces the verdict but keeps the engine's report.
+  JudgeIn j;
+  j.kind = SUB_PROOF;
+  j.payload = "[2 photos attached]";
+  j.review_verdict = "partial";
+  j.review_score = 4;
+  j.review_note = "Good idea, gap in case 2.";
+  j.reviewer = "alice";
+  JudgeOut g = judge_run(j);
+  CHECK(!g.review);
+  CHECK_EQ(g.verdict, std::string("partial"));
+  CHECK_EQ(g.score, 4);
+  CHECK(g.details.find("\"review\":{\"by\":\"alice\",\"verdict\":\"partial\","
+                       "\"score\":4,\"note\":\"Good idea, gap in case 2.\"}") !=
+        std::string::npos);
+  j.payload = kQuadratic;
+  j.proof_spec_json =
+      "{\"hypotheses\":[\"x^2 - 5x + 6 = 0\"],\"goal\":\"x = 2 or x = 3\"}";
+  j.review_verdict = "wrong_answer";
+  j.review_score = 0;
+  g = judge_run(j);
+  CHECK_EQ(g.verdict, std::string("wrong_answer"));
+  CHECK(g.details.find("\"steps\":[") != std::string::npos);
+  CHECK(g.details.find("\"review\":{") != std::string::npos);
+}
+
 }  // namespace
 
 void test_check() {
+  test_reviews();
   test_worked_example();
   test_identities();
   test_substitution();

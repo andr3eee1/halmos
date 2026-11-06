@@ -406,6 +406,28 @@ CREATE TABLE proof_reports (
 
 CREATE INDEX proof_reports_submission_idx ON proof_reports (submission_id, id DESC);
 
+-- Reviewer decisions on proofs, written by the API for staff. The judge
+-- reads the latest one on every attempt: accepted_lines count as verified,
+-- and a verdict replaces the engine's (verdicts are still written only by
+-- the judge). Append-only.
+CREATE TABLE proof_reviews (
+  id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  submission_id  bigint NOT NULL REFERENCES submissions (id) ON DELETE CASCADE,
+  reviewer_id    bigint REFERENCES users (id) ON DELETE SET NULL,
+  accepted_lines integer[] NOT NULL DEFAULT '{}',
+  verdict        verdict_code,
+  score          smallint CHECK (score BETWEEN 0 AND 7),
+  note           text NOT NULL DEFAULT '' CHECK (char_length(note) <= 2000),
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  CHECK ((verdict IS NULL) = (score IS NULL)),
+  CHECK (verdict IS NULL OR
+         (verdict = 'halmos'  AND score = 7) OR
+         (verdict = 'partial' AND score BETWEEN 1 AND 6) OR
+         (verdict NOT IN ('halmos', 'partial') AND score = 0))
+);
+
+CREATE INDEX proof_reviews_submission_idx ON proof_reviews (submission_id, id DESC);
+
 -- -----------------------------------------------------------------------------
 -- Plagiarism (Zhang-Shasha tree edit distance)
 -- -----------------------------------------------------------------------------

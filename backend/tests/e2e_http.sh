@@ -286,6 +286,78 @@ done
 has .submission.status review "a step the engine cannot check sends the proof to review"
 has '.submission.details.steps[0].reason' "inequalities are not checked automatically yet" "the report says why"
 
+echo "== admin panel"
+req alice GET /api/v1/admin/overview
+code 200 "admin opens the overview"
+if (( $(field .overview.review) >= 1 )); then pass "the overview counts proofs in review"; else fail "the overview counts proofs in review"; fi
+req bob GET /api/v1/admin/overview
+code 403 "members cannot open the admin panel"
+req alice GET "/api/v1/admin/problems?q=$PA"
+has '.problems[0].slug' "$PA" "problem search finds the proof problem, public or not"
+has '.problems[0].auto_checked' true "and shows that it is checked automatically"
+req alice GET "/api/v1/admin/submissions?status=review&problem=$PA"
+has '.submissions[0].id' "$SI" "submission filters find the proof in review"
+
+req bob POST "/api/v1/admin/reviews/$SI" '{"accept_lines":[1]}'
+code 403 "members cannot review proofs"
+req alice POST "/api/v1/admin/reviews/$SI" '{"accept_lines":[1]}'
+code 202 "staff accept the flagged line"
+wait_judged dave "$SI"
+has .submission.verdict unproven_goal "with the line accepted the proof is judged: correct, but it never states the goal"
+has '.submission.details.steps[0].tactic' accepted "the report marks the accepted line"
+has '.submission.reviews[0].accepted_lines[0]' 1 "the review history records the decision"
+req alice POST "/api/v1/admin/reviews/$SI" '{"verdict":"partial","score":7}'
+code 400 "a grade must fit its verdict's score range"
+req alice POST "/api/v1/admin/reviews/$SI" '{"verdict":"partial","score":2,"note":"Right idea, no conclusion."}'
+code 202 "staff grade the proof"
+wait_judged dave "$SI" 2
+has .submission.verdict partial "the grade becomes the verdict"
+has .submission.score 2 "with the reviewer's score"
+has '.submission.details.review.note' "Right idea, no conclusion." "the contestant sees the reviewer's note"
+req alice POST /api/v1/admin/submissions/rejudge "{\"ids\":[$SI,$SG]}"
+code 202 "admin rejudges two submissions at once"
+has .requeued 2 "both are re-queued"
+wait_judged dave "$SI" 3
+has .submission.verdict partial "a rejudge keeps the reviewer's grade"
+wait_judged bob "$SG" 2
+req alice POST "/api/v1/admin/problems/$PA/rejudge"
+code 202 "admin rejudges every submission of a problem"
+if (( $(field .requeued) >= 3 )); then pass "the whole problem is re-queued"; else fail "the whole problem is re-queued"; fi
+
+req alice PUT "/api/v1/admin/problems/$PA/checkpoints/2" '{"label":"Other root","prompt_typst":"x","master_expr":"x = 3","points":2}'
+code 200 "admin adds a second milestone"
+req alice DELETE "/api/v1/admin/problems/$PA/checkpoints/2"
+code 204 "an unused milestone can be deleted"
+req alice DELETE "/api/v1/admin/problems/$P/checkpoints/1"
+code 409 "a checkpoint with submissions cannot be deleted"
+req alice PUT "/api/v1/admin/contests/$SLUG/problems/B" "{\"problem\":\"$PP\",\"points\":50}"
+code 200 "admin adds a second contest problem"
+req alice DELETE "/api/v1/admin/contests/$SLUG/problems/B"
+code 204 "a contest problem without submissions can be removed"
+req alice DELETE "/api/v1/admin/contests/$SLUG/problems/A"
+code 409 "a contest problem with submissions cannot be removed"
+
+req alice GET "/api/v1/admin/users?q=$D"
+has '.users[0].handle' "$D" "admin finds a user"
+req alice PUT "/api/v1/admin/users/$D" '{"role":"setter"}'
+code 200 "admin makes them a setter"
+req dave GET /api/v1/me
+has .user.role setter "the new role applies to their session at once"
+req dave GET /api/v1/admin/overview
+code 200 "setters can open the admin panel"
+req dave GET /api/v1/admin/users
+code 403 "setters cannot manage users"
+req alice PUT "/api/v1/admin/users/$A" '{"role":"member"}'
+code 400 "admins cannot demote themselves"
+req alice PUT "/api/v1/admin/users/$D" '{"banned":true}'
+code 200 "admin bans a user"
+req dave GET /api/v1/me
+has .user null "a banned user's session stops working"
+req alice PUT "/api/v1/admin/users/$D" '{"banned":false,"role":"member"}'
+code 200 "admin unbans them"
+req dave GET /api/v1/me
+has .user.role member "after the unban their session works again"
+
 echo "== moderation and logout"
 req alice POST "/api/v1/admin/submissions/$S2/rejudge"
 code 202 "admin rejudges a submission"

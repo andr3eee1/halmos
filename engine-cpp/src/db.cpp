@@ -204,6 +204,44 @@ int db_load(Db& d, const Claim& c, JudgeIn& in, std::string& err) {
       in.milestones.push_back(ms);
     }
   }
+  in.accepted_lines.clear();
+  in.review_verdict.clear();
+  in.review_score = 0;
+  in.review_note.clear();
+  in.reviewer.clear();
+  if (c.kind == SUB_PROOF) {
+    // The latest reviewer decision applies to every later attempt.
+    std::string sid = std::to_string(c.id);
+    PgRes v(
+        q(d,
+          "SELECT array_to_json(r.accepted_lines)::text, r.verdict::text, "
+          "       r.score, r.note, u.handle "
+          "  FROM proof_reviews r LEFT JOIN users u ON u.id = r.reviewer_id "
+          " WHERE r.submission_id = $1 ORDER BY r.id DESC LIMIT 1",
+          {sid.c_str()}));
+    if (!ok_rows(v.r)) {
+      err = pg_err(d, v.r);
+      return -1;
+    }
+    if (PQntuples(v.r) == 1) {
+      JVal lines;
+      std::string jerr;
+      if (json_parse(col_str(v.r, 0, 0), lines, jerr) && lines.t == J_ARR) {
+        for (auto& x : lines.arr) {
+          int64_t n;
+          if (json_int(x, n)) {
+            in.accepted_lines.push_back((int)n);
+          }
+        }
+      }
+      if (!PQgetisnull(v.r, 0, 1)) {
+        in.review_verdict = col_str(v.r, 0, 1);
+        in.review_score = (int)col_i64(v.r, 0, 2, 0);
+      }
+      in.review_note = col_str(v.r, 0, 3);
+      in.reviewer = col_str(v.r, 0, 4);
+    }
+  }
   return 1;
 }
 

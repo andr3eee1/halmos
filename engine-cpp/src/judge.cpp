@@ -174,7 +174,7 @@ static JudgeOut review_of(const std::string& reason) {
 
 // Typed proofs on problems with a proof spec are checked by proof_check;
 // anything else (photos only, no spec) waits for a person.
-static JudgeOut judge_proof(const JudgeIn& in, const JVal& params) {
+static JudgeOut check_proof(const JudgeIn& in, const JVal& params) {
   if (in.proof_spec_json.empty()) {
     return review_of("this problem has no automatic proof checking");
   }
@@ -199,6 +199,7 @@ static JudgeOut judge_proof(const JudgeIn& in, const JVal& params) {
   pc.spec.max_step = in.proof_max_step;
   pc.text = in.payload;
   pc.milestones = in.milestones;
+  pc.accepted_lines = in.accepted_lines;
   pc.seed = in.sample_seed;
   ProofCheckOut r = proof_check(pc);
   JudgeOut o;
@@ -206,6 +207,30 @@ static JudgeOut judge_proof(const JudgeIn& in, const JVal& params) {
   o.verdict = r.verdict;
   o.score = r.score;
   o.details = r.report;
+  return o;
+}
+
+// A reviewer's grade is final: the engine still writes its report (with the
+// accepted lines), and the grade replaces its verdict.
+static JudgeOut judge_proof(const JudgeIn& in, const JVal& params) {
+  JudgeOut o = check_proof(in, params);
+  if (in.review_verdict.empty()) {
+    return o;
+  }
+  std::string review = "{\"by\":" + json_quote(in.reviewer) +
+                       ",\"verdict\":" + json_quote(in.review_verdict) +
+                       ",\"score\":" + std::to_string(in.review_score) +
+                       ",\"note\":" + json_quote(in.review_note) + "}";
+  if (o.details.size() >= 2 && o.details.back() == '}') {
+    o.details.pop_back();
+    o.details += (o.details.size() > 1 ? "," : "") +
+                 std::string("\"review\":") + review + "}";
+  } else {
+    o.details = "{\"review\":" + review + "}";
+  }
+  o.review = false;
+  o.verdict = in.review_verdict;
+  o.score = in.review_score;
   return o;
 }
 

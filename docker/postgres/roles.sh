@@ -73,6 +73,8 @@ GRANT INSERT, UPDATE, DELETE ON contest_results TO halmos_api;
 GRANT SELECT, INSERT ON submission_attachments TO halmos_api;
 -- Proof reports are written by the judge; the API shows them.
 GRANT SELECT ON proof_reports TO halmos_api;
+-- Reviewer decisions: staff accept steps or grade proofs through the API.
+GRANT SELECT, INSERT ON proof_reviews TO halmos_api;
 
 -- ------------------------------------------------------------- halmos_judge
 
@@ -91,6 +93,7 @@ GRANT INSERT ON verdicts, plagiarism_reports, rating_changes TO halmos_judge;
 GRANT UPDATE (ratings_applied_at) ON contests TO halmos_judge;
 GRANT SELECT ON submission_attachments TO halmos_judge;
 GRANT INSERT ON proof_reports TO halmos_judge;
+GRANT SELECT ON proof_reviews TO halmos_judge;
 
 -- ---------------------------------------------------------------- sequences
 

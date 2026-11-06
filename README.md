@@ -121,7 +121,8 @@ JSON over `/api/v1`, session cookie `halmos_session` (HttpOnly, Secure, SameSite
 | Submissions | `POST /submissions` `{problem, contest?, checkpoint?, kind?, payload}` · `GET /submissions?problem=&contest=` · `GET /submissions/{id}` |
 | Proof photos | `POST /submissions` as `multipart/form-data` (the same fields plus up to 6 `photos`) · `GET /submissions/{id}/attachments/{n}` (author and staff only) |
 | Setters/admins | `POST /admin/problems` · `PUT /admin/problems/{slug}` (proof problems: `proof_spec` `{variables, hypotheses, goal}`, `proof_scoring`, `proof_max_step`; their checkpoints are milestones) · `PUT /admin/problems/{slug}/checkpoints/{n}` · `POST /admin/contests` · `PUT /admin/contests/{slug}` · `PUT /admin/contests/{slug}/problems/{label}` |
-| Admins | `POST /admin/contests/{slug}/finalize` · `POST /admin/submissions/{id}/rejudge` · `GET /admin/plagiarism` · `POST /admin/plagiarism/{id}` `{status}` |
+| Staff panel | `GET /admin/overview` · `GET /admin/problems?q=` · `GET /admin/submissions?status=&verdict=&kind=&problem=&user=&contest=&before=` · `DELETE /admin/problems/{slug}/checkpoints/{n}` · `DELETE /admin/contests/{slug}/problems/{label}` · `POST /admin/reviews/{id}` (`accept_lines`, or `verdict`, `score`, `note`) |
+| Admins | `POST /admin/contests/{slug}/finalize` · `POST /admin/submissions/{id}/rejudge` · `POST /admin/submissions/rejudge` `{ids}` · `POST /admin/problems/{slug}/rejudge` · `GET /admin/plagiarism` · `POST /admin/plagiarism/{id}` `{status}` · `GET /admin/users?q=` · `PUT /admin/users/{handle}` `{role, banned}` |
 | Live | `GET /ws/events` (WebSocket): your verdicts, `standings` pings, rating updates |
 
 Scoring (`internal/standings`): each contest problem earns 0–7. On numeric problems, a HALMOS final answer gives 7 and checkpoints alone are capped at 6. On expression problems, checkpoint points add up to at most 7. Proof problems score 0 until proofs are graded. Contest points are `floor(score7 × points / 7)`. Solved problems add penalty: seconds from the start plus `wrong_penalty_seconds` per earlier wrong answer. The public scoreboard stops at `freeze_at` while the contest runs. Once a contest ends and every submission is judged, the API writes `contest_results` and queues rated contests for Elo-MMR.
@@ -143,7 +144,17 @@ React 19 + Vite + TypeScript + Tailwind v4, built on [Watermelon UI](https://ui.
 | `/contests/:slug`, `/standings` | Countdown, registration, problem set once started; scoreboard with solved (∎ + time), partial (k/7) and wrong (−n) cells, freeze indicator, live refresh |
 | `/leaderboard`, `/users/:handle` | Rating tiers (Lemma → Halmos), rating chart and contest history |
 | `/submissions/:id` | Verdict details: parse-error caret, or the point where a wrong closed form differs from the reference; proof photos shown as numbered pages |
-| `/admin` | Setters author problems (statement with live preview, param_schema), checkpoints and contests; admins rejudge and review plagiarism reports |
+| `/admin` | The admin panel (section menu, see below) |
+
+Admin panel (`src/pages/admin/`), for setters and admins:
+- **Overview**: judge queue, review and plagiarism counts, latest submissions.
+- **Problems**: searchable list. The editor covers the statement with a live preview; checking (a solver, or proof setup: hypotheses, goal, scoring, step limit); parameters; checkpoints or milestones (add, edit, delete); and rejudging a whole problem.
+- **Contests**: schedule, problem set, finalize.
+- **Submissions**: filters, and per-row or bulk rejudge.
+- **Review**: proofs waiting for a person; accept flagged lines or grade with a note.
+- **Plagiarism** and **Users** (roles, bans): admins only.
+
+Submission pages of typed proofs show the per-line report (`components/ProofReport.tsx`).
 
 Math: statements use a Typst subset (`src/typst.ts`: paragraphs, `= headings`, lists, `*strong*`, `_emphasis_`, `` `raw` ``, `$inline$` and `$ display $` math) translated to LaTeX and typeset with KaTeX, which is self-hosted, so the strict CSP holds. Full Typst (tables, figures) would need the typst.ts WebAssembly compiler.
 

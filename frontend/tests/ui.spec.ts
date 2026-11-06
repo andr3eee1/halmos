@@ -13,6 +13,16 @@ const PAGE_PNG = Buffer.from(
   "base64",
 );
 
+const GOOD_PROOF = [
+  "Fie $x$ cu $x^2 - 5x + 6 = 0$.",
+  "Atunci $(x - 2)(x - 3) = 0$.",
+  "Cazul 1: $x - 2 = 0$, deci $x = 2$.",
+  "Cazul 2: $x - 3 = 0$, deci $x = 3$.",
+  "În ambele cazuri $x = 2$ sau $x = 3$.",
+].join("\n");
+// Line 1 is an inequality, which only a reviewer can accept for now.
+const REVIEW_PROOF = "Then $x^2 >= 0$.\nDeci $x = 2$ sau $x = 3$.";
+
 test.describe.configure({ mode: "serial" });
 
 // Every page must load without errors: in particular no Content Security
@@ -54,74 +64,103 @@ function modpow(a: bigint, b: bigint, p: bigint): bigint {
   return r;
 }
 
-test("admin authors a problem and a running contest in the admin page", async ({
+test("admin authors problems and a running contest in the admin panel", async ({
   page,
 }) => {
   const errors = watchConsole(page);
+  page.on("dialog", (d) => d.accept());
   await signIn(page, ADMIN);
   await page.getByRole("link", { name: "Admin" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Awaiting review/ }),
+  ).toBeVisible();
 
+  // A numeric problem, then its first checkpoint on the edit page.
+  await page.getByRole("link", { name: "New problem" }).click();
   await page.getByLabel(/^Slug/).fill(PROBLEM);
   await page.getByLabel(/^Title/).fill("Tower of Powers");
-  await page.getByLabel(/^Solver key/).fill("modular_tower");
+  await page.getByLabel(/^Solver/).selectOption("modular_tower");
   await page.getByLabel(/^Difficulty/).fill("1200");
   await page.getByLabel(/^Tags/).fill("number-theory, ui-test");
   await page
-    .getByPlaceholder("Compute $a^b mod p$.")
+    .getByLabel("Statement", { exact: true })
     .fill(
       "Compute $a^b mod p$, where $p$ is prime.\n\n- Answer with an integer.",
     );
   await expect(page.locator(".typst .katex").first()).toBeVisible();
-  await page
-    .locator("textarea.mono")
-    .nth(1)
-    .fill(
-      JSON.stringify({
-        a: { type: "int", min: 2, max: 50 },
-        b: { type: "int", min: 1, max: 1000 },
-        p: { type: "prime", min: 1000, max: 100000 },
-      }),
-    );
+  await page.getByLabel(/^Parameter schema/).fill(
+    JSON.stringify({
+      a: { type: "int", min: 2, max: 50 },
+      b: { type: "int", min: 1, max: 1000 },
+      p: { type: "prime", min: 1000, max: 100000 },
+    }),
+  );
   await page.getByRole("button", { name: "Create problem" }).click();
-  await expect(page.getByText("Created.")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/admin/problems/${PROBLEM}$`));
+  await expect(
+    page.getByRole("heading", { name: "Tower of Powers" }),
+  ).toBeVisible();
 
-  await page.getByRole("tab", { name: "Checkpoints" }).click();
-  await page.getByLabel(/^Problem slug/).fill(PROBLEM);
   await page.getByLabel(/^Label/).fill("Sum of squares");
   await page.getByLabel(/^Reference expression/).fill("n(n+1)(2n+1)/6 + a*n");
   await expect(page.locator(".preview .katex")).toBeVisible();
+  await page.getByLabel(/^Free variables/).fill("n");
+  await page.getByLabel(/^Points/).fill("3");
   await page
     .getByLabel(/^Prompt/)
     .fill("Give $sum_(k=1)^n k^2 + a n$ in closed form.");
-  await page.getByRole("button", { name: "Save checkpoint" }).click();
+  await page.getByRole("button", { name: "Add checkpoint" }).click();
   await expect(page.getByText("Checkpoint 1 saved.")).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "n(n+1)(2n+1)/6 + a*n" }),
+  ).toBeVisible();
 
-  await page.getByRole("tab", { name: "Contest", exact: true }).click();
+  // A running contest with that problem.
+  await page
+    .getByRole("navigation", { name: "Admin" })
+    .getByRole("link", { name: "Contests" })
+    .click();
+  await page.getByRole("link", { name: "New contest" }).click();
   const now = Date.now();
   await page.getByLabel(/^Slug/).fill(CONTEST);
   await page.getByLabel(/^Title/).fill("UI Round");
   await page.getByLabel(/^Starts/).fill(localInput(new Date(now - 60_000)));
   await page.getByLabel(/^Ends/).fill(localInput(new Date(now + 30 * 60_000)));
-  await page.getByLabel("Published").check();
+  await page.getByRole("switch", { name: "Published" }).click();
   await page.getByRole("button", { name: "Create contest" }).click();
-  await expect(page.getByText("Created. Add problems below.")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/admin/contests/${CONTEST}$`));
   await page.getByLabel(/^Problem slug/).fill(PROBLEM);
   await page.getByLabel(/^Points/).fill("100");
   await page.getByRole("button", { name: "Set problem" }).click();
   await expect(page.getByText("Problem A set.")).toBeVisible();
-  await expect(page.locator("td.mono", { hasText: PROBLEM })).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: /Tower of Powers/ }),
+  ).toBeVisible();
 
-  // A proof problem, authored the same way.
-  await page.getByRole("tab", { name: "Problem", exact: true }).click();
+  // A proof problem checked automatically, with a hidden milestone.
+  await page.goto("/admin/problems/new");
   await page.getByLabel(/^Slug/).fill(PROOF);
-  await page.getByLabel(/^Title/).fill("Irrational roots");
+  await page.getByLabel(/^Title/).fill("Roots of a quadratic");
   await page.getByLabel(/^Kind/).selectOption("proof");
   await page
-    .getByPlaceholder("Compute $a^b mod p$.")
-    .fill("Prove that $sqrt(2)$ is irrational.");
-  await page.getByLabel("Public (listed for practice)").check();
+    .getByLabel("Statement", { exact: true })
+    .fill("Solve $x^2 - 5x + 6 = 0$.");
+  await page
+    .getByRole("switch", { name: "Public (listed for practice)" })
+    .click();
+  await page
+    .getByRole("switch", { name: "Check typed proofs automatically" })
+    .click();
+  await page.getByLabel(/^Hypotheses/).fill("x^2 - 5x + 6 = 0");
+  await page.getByLabel(/^Goal/).fill("x = 2 or x = 3");
   await page.getByRole("button", { name: "Create problem" }).click();
-  await expect(page.getByText("Created.")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/admin/problems/${PROOF}$`));
+  await page.getByLabel(/^Label/).fill("One root");
+  await page.getByLabel(/^Equation/).fill("x = 2");
+  await page.getByLabel(/^Points/).fill("3");
+  await page.getByRole("button", { name: "Add milestone" }).click();
+  await expect(page.getByText("Milestone 1 saved.")).toBeVisible();
 
   expect(errors, errors.join(" | ")).toEqual([]);
 });
@@ -210,6 +249,103 @@ test("a new contestant registers, solves live and lands on the scoreboard", asyn
     .poll(() => shown.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
   await expect(page.getByText("Page 1 of 1")).toBeVisible();
+
+  // A typed proof is checked line by line, with a guide next to the box.
+  await page.goto(`/problems/${PROOF}`);
+  await page.getByText("How typed proofs are checked").click();
+  await expect(
+    page.getByText("In both cases $x = 2$ or $x = 3$."),
+  ).toBeVisible();
+  await page.locator("textarea[name=proof]").fill(GOOD_PROOF);
+  await page.getByRole("button", { name: "Submit proof" }).click();
+  await expect(page.locator(".problem-side .v-halmos")).toHaveCount(1);
+  await page
+    .locator(".problem-side tr", { has: page.locator(".v-halmos") })
+    .getByRole("link")
+    .click();
+  await expect(page.getByText("Goal reached")).toBeVisible();
+  await expect(page.locator('.proof-report [data-line="2"]')).toHaveAttribute(
+    "data-status",
+    "ok",
+  );
+
+  // A step the judge cannot check yet goes to a reviewer.
+  await page.goto(`/problems/${PROOF}`);
+  await page.locator("textarea[name=proof]").fill(REVIEW_PROOF);
+  await page.getByRole("button", { name: "Submit proof" }).click();
+  await expect(
+    page.locator(".problem-side tr", { hasText: "proof" }),
+  ).toHaveCount(3);
+
+  expect(errors, errors.join(" | ")).toEqual([]);
+});
+
+test("staff review proofs, rejudge and manage roles in the admin panel", async ({
+  page,
+}) => {
+  const errors = watchConsole(page);
+  page.on("dialog", (d) => d.accept());
+  await signIn(page, ADMIN);
+
+  // The proof with an unchecked inequality waits in the review queue, after
+  // the photo-only proof.
+  await page.goto("/admin/review");
+  const rows = page.locator("tbody tr", { hasText: PLAYER });
+  await expect(async () => {
+    await page.reload();
+    await expect(rows).toHaveCount(2, { timeout: 1000 });
+  }).toPass();
+  await rows.last().getByRole("link", { name: "Review" }).click();
+  await expect(
+    page.getByText("inequalities are not checked automatically yet").first(),
+  ).toBeVisible();
+  await page.getByRole("checkbox", { name: "Accept line 1" }).click();
+  await page
+    .getByRole("button", { name: "Accept 1 line and re-check" })
+    .click();
+  await expect(page.locator(".v-halmos").first()).toBeVisible();
+  await expect(
+    page.locator(".proof-report").getByText("accepted by a reviewer"),
+  ).toBeVisible();
+  await expect(page.getByText(`${ADMIN} accepted line 1`)).toBeVisible();
+
+  // The photo-only proof is graded by hand.
+  await page.goto("/admin/review");
+  await expect(rows).toHaveCount(1);
+  await rows.getByRole("link", { name: "Review" }).click();
+  await expect(page.getByAltText("Page 1 of the proof")).toBeVisible();
+  await page.getByLabel(/^Verdict/).selectOption("partial");
+  await page.getByLabel(/^Score/).fill("4");
+  await page
+    .getByLabel(/^Note to the contestant/)
+    .fill("Missing the converse.");
+  await page.getByRole("button", { name: "Save grade" }).click();
+  await expect(page.locator(".v-partial").first()).toContainText("4/7");
+  await expect(page.getByText("Missing the converse.").first()).toBeVisible();
+
+  // Bulk rejudge from the submissions list.
+  await page.goto(`/admin/submissions?problem=${PROBLEM}`);
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  await page.getByRole("checkbox", { name: "Select all" }).click();
+  await page.getByRole("button", { name: "Rejudge selected" }).click();
+  await expect(page.getByText(/re-queued/)).toBeVisible();
+
+  // Roles.
+  await page.goto("/admin/users");
+  await page.getByLabel("Search users").fill(PLAYER);
+  await page.getByLabel(`Role of ${PLAYER}`).selectOption("setter");
+  await expect(page.getByText(`${PLAYER} is now a setter.`)).toBeVisible();
+
+  // The admin panel fits a phone: nothing scrolls sideways.
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const path of ["/admin", "/admin/submissions", "/admin/review"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow, `horizontal overflow on ${path}`).toBeLessThanOrEqual(0);
+  }
 
   expect(errors, errors.join(" | ")).toEqual([]);
 });
