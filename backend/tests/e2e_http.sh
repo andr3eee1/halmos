@@ -229,6 +229,62 @@ upload bob "problem=$PP" "kind=proof" "payload=see attached" "photos=@/tmp/page.
 code 400 "more than six photos are rejected"
 upload bob "problem=$P" "photos=@/tmp/page.png"
 code 400 "photos are only accepted on proof problems"
+req bob GET "/api/v1/submissions/$SP"
+has .submission.status review "a proof on a problem without automatic checking waits for review"
+
+echo "== proof checking (docs/proof-engine.md)"
+PA="e2e-$RUN-roots"
+SPEC='{"variables":["x"],"hypotheses":["x^2 - 5x + 6 = 0"],"goal":"x = 2 or x = 3"}'
+req alice POST /api/v1/admin/problems "{\"slug\":\"$PA\",\"title\":\"Roots\",\"statement_typst\":\"Solve \$x^2 - 5x + 6 = 0\$.\",\"kind\":\"proof\",\"is_public\":true,\"proof_spec\":$SPEC}"
+code 201 "admin creates a proof problem with automatic checking"
+req alice PUT "/api/v1/admin/problems/$PA/checkpoints/1" '{"label":"One root","prompt_typst":"Find one root.","master_expr":"x = 2","points":3}'
+code 200 "admin adds a milestone"
+req alice POST /api/v1/admin/problems "{\"slug\":\"e2e-$RUN-nospec\",\"title\":\"x\",\"statement_typst\":\"x\",\"kind\":\"numeric\",\"solver_key\":\"modular_tower\",\"proof_spec\":$SPEC}"
+code 400 "a proof spec on a non-proof problem is rejected"
+req alice POST /api/v1/admin/problems "{\"slug\":\"e2e-$RUN-nogoal\",\"title\":\"x\",\"statement_typst\":\"x\",\"kind\":\"proof\",\"proof_spec\":{\"hypotheses\":[]}}"
+code 400 "a proof spec without a goal is rejected"
+# Editing without the proof fields keeps them.
+req alice PUT "/api/v1/admin/problems/$PA" "{\"title\":\"Roots of a quadratic\",\"statement_typst\":\"Solve \$x^2 - 5x + 6 = 0\$.\",\"kind\":\"proof\",\"is_public\":true}"
+code 200 "admin edits the proof problem"
+req alice GET "/api/v1/problems/$PA"
+has .problem.proof_spec.goal "x = 2 or x = 3" "the proof spec survives an edit that leaves it out"
+has .problem.proof_scoring milestones "milestone scoring by default"
+req bob GET "/api/v1/problems/$PA"
+has '.problem.checkpoints | length' 0 "contestants do not see the milestones"
+has .problem.auto_checked true "contestants see that proofs are checked automatically"
+submit bob "{\"problem\":\"$PA\",\"checkpoint\":1,\"payload\":\"x\"}"
+code 400 "milestones cannot be submitted as checkpoints"
+
+GOOD=$'Fie $x$ cu $x^2 - 5x + 6 = 0$.\nAtunci $(x - 2)(x - 3) = 0$.\nCazul 1: $x - 2 = 0$, deci $x = 2$.\nCazul 2: $x - 3 = 0$, deci $x = 3$.\nÎn ambele cazuri $x = 2$ sau $x = 3$.'
+submit bob "$(jq -nc --arg p "$PA" --arg t "$GOOD" '{problem: $p, kind: "proof", payload: $t}')"
+code 201 "a typed proof is queued for the judge"
+has .submission.status queued "typed proofs go to the judge"
+SG="$(field .submission.id)"
+wait_judged bob "$SG"
+has .submission.verdict halmos "a correct typed proof is a HALMOS"
+has .submission.score 7 "it scores 7"
+has '.submission.details.goal.reached' true "the report shows the goal reached"
+
+BAD=$'Atunci $(x - 2)(x - 3) = 0$.\nCazul 1: $x - 2 = 0$, deci $x = 2$.\nCazul 2: $x - 3 = 0$, deci $x = 4$.'
+submit carol "$(jq -nc --arg p "$PA" --arg t "$BAD" '{problem: $p, kind: "proof", payload: $t}')"
+code 201 "a flawed typed proof is accepted for judging"
+SB="$(field .submission.id)"
+wait_judged carol "$SB"
+has .submission.verdict partial "a proof that breaks after a milestone is partial"
+has .submission.score 3 "it keeps the milestone's 3 points"
+has '.submission.details.first_issue.line' 3 "the first wrong line is reported"
+has '.submission.details.steps[4].witness.x' 3 "with x = 3 as the counterexample"
+
+INEQ=$'Then $x^2 + 1 > 0$.'
+submit dave "$(jq -nc --arg p "$PA" --arg t "$INEQ" '{problem: $p, kind: "proof", payload: $t}')"
+SI="$(field .submission.id)"
+for _ in $(seq 1 40); do
+  req dave GET "/api/v1/submissions/$SI"
+  [[ "$(field .submission.status)" == review ]] && break
+  sleep 1
+done
+has .submission.status review "a step the engine cannot check sends the proof to review"
+has '.submission.details.steps[0].reason' "inequalities are not checked automatically yet" "the report says why"
 
 echo "== moderation and logout"
 req alice POST "/api/v1/admin/submissions/$S2/rejudge"

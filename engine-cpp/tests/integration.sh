@@ -105,7 +105,7 @@ expect "$(v s3)" "parse_error/0/judged" "non-numeric answer is a parse error"
 expect "$(v s4)" "wrong_answer/0/judged" "inequivalent closed form is wrong"
 expect "$(v s5)" "halmos/7/judged" "equivalent closed form with a=7 substituted is a HALMOS"
 expect "$(v s6)" "halmos/7/judged" "copied closed form is still mathematically correct"
-expect "SELECT status FROM submissions WHERE id = ${id[s7]}" "queued" "proof submissions are left for the proof pipeline"
+expect "SELECT status FROM submissions WHERE id = ${id[s7]}" "review" "a proof on a problem without a proof spec goes to human review"
 expect "SELECT ast_canonical FROM submissions WHERE id = ${id[s5]}" "(+ (/ (+ (* 2 (^ n 3)) (* 3 (^ n 2)) n) 6) (* 7 n))" "surface AST persisted"
 expect "SELECT engine_version || ' ' || sz_trials FROM verdicts WHERE submission_id = ${id[s5]}" "halmosd/0.2.0 24" "verdict records engine and Schwartz-Zippel trials"
 expect "SELECT details ? 'witness' FROM verdicts WHERE submission_id = ${id[s4]}" "t" "wrong closed form records a witness point"
@@ -138,6 +138,39 @@ expect "SELECT verdict FROM submissions WHERE id = ${id[s3]}" "parse_error" "sub
 echo "== queue hygiene and health"
 if [[ "$(rcli LLEN halmos:judge:queue:processing)" == "0" ]]; then echo "ok   processing list drained"; else echo "FAIL processing list not empty"; fails=$((fails+1)); fi
 if "${COMPOSE[@]}" exec -T judge-worker halmosd --health; then echo "ok   halmosd --health"; else echo "FAIL halmosd --health"; fails=$((fails+1)); fi
+
+echo "== proof checking (docs/proof-engine.md)"
+while IFS='=' read -r k v; do [[ -n "$k" ]] && id[$k]="$v"; done < <(sql <<'SQL'
+INSERT INTO problems (slug, title, statement_typst, kind, is_public, proof_spec)
+VALUES ('it-' || :'run' || '-roots', 'Roots', 'Solve $x^2 - 5x + 6 = 0$.', 'proof', true,
+        '{"variables":["x"],"hypotheses":["x^2 - 5x + 6 = 0"],"goal":"x = 2 or x = 3"}')
+RETURNING id AS pr \gset
+INSERT INTO problem_checkpoints (problem_id, ordinal, label, prompt_typst, master_expr, points)
+VALUES (:pr, 1, 'One root', 'Find one root.', 'x = 2', 3);
+SELECT id AS ua FROM users WHERE handle = 'it' || :'run' || 'a' \gset
+SELECT id AS ub FROM users WHERE handle = 'it' || :'run' || 'b' \gset
+SELECT id AS uc FROM users WHERE handle = 'it' || :'run' || 'c' \gset
+INSERT INTO submissions (user_id, problem_id, kind, payload) VALUES
+  (:ua, :pr, 'proof', E'Fie $x$ cu $x^2 - 5x + 6 = 0$.\nAtunci $(x - 2)(x - 3) = 0$.\nCazul 1: $x - 2 = 0$, deci $x = 2$.\nCazul 2: $x - 3 = 0$, deci $x = 3$.\nÎn ambele cazuri $x = 2$ sau $x = 3$.'),
+  (:ub, :pr, 'proof', E'Atunci $(x - 2)(x - 3) = 0$.\nCazul 1: $x - 2 = 0$, deci $x = 2$.\nCazul 2: $x - 3 = 0$, deci $x = 4$.'),
+  (:uc, :pr, 'proof', '[2 photos attached]');
+SELECT 'p' || row_number() OVER (ORDER BY id) || '=' || id FROM submissions WHERE problem_id = :pr ORDER BY id;
+SQL
+)
+for k in p1 p2 p3; do rcli LPUSH halmos:judge:queue "${id[$k]}" >/dev/null; done
+wait_for "count(*) = 3 FROM submissions WHERE id IN (${id[p1]}, ${id[p2]}, ${id[p3]}) AND status IN ('judged', 'review')"
+expect "$(v p1)" "halmos/7/judged" "typed Romanian proof is a HALMOS"
+expect "$(v p2)" "partial/3/judged" "proof that breaks after a milestone keeps its points"
+expect "SELECT (details #>> '{first_issue,kind}') || ' ' || (details #>> '{steps,4,witness,x}') FROM verdicts WHERE submission_id = ${id[p2]}" "wrong 3" "wrong step is reported with its counterexample"
+expect "SELECT status || ': ' || (SELECT report ->> 'reason' FROM proof_reports WHERE submission_id = ${id[p3]}) FROM submissions WHERE id = ${id[p3]}" "review: the proof has no typed math to check" "photo-only proof goes to review with a report"
+# check-proof exits 1 for anything but a HALMOS, so capture before matching.
+checked="$(printf '%s\n' 'Atunci $(x - 2)(x - 3) = 0$.' | "${COMPOSE[@]}" exec -T judge-worker halmosd check-proof \
+  '{"hypotheses":["x^2 - 5x + 6 = 0"],"goal":"x = 2 or x = 3"}' || true)"
+if [[ "$checked" == *'"verdict":"unproven_goal"'* ]]; then
+  echo "ok   halmosd check-proof: correct steps that stop short are an unproven goal"
+else
+  echo "FAIL halmosd check-proof"; fails=$((fails+1))
+fi
 
 echo "== proof parsing (docs/proof-engine.md)"
 graph="$(printf '%s\n' 'Fie $x$ cu $x^2 - 5x + 6 = 0$.' 'Atunci $(x - 2)(x - 3) = 0$.' \

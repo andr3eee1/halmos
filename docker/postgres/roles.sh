@@ -71,6 +71,8 @@ GRANT INSERT, UPDATE, DELETE ON contest_results TO halmos_api;
 
 -- Proof photos: the API stores and serves them; it never edits or deletes rows.
 GRANT SELECT, INSERT ON submission_attachments TO halmos_api;
+-- Proof reports are written by the judge; the API shows them.
+GRANT SELECT ON proof_reports TO halmos_api;
 
 -- ------------------------------------------------------------- halmos_judge
 
@@ -87,13 +89,14 @@ TO halmos_judge;
 GRANT UPDATE (status, ast_canonical) ON submissions TO halmos_judge;
 GRANT INSERT ON verdicts, plagiarism_reports, rating_changes TO halmos_judge;
 GRANT UPDATE (ratings_applied_at) ON contests TO halmos_judge;
--- Read-only, for the future proof-grading pipeline.
 GRANT SELECT ON submission_attachments TO halmos_judge;
+GRANT INSERT ON proof_reports TO halmos_judge;
 
 -- ---------------------------------------------------------------- sequences
 
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO halmos_api;
-GRANT USAGE ON SEQUENCE verdicts_id_seq, plagiarism_reports_id_seq TO halmos_judge;
+GRANT USAGE ON SEQUENCE verdicts_id_seq, plagiarism_reports_id_seq, proof_reports_id_seq
+  TO halmos_judge;
 
 COMMIT;
 SQL

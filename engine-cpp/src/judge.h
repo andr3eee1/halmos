@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "proof_check.h"
+
 namespace hm {
 
 enum SubKind { SUB_ANSWER, SUB_CHECKPOINT, SUB_PROOF };
@@ -19,9 +21,18 @@ struct JudgeIn {
   uint64_t sample_seed = 0;            // Schwartz-Zippel point stream
   int time_limit_ms = 2000;
   int trials = 24;
+  // proof: problems.proof_spec (empty = not configured), proof_scoring,
+  // proof_max_step, and the problem's checkpoints as milestones.
+  std::string proof_spec_json;
+  bool proof_strict = false;
+  int proof_max_step = 40;
+  std::vector<ProofMilestone> milestones;
 };
 
 struct JudgeOut {
+  // A person decides: the submission goes to the review queue with
+  // `details` as the engine's report, and no verdict is recorded.
+  bool review = false;
   std::string verdict;  // verdict_code enum label
   int score = 0;
   std::string details;  // JSON object

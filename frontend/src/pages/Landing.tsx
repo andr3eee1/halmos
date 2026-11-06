@@ -198,8 +198,9 @@ function Features() {
         </Feature>
         <Feature icon={Camera} title="Proofs">
           Write the proof in Typst markup, or photograph up to six handwritten
-          pages with your phone. Location data is removed from every photo.
-          Proofs go to a review queue and are scored out of 7.
+          pages with your phone. Typed algebra proofs are checked line by line;
+          anything the judge cannot settle goes to a reviewer. Proofs are scored
+          out of 7.
         </Feature>
         <Feature icon={Radio} title="Live contests">
           Countdowns, a scoreboard that updates as verdicts land, and a freeze

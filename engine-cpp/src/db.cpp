@@ -94,7 +94,7 @@ int db_claim(Db& d, int64_t id, Claim& c, std::string& err) {
   std::string sid = std::to_string(id);
   PgRes r(q(d,
             "UPDATE submissions SET status = 'judging' "
-            " WHERE id = $1 AND status = 'queued' AND kind <> 'proof' "
+            " WHERE id = $1 AND status = 'queued' "
             "RETURNING id, user_id, problem_id, contest_id, instance_id, "
             "          checkpoint_id, kind::text, payload, latest_attempt",
             {sid.c_str()}));
@@ -134,15 +134,17 @@ int db_load(Db& d, const Claim& c, JudgeIn& in, std::string& err) {
   std::string pid = std::to_string(c.problem_id);
   std::string iid = std::to_string(c.instance_id);
   std::string kid = std::to_string(c.checkpoint_id);
-  PgRes r(q(d,
-            "SELECT p.solver_key, p.time_limit_ms, i.params::text, "
-            "       k.master_expr, array_to_json(k.variables)::text "
-            "  FROM problems p "
-            "  LEFT JOIN problem_instances i ON i.id = $2 "
-            "  LEFT JOIN problem_checkpoints k ON k.id = $3 "
-            " WHERE p.id = $1",
-            {pid.c_str(), c.instance_id < 0 ? nullptr : iid.c_str(),
-             c.checkpoint_id < 0 ? nullptr : kid.c_str()}));
+  PgRes r(
+      q(d,
+        "SELECT p.solver_key, p.time_limit_ms, i.params::text, "
+        "       k.master_expr, array_to_json(k.variables)::text, "
+        "       p.proof_spec::text, p.proof_scoring::text, p.proof_max_step "
+        "  FROM problems p "
+        "  LEFT JOIN problem_instances i ON i.id = $2 "
+        "  LEFT JOIN problem_checkpoints k ON k.id = $3 "
+        " WHERE p.id = $1",
+        {pid.c_str(), c.instance_id < 0 ? nullptr : iid.c_str(),
+         c.checkpoint_id < 0 ? nullptr : kid.c_str()}));
   if (!ok_rows(r.r)) {
     err = pg_err(d, r.r);
     return -1;
@@ -179,7 +181,59 @@ int db_load(Db& d, const Claim& c, JudgeIn& in, std::string& err) {
       }
     }
   }
+  in.proof_spec_json.clear();
+  in.milestones.clear();
+  if (c.kind == SUB_PROOF && !PQgetisnull(r.r, 0, 5)) {
+    in.proof_spec_json = col_str(r.r, 0, 5);
+    in.proof_strict = col_str(r.r, 0, 6) == "strict";
+    in.proof_max_step = (int)col_i64(r.r, 0, 7, 40);
+    // The problem's checkpoints are the proof's milestones.
+    PgRes m(q(d,
+              "SELECT ordinal, master_expr, points FROM problem_checkpoints "
+              " WHERE problem_id = $1 ORDER BY ordinal",
+              {pid.c_str()}));
+    if (!ok_rows(m.r)) {
+      err = pg_err(d, m.r);
+      return -1;
+    }
+    for (int i = 0; i < PQntuples(m.r); i++) {
+      ProofMilestone ms;
+      ms.ordinal = (int)col_i64(m.r, i, 0, 0);
+      ms.relation = col_str(m.r, i, 1);
+      ms.points = (int)col_i64(m.r, i, 2, 0);
+      in.milestones.push_back(ms);
+    }
+  }
   return 1;
+}
+
+bool db_record_review(Db& d, const Claim& c, const JudgeOut& o,
+                      const std::string& version, std::string& err) {
+  if (!exec_simple(d, "BEGIN", err)) {
+    return false;
+  }
+  std::string sid = std::to_string(c.id);
+  PgRes u(q(d,
+            "UPDATE submissions SET status = 'review' "
+            " WHERE id = $1 AND status = 'judging'",
+            {sid.c_str()}));
+  if (!ok_cmd(u.r)) {
+    err = pg_err(d, u.r);
+    std::string e2;
+    exec_simple(d, "ROLLBACK", e2);
+    return false;
+  }
+  PgRes r(q(d,
+            "INSERT INTO proof_reports (submission_id, report, engine_version) "
+            "VALUES ($1, $2::jsonb, $3)",
+            {sid.c_str(), o.details.c_str(), version.c_str()}));
+  if (!ok_cmd(r.r)) {
+    err = pg_err(d, r.r);
+    std::string e2;
+    exec_simple(d, "ROLLBACK", e2);
+    return false;
+  }
+  return exec_simple(d, "COMMIT", err);
 }
 
 bool db_record(Db& d, const Claim& c, const JudgeOut& o,
@@ -285,7 +339,7 @@ bool db_recover(Db& d, std::vector<int64_t>& ids, std::string& err) {
   }
   PgRes r(PQexec(d.c,
                  "SELECT id FROM submissions "
-                 " WHERE status = 'queued' AND kind <> 'proof' ORDER BY id"));
+                 " WHERE status = 'queued' ORDER BY id"));
   if (!ok_rows(r.r)) {
     err = pg_err(d, r.r);
     return false;

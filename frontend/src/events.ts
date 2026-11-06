@@ -14,8 +14,9 @@ export type LiveEvent =
       contest_id: number | null;
       checkpoint_id: number | null;
       attempt: number;
-      verdict: string;
-      score: number;
+      status: "judged" | "review";
+      verdict: string | null;
+      score: number | null;
     }
   | { type: "standings"; contest_id: number }
   | { type: "ratings"; contest_id: number; players: number };

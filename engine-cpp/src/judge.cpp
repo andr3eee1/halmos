@@ -165,21 +165,62 @@ static JudgeOut judge_checkpoint(const JudgeIn& in, const JVal& params) {
   return with_ast(o);
 }
 
+static JudgeOut review_of(const std::string& reason) {
+  JudgeOut o;
+  o.review = true;
+  o.details = "{\"engine\":\"proof/1\",\"reason\":" + json_quote(reason) + "}";
+  return o;
+}
+
+// Typed proofs on problems with a proof spec are checked by proof_check;
+// anything else (photos only, no spec) waits for a person.
+static JudgeOut judge_proof(const JudgeIn& in, const JVal& params) {
+  if (in.proof_spec_json.empty()) {
+    return review_of("this problem has no automatic proof checking");
+  }
+  if (in.payload.find('$') == std::string::npos) {
+    return review_of("the proof has no typed math to check");
+  }
+  ProofCheckIn pc;
+  std::string err;
+  if (!proof_spec_from_json(in.proof_spec_json, pc.spec, err)) {
+    return out_of("judge_error", 0, err_json(err));
+  }
+  for (auto& kv : params.obj) {
+    int64_t v;
+    if (!json_int(kv.second, v)) {
+      return out_of(
+          "judge_error", 0,
+          err_json("instance parameter '" + kv.first + "' is not an integer"));
+    }
+    pc.params.push_back({kv.first, v});
+  }
+  pc.spec.strict = in.proof_strict;
+  pc.spec.max_step = in.proof_max_step;
+  pc.text = in.payload;
+  pc.milestones = in.milestones;
+  pc.seed = in.sample_seed;
+  ProofCheckOut r = proof_check(pc);
+  JudgeOut o;
+  o.review = r.review;
+  o.verdict = r.verdict;
+  o.score = r.score;
+  o.details = r.report;
+  return o;
+}
+
 JudgeOut judge_run(const JudgeIn& in) {
   int64_t t0 = cpu_now_us();
   JudgeOut o;
   JVal params;
   std::string err;
-  if (in.kind == SUB_PROOF) {
-    o = out_of(
-        "judge_error", 0,
-        err_json("proof submissions are graded by the proof review pipeline, "
-                 "not halmosd"));
-  } else if (!json_parse(in.params_json.empty() ? "{}" : in.params_json, params,
-                         err) ||
-             params.t != J_OBJ) {
+  if (!json_parse(in.params_json.empty() ? "{}" : in.params_json, params,
+                  err) ||
+      params.t != J_OBJ) {
     o = out_of("judge_error", 0,
                err_json("instance params are not a JSON object: " + err));
+  } else if (in.kind == SUB_PROOF) {
+    o = judge_proof(in, params);
   } else if (in.kind == SUB_ANSWER) {
     o = judge_answer(in, params);
   } else {

@@ -1,0 +1,66 @@
+// Proof checking, v1: algebra. Takes a typed proof, verifies every claim of
+// its proof graph (proof_parse.h) with deterministic algebra, and grades it.
+// See docs/proof-engine.md, sections 4 to 6.
+//
+// A claim passes only through a sound tactic, tried in this order:
+//   identity      both sides agree everywhere (after substitution)
+//   rewrite       a constant multiple of one known fact
+//   combination   a linear combination of known facts
+//   multiply      a known fact multiplied by an expression
+//   divide        a known fact divided by an expression shown to be nonzero
+//   zero product  "ab = 0, so a = 0 or b = 0"
+//   cases         the claim holds in every case of an exhaustive case split
+// Definitions ("Let t = x + 1/x") and solved values inside a branch ("x = 2")
+// are substituted before any test. Every test runs at random points modulo
+// two primes (1e9+7 and 998244353).
+//
+// A claim that no tactic verifies is Wrong only with a counterexample: small
+// integers that satisfy every known fact and break the claim. Dividing by an
+// expression that can be zero is a domain error only with such a point.
+// Otherwise the claim goes to human review.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "equiv.h"
+
+namespace hm {
+
+struct ProofSpec {
+  // Free variables of the problem. Empty: those of the hypotheses and goal.
+  std::vector<std::string> variables;
+  std::vector<std::string> hypotheses;  // statements given by the problem
+  std::string goal;                     // an equation or a disjunction of them
+  bool strict = false;                  // scoring: strict or milestones
+  int max_step = 40;                    // largest step size; 0 = no limit
+};
+
+struct ProofMilestone {
+  int ordinal = 0;
+  std::string relation;  // an equation
+  int points = 0;
+};
+
+struct ProofCheckIn {
+  std::string text;
+  ProofSpec spec;
+  std::vector<ProofMilestone> milestones;
+  std::vector<Binding> params;  // instance parameters: constants everywhere
+  uint64_t seed = 0;
+  int64_t budget = 4000000;  // expression evaluations; then human review
+};
+
+struct ProofCheckOut {
+  bool review = false;  // true: a person decides; verdict and score unset
+  std::string verdict;  // verdict_code label
+  int score = 0;
+  std::string report;  // JSON object
+};
+
+// Reads {"variables": [...], "hypotheses": [...], "goal": "..."}.
+bool proof_spec_from_json(const std::string& json, ProofSpec& s,
+                          std::string& err);
+ProofCheckOut proof_check(const ProofCheckIn& in);
+
+}  // namespace hm

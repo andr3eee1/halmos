@@ -40,12 +40,13 @@ docker compose -f docker/docker-compose.yml exec -T postgres \
   < docker/postgres/tests/smoke.sql
 ```
 
-Upgrading an existing database: `schema.sql` only runs on an empty volume, so apply new migrations by hand (each one is idempotent):
+Upgrading an existing database: `schema.sql` only runs on an empty volume, so apply new migrations by hand, in order. Each one is idempotent:
 
 ```bash
-docker compose -f docker/docker-compose.yml exec -T postgres \
-  sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-  < docker/postgres/migrations/002_submission_attachments.sql
+for m in docker/postgres/migrations/*.sql; do
+  docker compose -f docker/docker-compose.yml exec -T postgres \
+    sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$m"
+done
 ```
 
 Backups: proof photos live in the `uploads` volume (`/data/uploads` in the `api` container). Back it up together with Postgres, because the `submission_attachments` rows point into it.
@@ -56,7 +57,7 @@ Backups: proof photos live in the `uploads` volume (`/data/uploads` in the `api`
 |---|---|
 | `api` | Listens on `:8080`; `GET /healthz`; image ships busybox `wget`; HTTP under `/api/v1/`, WebSocket under `/ws/`; DB role `halmos_api` |
 | `judge-worker` | `/usr/local/bin/halmosd`; `halmosd --health` exits 0 when Postgres and Redis respond; DB role `halmos_judge`; no internet egress; one container per deployment |
-| Judge queue | `LPUSH halmos:judge:queue <submission_id>` after inserting a submission. Rejudge: set `status = 'queued'`, then push again. Proof submissions are never claimed |
+| Judge queue | `LPUSH halmos:judge:queue <submission_id>` after inserting a submission. Rejudge: set `status = 'queued'`, then push again. Proofs are pushed only when typed on a problem with a proof spec; the judge either records a verdict or moves the proof to `review` with a row in `proof_reports` |
 | Rating queue | `LPUSH halmos:rating:queue <contest_id>` once `contest_results` is final and the contest has ended. Ratings are applied at most once |
 | Events | Redis pub/sub `halmos:events`: `{"type":"verdict","submission_id",…,"verdict","score","attempt"}` and `{"type":"ratings","contest_id","players"}` |
 | Seeds | `HMAC-SHA256(SEED_HMAC_KEY, "halmos:v1:<user_id>:<problem_id>:<template_version>")`, computed by the API only; expansion into parameters is specified in `engine-cpp/src/params.h` (golden vectors in `tests/test_params.cpp`) |
@@ -71,11 +72,21 @@ Database invariants (instance ownership, contest windows, verdict mirroring, rat
 | `params` | Expands a 32-byte instance seed into template parameters (`int`, `prime`, `coprime_with`) |
 | `solvers` | Compiled master solvers: `modular_tower` (aᵇ mod p), `lattice_paths` (C(a+b,a) mod p, Lucas), `linear_congruence` |
 | `expr` + `equiv` | Parses closed forms (`2n`, `n(n+1)/2`, `2^(n+1)`, decimals, Typst `frac(a, b)`, `dot`, `times`) and tests equivalence by Schwartz-Zippel over F_p, p = 10⁹+7, with symbolic exponents in Z_(p−1). Statements add relations, chains (`a = b >= c`), `or` and declarations (`x, y in RR`) |
-| `proof_parse` | Turns a typed proof (English or Romanian, math between `$...$`) into branches of assume / case / derive claims, with chain links and citations. Not used for verdicts yet; see [docs/proof-engine.md](docs/proof-engine.md) |
+| `proof_parse` | Turns a typed proof (English or Romanian, math between `$...$`) into branches of assume / case / derive claims, with chain links and citations |
+| `proof_check` | Checks every claim with deterministic algebra modulo two primes. Accepted steps: identities, rewrites, combinations of facts, multiplying or dividing both sides, substitution, zero-product rules, case splits. A claim no tactic verifies is wrong only with a small-integer counterexample; otherwise it goes to human review. Scores with milestones or strictly. See [docs/proof-engine.md](docs/proof-engine.md) |
 | `ted` | Zhang-Shasha tree edit distance between submissions' surface ASTs for the same checkpoint; similar pairs go to `plagiarism_reports` for human review |
 | `elommr` | Elo-MMR (Gaussian approximation) with ties, re-centred so integer deltas sum to exactly 0 |
 
-Verdicts: correct → `halmos` 7/7; mismatch → `wrong_answer` (with a witness point for expressions); malformed input → `parse_error`; evaluation over budget → `time_limit`; misconfigured problem → `judge_error`.
+Verdicts:
+- correct → `halmos` 7/7;
+- mismatch → `wrong_answer` (with a witness point for expressions, a counterexample for proofs);
+- malformed input → `parse_error`;
+- evaluation over budget → `time_limit`;
+- misconfigured problem → `judge_error`;
+- proofs only: `unproven_goal` (correct steps that never state the goal) and `domain_error` (dividing by something that can be zero);
+- milestone points under a broken proof → `partial`.
+
+Proofs the engine cannot settle get no verdict: their status becomes `review`.
 
 Operator CLI (also inside the container):
 
@@ -87,6 +98,10 @@ docker run --rm halmos/halmosd check 'n(n+1)(2n+1)/6' '(2n^3+3n^2+n)/6' n
 ```
 ```bash
 printf '%s\n' 'Fie $x$ cu $x^2 = 4$.' 'Deci $x = 2$ sau $x = -2$.' | docker run --rm -i halmos/halmosd parse-proof
+```
+```bash
+printf '%s\n' 'Fie $x$ cu $x^2 = 4$.' 'Deci $(x - 2)(x + 2) = 0$, so $x = 2$ sau $x = -2$.' \
+  | docker run --rm -i halmos/halmosd check-proof '{"hypotheses":["x^2 = 4"],"goal":"x = 2 or x = -2"}'
 ```
 
 Tuning (optional env): `HALMOSD_WORKERS` (3), `HALMOSD_SZ_TRIALS` (24), `HALMOSD_PLAG_MIN_NODES` (15), `HALMOSD_PLAG_SIMILARITY` (0.9), `HALMOSD_PLAG_WINDOW` (300), `HALMOSD_ELO_BETA` (200), `HALMOSD_ELO_SIG_LIMIT` (80).
@@ -105,7 +120,7 @@ JSON over `/api/v1`, session cookie `halmos_session` (HttpOnly, Secure, SameSite
 | Contests | `GET /contests` · `GET /contests/{slug}` · `POST`/`DELETE /contests/{slug}/register` · `GET /contests/{slug}/standings` |
 | Submissions | `POST /submissions` `{problem, contest?, checkpoint?, kind?, payload}` · `GET /submissions?problem=&contest=` · `GET /submissions/{id}` |
 | Proof photos | `POST /submissions` as `multipart/form-data` (the same fields plus up to 6 `photos`) · `GET /submissions/{id}/attachments/{n}` (author and staff only) |
-| Setters/admins | `POST /admin/problems` · `PUT /admin/problems/{slug}` · `PUT /admin/problems/{slug}/checkpoints/{n}` · `POST /admin/contests` · `PUT /admin/contests/{slug}` · `PUT /admin/contests/{slug}/problems/{label}` |
+| Setters/admins | `POST /admin/problems` · `PUT /admin/problems/{slug}` (proof problems: `proof_spec` `{variables, hypotheses, goal}`, `proof_scoring`, `proof_max_step`; their checkpoints are milestones) · `PUT /admin/problems/{slug}/checkpoints/{n}` · `POST /admin/contests` · `PUT /admin/contests/{slug}` · `PUT /admin/contests/{slug}/problems/{label}` |
 | Admins | `POST /admin/contests/{slug}/finalize` · `POST /admin/submissions/{id}/rejudge` · `GET /admin/plagiarism` · `POST /admin/plagiarism/{id}` `{status}` |
 | Live | `GET /ws/events` (WebSocket): your verdicts, `standings` pings, rating updates |
 

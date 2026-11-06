@@ -36,7 +36,9 @@ CREATE TYPE problem_kind AS ENUM ('numeric', 'expression', 'proof');
 
 CREATE TYPE submission_kind AS ENUM ('answer', 'checkpoint', 'proof');
 
-CREATE TYPE submission_status AS ENUM ('queued', 'judging', 'judged');
+-- review: waiting for a person (a typed proof the engine could not settle, a
+-- photo-only proof, or a proof problem without automatic checking).
+CREATE TYPE submission_status AS ENUM ('queued', 'judging', 'judged', 'review');
 
 -- 'halmos' is the accepted verdict (7/7, the Halmos tombstone).
 CREATE TYPE verdict_code AS ENUM (
@@ -46,8 +48,16 @@ CREATE TYPE verdict_code AS ENUM (
   'parse_error',
   'time_limit',
   'plagiarism',
-  'judge_error'
+  'judge_error',
+  -- Proofs (docs/proof-engine.md): every step verified but the goal never
+  -- stated; a division by an expression that can be zero.
+  'unproven_goal',
+  'domain_error'
 );
+
+-- How a proof that breaks after reaching milestones is scored: keep the
+-- milestone points, or zero on any error.
+CREATE TYPE proof_scoring AS ENUM ('milestones', 'strict');
 
 CREATE TYPE plagiarism_status AS ENUM ('flagged', 'confirmed', 'dismissed');
 
@@ -126,9 +136,17 @@ CREATE TABLE problems (
   time_limit_ms    integer NOT NULL DEFAULT 2000 CHECK (time_limit_ms BETWEEN 100 AND 30000),
   author_id        bigint REFERENCES users (id) ON DELETE SET NULL,
   is_public        boolean NOT NULL DEFAULT false,
+  -- Automatic proof checking (proof problems only): {"variables": [...],
+  -- "hypotheses": [...], "goal": "..."}; NULL = graded by a person.
+  proof_spec       jsonb CHECK (proof_spec IS NULL OR (jsonb_typeof(proof_spec) = 'object'
+                                AND coalesce(jsonb_typeof(proof_spec -> 'goal'), '') = 'string')),
+  proof_scoring    proof_scoring NOT NULL DEFAULT 'milestones',
+  -- Largest step (tree edit distance) accepted without review; 0 = no limit.
+  proof_max_step   integer NOT NULL DEFAULT 40 CHECK (proof_max_step BETWEEN 0 AND 1000),
   created_at       timestamptz NOT NULL DEFAULT now(),
   updated_at       timestamptz NOT NULL DEFAULT now(),
-  CHECK (kind <> 'numeric' OR solver_key IS NOT NULL)
+  CHECK (kind <> 'numeric' OR solver_key IS NOT NULL),
+  CONSTRAINT problems_proof_spec_kind_check CHECK (proof_spec IS NULL OR kind = 'proof')
 );
 
 CREATE INDEX problems_tags_idx ON problems USING gin (tags);
@@ -141,6 +159,8 @@ CREATE TRIGGER problems_touch BEFORE UPDATE ON problems
 -- against master_expr by Schwartz-Zippel over F_p (p = 1e9+7). master_expr may
 -- reference the problem's template parameters; `variables` lists the free
 -- variables a contestant is allowed to use.
+-- On proof problems the same rows are milestones: master_expr is an equation
+-- and `points` is earned by a proof step that states it.
 CREATE TABLE problem_checkpoints (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   problem_id   bigint NOT NULL REFERENCES problems (id) ON DELETE CASCADE,
@@ -371,6 +391,20 @@ $$;
 
 CREATE TRIGGER verdicts_apply AFTER INSERT ON verdicts
   FOR EACH ROW EXECUTE FUNCTION verdicts_apply();
+
+-- The engine's report for a proof it sent to review (status 'review'): every
+-- step's status, the flagged lines and the milestones found. Judged proofs
+-- keep their report in verdicts.details instead. Append-only; the latest row
+-- is current.
+CREATE TABLE proof_reports (
+  id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  submission_id  bigint NOT NULL REFERENCES submissions (id) ON DELETE CASCADE,
+  report         jsonb NOT NULL CHECK (jsonb_typeof(report) = 'object'),
+  engine_version text NOT NULL CHECK (char_length(engine_version) BETWEEN 1 AND 64),
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX proof_reports_submission_idx ON proof_reports (submission_id, id DESC);
 
 -- -----------------------------------------------------------------------------
 -- Plagiarism (Zhang-Shasha tree edit distance)

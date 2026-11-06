@@ -49,6 +49,31 @@ type problemBody struct {
 	TemplateVersion int             `json:"template_version"`
 	TimeLimitMs     int             `json:"time_limit_ms"`
 	IsPublic        bool            `json:"is_public"`
+	// Automatic proof checking (docs/proof-engine.md). On update, an absent
+	// field keeps the stored value; "proof_spec": null removes the spec.
+	ProofSpec    json.RawMessage `json:"proof_spec"`
+	ProofScoring *string         `json:"proof_scoring"`
+	ProofMaxStep *int            `json:"proof_max_step"`
+}
+
+// proofSpec is the shape halmosd reads from problems.proof_spec.
+type proofSpec struct {
+	Variables  []string `json:"variables"`
+	Hypotheses []string `json:"hypotheses"`
+	Goal       *string  `json:"goal"`
+}
+
+// specSet reports whether the body sets a proof spec (not absent, not null).
+func (b *problemBody) specSet() bool {
+	return len(b.ProofSpec) > 0 && string(b.ProofSpec) != "null"
+}
+
+// specArg is the proof_spec column value: NULL unless a spec is set.
+func (b *problemBody) specArg() any {
+	if !b.specSet() {
+		return nil
+	}
+	return string(b.ProofSpec)
 }
 
 func (b *problemBody) validate() error {
@@ -74,6 +99,40 @@ func (b *problemBody) validate() error {
 	if b.TimeLimitMs == 0 {
 		b.TimeLimitMs = 2000
 	}
+	if b.specSet() {
+		if b.Kind != "proof" {
+			return errBadRequest("proof_spec is only for proof problems")
+		}
+		var spec proofSpec
+		if err := json.Unmarshal(b.ProofSpec, &spec); err != nil {
+			return errBadRequest("proof_spec: %v", err)
+		}
+		if spec.Goal == nil || *spec.Goal == "" {
+			return errBadRequest("proof_spec needs a goal, such as \"x = 2 or x = 3\"")
+		}
+		for _, v := range spec.Variables {
+			if !varRe.MatchString(v) {
+				return errBadRequest("proof_spec variable %q is not a valid identifier", v)
+			}
+		}
+		if spec.Variables == nil {
+			spec.Variables = []string{}
+		}
+		if spec.Hypotheses == nil {
+			spec.Hypotheses = []string{}
+		}
+		canonical, err := json.Marshal(spec)
+		if err != nil {
+			return err
+		}
+		b.ProofSpec = canonical
+	}
+	if b.ProofScoring != nil && *b.ProofScoring != "milestones" && *b.ProofScoring != "strict" {
+		return errBadRequest("proof_scoring must be milestones or strict")
+	}
+	if b.ProofMaxStep != nil && (*b.ProofMaxStep < 0 || *b.ProofMaxStep > 1000) {
+		return errBadRequest("proof_max_step must be 0-1000 (0 = no limit)")
+	}
 	return nil
 }
 
@@ -94,8 +153,10 @@ func (s *Server) adminCreateProblem(w http.ResponseWriter, r *http.Request) erro
 		`
 		INSERT INTO problems (slug, title, statement_typst, kind, difficulty, tags,
 		                      param_schema, solver_key, template_version,
-		                      time_limit_ms, author_id, is_public)
-		VALUES ($1, $2, $3, $4::problem_kind, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)`,
+		                      time_limit_ms, author_id, is_public,
+		                      proof_spec, proof_scoring, proof_max_step)
+		VALUES ($1, $2, $3, $4::problem_kind, $5, $6, $7::jsonb, $8, $9, $10, $11, $12,
+		        $13::jsonb, COALESCE($14::proof_scoring, 'milestones'), COALESCE($15, 40))`,
 		b.Slug,
 		b.Title,
 		b.StatementTypst,
@@ -108,6 +169,9 @@ func (s *Server) adminCreateProblem(w http.ResponseWriter, r *http.Request) erro
 		b.TimeLimitMs,
 		u.ID,
 		b.IsPublic,
+		b.specArg(),
+		b.ProofScoring,
+		b.ProofMaxStep,
 	)
 	if err != nil {
 		return pgError(err)
@@ -137,7 +201,10 @@ func (s *Server) adminUpdateProblem(w http.ResponseWriter, r *http.Request) erro
 		   SET title = $2, statement_typst = $3, kind = $4::problem_kind,
 		       difficulty = $5, tags = $6, param_schema = $7::jsonb,
 		       solver_key = $8, template_version = $9, time_limit_ms = $10,
-		       is_public = $11
+		       is_public = $11,
+		       proof_spec = CASE WHEN $12 THEN $13::jsonb ELSE proof_spec END,
+		       proof_scoring = COALESCE($14::proof_scoring, proof_scoring),
+		       proof_max_step = COALESCE($15, proof_max_step)
 		 WHERE slug = $1`,
 		b.Slug,
 		b.Title,
@@ -150,6 +217,10 @@ func (s *Server) adminUpdateProblem(w http.ResponseWriter, r *http.Request) erro
 		b.TemplateVersion,
 		b.TimeLimitMs,
 		b.IsPublic,
+		len(b.ProofSpec) > 0,
+		b.specArg(),
+		b.ProofScoring,
+		b.ProofMaxStep,
 	)
 	if err != nil {
 		return pgError(err)
@@ -400,15 +471,17 @@ func (s *Server) adminRejudge(w http.ResponseWriter, r *http.Request) error {
 	}
 	tag, err := s.db.Exec(
 		r.Context(),
+		// Proofs can be rejudged from review too, e.g. after the problem's
+		// proof spec was fixed.
 		`UPDATE submissions SET status = 'queued'
-		  WHERE id = $1 AND status = 'judged' AND kind <> 'proof'`,
+		  WHERE id = $1 AND (status = 'judged' OR (kind = 'proof' AND status = 'review'))`,
 		id,
 	)
 	if err != nil {
 		return pgError(err)
 	}
 	if tag.RowsAffected() == 0 {
-		return errConflict("submission does not exist, is not judged yet, or is a proof")
+		return errConflict("submission does not exist or is still being judged")
 	}
 	s.enqueue(r.Context(), id)
 	writeJSON(

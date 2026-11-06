@@ -24,6 +24,10 @@ type problemRow struct {
 	TemplateVersion int
 	TimeLimitMs     int
 	IsPublic        bool
+	// ProofSpec: automatic proof checking (NULL = graded by a person).
+	ProofSpec    []byte
+	ProofScoring string
+	ProofMaxStep int
 	// InStartedContest: part of a published contest that has begun (visible to all).
 	InStartedContest bool
 	// InEndedContest: part of a published contest that is over (open for practice).
@@ -45,6 +49,7 @@ func (s *Server) loadProblem(ctx context.Context, slug string) (*problemRow, err
 		SELECT p.id, p.slug, p.title, p.statement_typst, p.kind::text, p.difficulty,
 		       p.tags, p.param_schema,
 		       p.solver_key, p.template_version, p.time_limit_ms, p.is_public,
+		       p.proof_spec, p.proof_scoring::text, p.proof_max_step,
 		       EXISTS (SELECT 1 FROM contest_problems cp JOIN contests c ON c.id = cp.contest_id
 		                WHERE cp.problem_id = p.id AND c.is_published AND c.starts_at <= now()),
 		       EXISTS (SELECT 1 FROM contest_problems cp JOIN contests c ON c.id = cp.contest_id
@@ -52,6 +57,7 @@ func (s *Server) loadProblem(ctx context.Context, slug string) (*problemRow, err
 		  FROM problems p WHERE p.slug = $1`, slug).
 		Scan(&p.ID, &p.Slug, &p.Title, &p.Statement, &p.Kind, &p.Difficulty, &p.Tags, &p.ParamSchema,
 			&p.SolverKey, &p.TemplateVersion, &p.TimeLimitMs, &p.IsPublic,
+			&p.ProofSpec, &p.ProofScoring, &p.ProofMaxStep,
 			&p.InStartedContest, &p.InEndedContest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotFound("no such problem")
@@ -169,6 +175,10 @@ func (s *Server) getProblem(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// On proof problems the checkpoints are hidden milestones.
+	if p.Kind == "proof" && !u.staff() {
+		cps = []checkpointOut{}
+	}
 	out := map[string]any{
 		"slug":             p.Slug,
 		"title":            p.Title,
@@ -181,11 +191,19 @@ func (s *Server) getProblem(w http.ResponseWriter, r *http.Request) error {
 		"checkpoints":      cps,
 		"practice_open":    p.practiceOpen(u),
 	}
+	if p.Kind == "proof" {
+		out["auto_checked"] = p.ProofSpec != nil
+	}
 	if u.staff() {
 		out["param_schema"] = json.RawMessage(p.ParamSchema)
 		out["solver_key"] = p.SolverKey
 		out["is_public"] = p.IsPublic
 		out["time_limit_ms"] = p.TimeLimitMs
+		if p.ProofSpec != nil {
+			out["proof_spec"] = json.RawMessage(p.ProofSpec)
+		}
+		out["proof_scoring"] = p.ProofScoring
+		out["proof_max_step"] = p.ProofMaxStep
 	}
 	if u != nil {
 		id, params, err := s.instance(r.Context(), p, u.ID)

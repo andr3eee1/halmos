@@ -53,3 +53,4 @@ void test_elommr();
 void test_params();
 void test_judge();
 void test_proof();
+void test_check();
