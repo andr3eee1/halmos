@@ -16,6 +16,11 @@ describe("previewExpression", () => {
     ["2**10", "2^{10}"],
     ["0.5n^2", "0.5n^{2}"],
     ["a/b*c", "\\frac{a}{b} \\cdot c"],
+    // Typst spellings, matching halmosd.
+    ["frac(n(n+1), 2)", "\\frac{n\\left(n + 1\\right)}{2}"],
+    ["a dot b", "a \\cdot b"],
+    ["a times b", "a \\cdot b"],
+    ["dots", "d\\,o\\,t\\,s"],
   ];
   it.each(cases)("%s", (src, want) => {
     expect(previewExpression(src).latex).toBe(want);
@@ -23,6 +28,17 @@ describe("previewExpression", () => {
 
   it("lists the variables used", () => {
     expect(previewExpression("n(n+1)/2 + m").variables).toEqual(["m", "n"]);
+  });
+
+  it("checks frac's arguments like halmosd", () => {
+    expect(previewExpression("frac(1)")).toMatchObject({
+      error: "frac takes two arguments: frac(a, b)",
+      pos: 6,
+    });
+    expect(previewExpression("1, 2")).toMatchObject({
+      error: "unexpected ','",
+      pos: 1,
+    });
   });
 
   it("reports errors with the same positions as halmosd", () => {

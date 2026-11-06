@@ -142,4 +142,19 @@ void test_expr() {
   CHECK_EQ(r1.witness.size(), (size_t)1);
   CHECK_EQ(r1.witness[0].second, r2.witness[0].second);
   CHECK_EQ(fsub(r1.got, r1.want), (uint64_t)1);
+
+  // Typst spellings: frac(a, b), dot and times.
+  CHECK_EQ(sx("frac(n(n+1), 2)"), std::string("(/ (* n (+ n 1)) 2)"));
+  CHECK_EQ(sx("frac (1, x) + 1"), std::string("(+ (/ 1 x) 1)"));
+  CHECK_EQ(sx("2frac(1,2)"), std::string("(* 2 (/ 1 2))"));
+  CHECK_EQ(sx("a dot b times c"), std::string("(* a b c)"));
+  CHECK_EQ(eq("frac(n(n+1), 2)", "n(n+1)/2", {"n"}), (int)EQ_SAME);
+  // Only whole words: "fracx" is still f*r*a*c*x, "dots" is d*o*t*s.
+  CHECK_EQ(sx("fracx"), std::string("(* f r a c x)"));
+  CHECK_EQ(sx("dots"), std::string("(* d o t s)"));
+  CHECK_EQ(err_pos("frac(1)"), 6);
+  CHECK_EQ(err_pos("frac(1, 2, 3)"), 9);
+  CHECK_EQ(err_pos("1, 2"), 1);
+  // Relations belong to statements, not expressions.
+  CHECK_EQ(err_pos("x = 1"), 2);
 }

@@ -33,6 +33,7 @@ add_library(halmos_core STATIC
   src/params.cpp
   src/solvers.cpp
   src/judge.cpp
+  src/proof_parse.cpp
 )
 target_include_directories(halmos_core PUBLIC src)
 target_compile_definitions(halmos_core PUBLIC HALMOS_VERSION="${PROJECT_VERSION}")
@@ -46,6 +47,7 @@ add_executable(halmos_tests
   tests/test_elommr.cpp
   tests/test_params.cpp
   tests/test_judge.cpp
+  tests/test_proof.cpp
 )
 target_link_libraries(halmos_tests PRIVATE halmos_core)
 add_test(NAME unit COMMAND halmos_tests)

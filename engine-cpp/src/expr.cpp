@@ -15,7 +15,9 @@ static const char kNestedPowerInExponent[] =
     "nested powers inside an exponent need a non-negative integer literal "
     "exponent";
 
-enum TKind { T_NUM, T_IDENT, T_OP, T_END };
+// T_FUNC: frac. Statement mode only: T_REL (text holds the operator),
+// T_OR, T_IN, T_SET (text holds the set name).
+enum TKind { T_NUM, T_IDENT, T_OP, T_END, T_FUNC, T_REL, T_OR, T_IN, T_SET };
 
 struct Tok {
   int k;
@@ -32,15 +34,110 @@ static bool is_digit(char c) {
   return c >= '0' && c <= '9';
 }
 
-static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err) {
+static bool is_space(char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
+// The run of letters starting at i, if it is a whole word: not followed by a
+// digit or '_' (which would make it part of a name like "x2" or "a_b").
+static std::string word_at(const std::string& s, size_t i) {
+  size_t j = i;
+  while (j < s.size() && is_alpha(s[j])) {
+    j++;
+  }
+  if (j < s.size() && (is_digit(s[j]) || s[j] == '_')) {
+    return "";
+  }
+  return s.substr(i, j - i);
+}
+
+static size_t skip_space(const std::string& s, size_t i) {
+  while (i < s.size() && is_space(s[i])) {
+    i++;
+  }
+  return i;
+}
+
+static bool is_set_name(const std::string& w) {
+  return w == "RR" || w == "ZZ" || w == "NN" || w == "QQ" || w == "CC";
+}
+
+// rel enables the statement tokens (relations, 'or', 'in SET', quotes).
+static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
+                bool rel) {
   size_t i = 0, n = s.size();
   while (i < n) {
     char c = s[i];
-    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+    if (is_space(c)) {
       i++;
       continue;
     }
     int pos = (int)i;
+    if (is_alpha(c)) {
+      std::string w = word_at(s, i);
+      if (w == "frac" && skip_space(s, i + 4) < n &&
+          s[skip_space(s, i + 4)] == '(') {
+        out.push_back({T_FUNC, w, 0, pos});
+        i += w.size();
+        continue;
+      }
+      if (w == "dot" || w == "times") {
+        out.push_back({T_OP, "", '*', pos});
+        i += w.size();
+        continue;
+      }
+      if (rel && (w == "or" || w == "sau")) {
+        out.push_back({T_OR, w, 0, pos});
+        i += w.size();
+        continue;
+      }
+      if (rel && w == "in") {
+        size_t j = skip_space(s, i + 2);
+        if (j < n && is_set_name(word_at(s, j))) {
+          out.push_back({T_IN, w, 0, pos});
+          out.push_back({T_SET, word_at(s, j), 0, (int)j});
+          i = j + 2;
+          continue;
+        }
+      }
+    }
+    if (rel && c == '"') {
+      size_t j = s.find('"', i + 1);
+      if (j == std::string::npos) {
+        err = {pos, "unclosed quote"};
+        return false;
+      }
+      std::string w = s.substr(i + 1, j - i - 1);
+      size_t a = 0, b = w.size();
+      while (a < b && is_space(w[a])) {
+        a++;
+      }
+      while (b > a && is_space(w[b - 1])) {
+        b--;
+      }
+      w = w.substr(a, b - a);
+      if (w != "or" && w != "sau") {
+        err = {pos, "unexpected text \"" + w + "\" in math"};
+        return false;
+      }
+      out.push_back({T_OR, w, 0, pos});
+      i = j + 1;
+      continue;
+    }
+    if (rel && (c == '=' || c == '<' || c == '>' || c == '!')) {
+      bool eq_next = i + 1 < n && s[i + 1] == '=';
+      if (c == '!' && !eq_next) {
+        err = {pos, "unexpected character '!'"};
+        return false;
+      }
+      std::string op(1, c);
+      if (c != '=' && eq_next) {
+        op += '=';
+      }
+      out.push_back({T_REL, op, 0, pos});
+      i += op.size();
+      continue;
+    }
     if (is_digit(c)) {
       size_t j = i;
       while (j < n && is_digit(s[j])) {
@@ -83,7 +180,7 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err) {
       continue;
     }
     if (c == '+' || c == '-' || c == '*' || c == '/' || c == '^' || c == '(' ||
-        c == ')') {
+        c == ')' || c == ',') {
       out.push_back({T_OP, "", c, pos});
       i++;
       continue;
@@ -159,6 +256,29 @@ static int p_atom(PS& p) {
     p.i++;
     return x;
   }
+  if (t.k == T_FUNC) {
+    // frac(a, b), the only function so far; the lexer guarantees the '('.
+    p.i += 2;
+    int a = p_expr(p);
+    if (a < 0) {
+      return -1;
+    }
+    if (!is_op(peek(p), ',')) {
+      perr(p, "frac takes two arguments: frac(a, b)");
+      return -1;
+    }
+    p.i++;
+    int b = p_expr(p);
+    if (b < 0) {
+      return -1;
+    }
+    if (!is_op(peek(p), ')')) {
+      perr(p, "frac takes two arguments: frac(a, b)");
+      return -1;
+    }
+    p.i++;
+    return mk(p, N_DIV, "", {a, b});
+  }
   if (t.k == T_END) {
     perr(p, "unexpected end of expression");
   } else if (is_op(t, ')')) {
@@ -206,7 +326,7 @@ static int p_unary(PS& p) {
 }
 
 static bool starts_atom(const Tok& t) {
-  return t.k == T_NUM || t.k == T_IDENT || is_op(t, '(');
+  return t.k == T_NUM || t.k == T_IDENT || t.k == T_FUNC || is_op(t, '(');
 }
 
 static int p_term(PS& p) {
@@ -288,21 +408,15 @@ static int p_expr(PS& p) {
   return cur;
 }
 
-bool expr_parse(const std::string& src, Expr& e, ExprErr& err) {
+// Parses a whole token list (ending in T_END) as one expression.
+static bool parse_tokens(std::vector<Tok> toks, Expr& e, ExprErr& err) {
   e = Expr();
-  err = ExprErr();
-  if ((int)src.size() > EXPR_MAX_LEN) {
-    err = {EXPR_MAX_LEN, "expression is longer than 4096 characters"};
+  if (toks.size() == 1) {
+    err = {toks[0].pos, "empty expression"};
     return false;
   }
   PS p;
-  if (!lex(src, p.t, err)) {
-    return false;
-  }
-  if (p.t.size() == 1) {
-    err = {0, "empty expression"};
-    return false;
-  }
+  p.t = std::move(toks);
   p.i = 0;
   p.e = &e;
   p.err = &err;
@@ -314,6 +428,8 @@ bool expr_parse(const std::string& src, Expr& e, ExprErr& err) {
   if (peek(p).k != T_END) {
     if (is_op(peek(p), ')')) {
       err = {peek(p).pos, "unmatched ')'"};
+    } else if (is_op(peek(p), ',')) {
+      err = {peek(p).pos, "unexpected ','"};
     } else {
       err = {peek(p).pos, "unexpected token"};
     }
@@ -321,6 +437,24 @@ bool expr_parse(const std::string& src, Expr& e, ExprErr& err) {
   }
   e.root = r;
   return true;
+}
+
+bool expr_parse(const std::string& src, Expr& e, ExprErr& err) {
+  e = Expr();
+  err = ExprErr();
+  if ((int)src.size() > EXPR_MAX_LEN) {
+    err = {EXPR_MAX_LEN, "expression is longer than 4096 characters"};
+    return false;
+  }
+  std::vector<Tok> toks;
+  if (!lex(src, toks, err, false)) {
+    return false;
+  }
+  if (toks.size() == 1) {
+    err = {0, "empty expression"};
+    return false;
+  }
+  return parse_tokens(std::move(toks), e, err);
 }
 
 static void sexpr_rec(const Expr& e, int id, std::string& o) {
@@ -656,6 +790,214 @@ bool expr_eval(const Expr& e, const std::vector<VarVal>& vals, uint64_t& out,
   degenerate = c.degenerate;
   err = c.err;
   return ok;
+}
+
+// ------------------------------------------------------------- statements
+
+const char* rel_op_text(int op) {
+  static const char* t[] = {"=", "!=", "<", "<=", ">", ">="};
+  return op >= 0 && op <= R_GE ? t[op] : "?";
+}
+
+static int rel_op_of(const std::string& s) {
+  if (s == "=") {
+    return R_EQ;
+  }
+  if (s == "!=") {
+    return R_NE;
+  }
+  if (s == "<") {
+    return R_LT;
+  }
+  if (s == "<=") {
+    return R_LE;
+  }
+  if (s == ">") {
+    return R_GT;
+  }
+  return R_GE;
+}
+
+// Tokens [b, e) as one expression; end_pos is reported for an empty range.
+static bool parse_range(const std::vector<Tok>& t, size_t b, size_t e,
+                        int end_pos, Expr& out, ExprErr& err) {
+  std::vector<Tok> part(t.begin() + b, t.begin() + e);
+  part.push_back({T_END, "", 0, end_pos});
+  return parse_tokens(std::move(part), out, err);
+}
+
+// x, y, z in RR: names separated by commas, optionally followed by a set.
+static bool parse_decl(const std::vector<Tok>& t, Statement& s, ExprErr& err) {
+  s = Statement();
+  s.kind = S_DECL;
+  size_t i = 0;
+  for (;;) {
+    if (t[i].k != T_IDENT) {
+      err = {t[i].pos, "expected a variable name"};
+      return false;
+    }
+    s.vars.push_back(t[i].text);
+    i++;
+    if (t[i].k == T_OP && t[i].op == ',') {
+      i++;
+      continue;
+    }
+    break;
+  }
+  if (t[i].k == T_IN) {
+    s.set = t[i + 1].text;
+    i += 2;
+  }
+  if (t[i].k != T_END) {
+    err = {t[i].pos, "expected ',' or 'in' after a variable name"};
+    return false;
+  }
+  return true;
+}
+
+bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
+  s = Statement();
+  err = ExprErr();
+  if ((int)src.size() > EXPR_MAX_LEN) {
+    err = {EXPR_MAX_LEN, "math is longer than 4096 characters"};
+    return false;
+  }
+  std::vector<Tok> t;
+  if (!lex(src, t, err, true)) {
+    return false;
+  }
+  if (t.size() == 1) {
+    err = {0, "empty math"};
+    return false;
+  }
+  // Top-level structure: commas and 'in' make a declaration; 'or' and
+  // relations make a chain. Parentheses hide both.
+  bool has_rel = false, has_or = false, has_comma = false, has_in = false;
+  int depth = 0;
+  for (auto& k : t) {
+    if (k.k == T_OP && k.op == '(') {
+      depth++;
+    } else if (k.k == T_OP && k.op == ')') {
+      depth--;
+    } else if (depth == 0) {
+      has_rel |= k.k == T_REL;
+      has_or |= k.k == T_OR;
+      has_comma |= k.k == T_OP && k.op == ',';
+      has_in |= k.k == T_IN;
+    }
+  }
+  if ((has_comma || has_in) && !has_rel && !has_or) {
+    return parse_decl(t, s, err);
+  }
+  if (!has_rel && !has_or) {
+    s.kind = S_EXPR;
+    return parse_tokens(std::move(t), s.expr, err);
+  }
+  if (has_in) {
+    for (auto& k : t) {
+      if (k.k == T_IN) {
+        err = {k.pos, "'in' cannot be combined with a relation"};
+        return false;
+      }
+    }
+  }
+  s.kind = S_CHAIN;
+  s.any.push_back(Chain());
+  size_t start = 0;
+  depth = 0;
+  for (size_t i = 0; i < t.size(); i++) {
+    const Tok& k = t[i];
+    if (k.k == T_OP && k.op == '(') {
+      depth++;
+      continue;
+    }
+    if (k.k == T_OP && k.op == ')') {
+      depth--;
+      continue;
+    }
+    bool split = k.k == T_END || (depth == 0 && (k.k == T_REL || k.k == T_OR));
+    if (!split) {
+      continue;
+    }
+    Chain& c = s.any.back();
+    Expr term;
+    if (start == i) {
+      if (k.k == T_END) {
+        err = {k.pos, "missing expression after '" + t[i - 1].text + "'"};
+      } else {
+        err = {k.pos, "missing expression before '" + k.text + "'"};
+      }
+      return false;
+    }
+    if (!parse_range(t, start, i, k.pos, term, err)) {
+      return false;
+    }
+    c.terms.push_back(std::move(term));
+    c.term_pos.push_back(t[start].pos);
+    if (k.k == T_REL) {
+      c.ops.push_back(rel_op_of(k.text));
+    } else {
+      if (c.ops.empty()) {
+        err = {t[start].pos, "each side of '" +
+                                 std::string(k.k == T_OR ? k.text : "or") +
+                                 "' must be a relation, such as x = 2"};
+        return false;
+      }
+      if (k.k == T_OR) {
+        s.any.push_back(Chain());
+      }
+    }
+    start = i + 1;
+  }
+  return true;
+}
+
+std::vector<RelAtom> chain_links(const Chain& c) {
+  std::vector<RelAtom> v;
+  for (size_t i = 0; i < c.ops.size(); i++) {
+    v.push_back({(int)i, (int)i + 1, c.ops[i]});
+  }
+  return v;
+}
+
+bool chain_closure(const Chain& c, RelAtom& out) {
+  if (c.terms.size() < 3) {
+    return false;
+  }
+  bool up = false, down = false, strict = false;
+  for (int op : c.ops) {
+    switch (op) {
+      case R_EQ:
+        break;
+      case R_NE:
+        return false;
+      case R_LT:
+        up = true;
+        strict = true;
+        break;
+      case R_LE:
+        up = true;
+        break;
+      case R_GT:
+        down = true;
+        strict = true;
+        break;
+      case R_GE:
+        down = true;
+        break;
+    }
+  }
+  if (up && down) {
+    return false;
+  }
+  int op = R_EQ;
+  if (up) {
+    op = strict ? R_LT : R_LE;
+  } else if (down) {
+    op = strict ? R_GT : R_GE;
+  }
+  out = {0, (int)c.terms.size() - 1, op};
+  return true;
 }
 
 }  // namespace hm

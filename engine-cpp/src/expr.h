@@ -1,14 +1,26 @@
 // Closed-form expression parser and F_p evaluator.
 //
 // Grammar (ASCII):
-//   expr  := term (('+'|'-') term)*
-//   term  := unary (('*'|'/'|<implicit>) unary)*     2n, n(n+1), (a+b)(a-b)
-//   unary := ('+'|'-') unary | power
-//   power := atom (('^'|'**') unary)?               right-associative
-//   atom  := NUMBER | IDENT | '(' expr ')'
+//   expr   := term (('+'|'-') term)*
+//   term   := unary (('*'|'/'|'dot'|'times'|<implicit>) unary)*
+//             2n, n(n+1), (a+b)(a-b), a dot b
+//   unary  := ('+'|'-') unary | power
+//   power  := atom (('^'|'**') unary)?             right-associative
+//   atom   := NUMBER | IDENT | '(' expr ')' | 'frac' '(' expr ',' expr ')'
 //   NUMBER := digits ('.' digits)?
-//   IDENT  := letter (digits | '_' alnum+)?        "ab" is a*b, "x2" and "a_1"
-//   are names
+//   IDENT  := letter (digits | '_' alnum+)?
+//             "ab" is a*b; "x2" and "a_1" are names
+//
+// The words frac, dot and times (Typst math) are recognised only as whole
+// words; frac must be followed by '('.
+//
+// Statements (stmt_parse) add relations on top, for proofs:
+//   stmt   := chain ('or' chain)* | decl | expr
+//   chain  := expr (REL expr)+                     A = B = C, x != 0
+//   REL    := '=' | '!=' | '<' | '<=' | '>' | '>='
+//   decl   := IDENT (',' IDENT)* ('in' SET)?       x, y in RR
+//   SET    := 'RR' | 'ZZ' | 'NN' | 'QQ' | 'CC'
+// 'or' may also be written 'sau', or quoted as in Typst ("or").
 //
 // Values: variables range over integers sampled in [0, p-2]. A power b^e is
 // evaluated in F_p when e is an exact integer literal, otherwise with e
@@ -59,5 +71,42 @@ bool expr_check_exponents(const Expr& e, std::string& err);
 // Evaluates at one point. degenerate=true means undefined there (x/0, 0^(-k)).
 bool expr_eval(const Expr& e, const std::vector<VarVal>& vals, uint64_t& out,
                bool& degenerate, std::string& err);
+
+// ------------------------------------------------------------- statements
+
+enum RelOp { R_EQ, R_NE, R_LT, R_LE, R_GT, R_GE };
+
+// terms[0] ops[0] terms[1] ops[1] terms[2] ...
+struct Chain {
+  std::vector<Expr> terms;
+  std::vector<int> ops;
+  std::vector<int> term_pos;  // source offset of each term
+};
+
+// One binary relation between two terms of a chain.
+struct RelAtom {
+  int lhs;
+  int rhs;
+  int op;
+};
+
+enum StmtKind { S_EXPR, S_CHAIN, S_DECL };
+
+struct Statement {
+  int kind = S_EXPR;
+  Expr expr;                      // S_EXPR
+  std::vector<Chain> any;         // S_CHAIN: disjunction of chains
+  std::vector<std::string> vars;  // S_DECL
+  std::string set;                // S_DECL: "RR", "ZZ", ... or empty
+};
+
+bool stmt_parse(const std::string& src, Statement& s, ExprErr& err);
+const char* rel_op_text(int op);
+// Consecutive links: A = B = C gives (0,1,=) and (1,2,=).
+std::vector<RelAtom> chain_links(const Chain& c);
+// The relation between the first and last term implied by transitivity, for
+// chains of three or more terms. False when the chain does not combine
+// (it contains != or mixes < with >).
+bool chain_closure(const Chain& c, RelAtom& out);
 
 }  // namespace hm
