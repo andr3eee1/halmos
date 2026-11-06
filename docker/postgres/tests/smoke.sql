@@ -360,7 +360,8 @@ DO $$
 BEGIN
   ASSERT (SELECT count(*) FROM proof_reports r
             JOIN submissions s ON s.id = r.submission_id
-           WHERE s.status = 'review') = 1,
+            JOIN problems p ON p.id = s.problem_id
+           WHERE s.status = 'review' AND p.slug = 'smoke-proof') = 1,
     'the API reads the report of a proof in review';
 END
 $$;
@@ -382,6 +383,31 @@ BEGIN
             JOIN problems p ON p.id = s.problem_id WHERE p.slug = 'smoke-proof')
          = 'judged/unproven_goal',
     'a proof verdict moves the submission from review to judged';
+END
+$$;
+RESET ROLE;
+
+-- Reviewer decisions: written by the API, read by the judge.
+SET LOCAL ROLE halmos_api;
+SELECT smoke_expect($q$
+  INSERT INTO proof_reviews (submission_id, verdict, score)
+  SELECT s.id, 'partial', 7
+    FROM submissions s JOIN problems p ON p.id = s.problem_id WHERE p.slug = 'smoke-proof'
+$q$, '23514');
+INSERT INTO proof_reviews (submission_id, reviewer_id, accepted_lines, note)
+SELECT s.id, u.id, '{1}', 'step 1 is fine'
+  FROM submissions s JOIN problems p ON p.id = s.problem_id, users u
+ WHERE p.slug = 'smoke-proof' AND u.handle = 'noether';
+RESET ROLE;
+SET LOCAL ROLE halmos_judge;
+SELECT smoke_expect($q$
+  INSERT INTO proof_reviews (submission_id, verdict, score)
+  SELECT id, 'halmos', 7 FROM submissions LIMIT 1
+$q$, '42501');
+DO $$
+BEGIN
+  ASSERT (SELECT accepted_lines FROM proof_reviews ORDER BY id DESC LIMIT 1) = '{1}',
+    'the judge reads reviewer decisions';
 END
 $$;
 RESET ROLE;

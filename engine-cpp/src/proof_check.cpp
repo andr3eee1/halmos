@@ -72,12 +72,14 @@ enum Tactic {
   T_FACT,
   T_CASES,
   T_CONTRADICTION,
+  T_ACCEPTED,
 };
 
 const char* tactic_text(int t) {
-  static const char* n[] = {
-      "none",   "identity",     "rewrite", "combination", "multiply",
-      "divide", "zero_product", "fact",    "cases",       "contradiction"};
+  static const char* n[] = {"none",          "identity", "rewrite",
+                            "combination",   "multiply", "divide",
+                            "zero_product",  "fact",     "cases",
+                            "contradiction", "accepted"};
   return n[t];
 }
 
@@ -1710,11 +1712,25 @@ struct Checker {
       st.role = cl.role;
       if (!stop && cl.line < parse_line) {
         handle((int)i, st);
+        bool accepted =
+            st.status == ST_REVIEW &&
+            std::find(in.accepted_lines.begin(), in.accepted_lines.end(),
+                      cl.line) != in.accepted_lines.end();
         if (st.status == ST_REVIEW) {
           // Accepted for the rest of the check, so later steps are judged.
           for (auto& f : facts_of(cl.stmt, cl.line)) {
             add_fact(cl.branch, f);
+            if (accepted && f.kind == F_EQ) {
+              st.proven.push_back(f.forms[0]);
+            }
           }
+        }
+        if (accepted) {
+          // A reviewer vouched for this step: it counts as verified.
+          st.status = ST_OK;
+          st.tactic = T_ACCEPTED;
+          st.reason = "accepted by a reviewer";
+          st.link.clear();
         }
         bool problem = st.status == ST_WRONG || st.status == ST_DOMAIN ||
                        st.status == ST_REVIEW || st.status == ST_PARSE;

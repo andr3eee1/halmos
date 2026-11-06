@@ -247,6 +247,7 @@ type submissionOut struct {
 	JudgedAt   *time.Time      `json:"judged_at"`
 	Details    json.RawMessage `json:"details,omitempty"`
 	Photos     []attachmentOut `json:"photos,omitempty"`
+	Reviews    []reviewOut     `json:"reviews,omitempty"`
 }
 
 const submissionSelect = `
@@ -311,6 +312,11 @@ func (s *Server) getSubmission(w http.ResponseWriter, r *http.Request) error {
 	}
 	if o.Photos, err = s.attachments(r.Context(), id); err != nil {
 		return err
+	}
+	if o.Kind == "proof" {
+		if o.Reviews, err = s.proofReviews(r, id); err != nil {
+			return err
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"submission": o})
 	return nil

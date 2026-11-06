@@ -163,6 +163,12 @@ expect "$(v p1)" "halmos/7/judged" "typed Romanian proof is a HALMOS"
 expect "$(v p2)" "partial/3/judged" "proof that breaks after a milestone keeps its points"
 expect "SELECT (details #>> '{first_issue,kind}') || ' ' || (details #>> '{steps,4,witness,x}') FROM verdicts WHERE submission_id = ${id[p2]}" "wrong 3" "wrong step is reported with its counterexample"
 expect "SELECT status || ': ' || (SELECT report ->> 'reason' FROM proof_reports WHERE submission_id = ${id[p3]}) FROM submissions WHERE id = ${id[p3]}" "review: the proof has no typed math to check" "photo-only proof goes to review with a report"
+sql <<<"INSERT INTO proof_reviews (submission_id, verdict, score, note) VALUES (${id[p3]}, 'partial', 4, 'Graded from the photos.');
+UPDATE submissions SET status = 'queued' WHERE id = ${id[p3]};" >/dev/null
+rcli LPUSH halmos:judge:queue "${id[p3]}" >/dev/null
+wait_for "status = 'judged' FROM submissions WHERE id = ${id[p3]}"
+expect "$(v p3)" "partial/4/judged" "a reviewer's grade on a photo-only proof becomes its verdict"
+expect "SELECT details #>> '{review,note}' FROM verdicts WHERE submission_id = ${id[p3]}" "Graded from the photos." "the verdict keeps the reviewer's note"
 # check-proof exits 1 for anything but a HALMOS, so capture before matching.
 checked="$(printf '%s\n' 'Atunci $(x - 2)(x - 3) = 0$.' | "${COMPOSE[@]}" exec -T judge-worker halmosd check-proof \
   '{"hypotheses":["x^2 - 5x + 6 = 0"],"goal":"x = 2 or x = 3"}' || true)"

@@ -94,6 +94,11 @@ export interface Problem {
   solver_key?: string | null;
   is_public?: boolean;
   time_limit_ms?: number;
+  proof_spec?: ProofSpec;
+  proof_scoring?: "milestones" | "strict";
+  proof_max_step?: number;
+  // Proof problems: whether typed proofs are checked automatically.
+  auto_checked?: boolean;
 }
 
 export type ContestStatus = "upcoming" | "running" | "ended";
@@ -185,6 +190,7 @@ export interface Submission {
   judged_at: string | null;
   details?: Record<string, unknown>;
   photos?: SubmissionPhoto[];
+  reviews?: ProofReview[];
 }
 
 export interface Profile {
@@ -227,5 +233,122 @@ export interface PlagiarismReport {
   tree_edit_distance: number;
   similarity: number;
   status: "flagged" | "confirmed" | "dismissed";
+  created_at: string;
+}
+
+// ------------------------------------------------------------ proofs
+
+export type ProofStepStatus =
+  | "ok"
+  | "case"
+  | "note"
+  | "wrong"
+  | "domain"
+  | "review"
+  | "parse"
+  | "unchecked";
+
+export interface ProofStep {
+  line: number;
+  col: number;
+  math: string;
+  status: ProofStepStatus;
+  tactic?: string;
+  from?: number[];
+  size?: number;
+  link?: string;
+  witness?: Record<string, string>;
+  lhs?: string;
+  rhs?: string;
+  reason?: string;
+}
+
+// The engine's report on a proof (docs/proof-engine.md, section 6), found
+// in Submission.details for proofs.
+export interface ProofReport {
+  engine: "proof/1";
+  scoring?: "milestones" | "strict";
+  steps?: ProofStep[];
+  first_issue?: {
+    line: number;
+    kind: string;
+    col?: number;
+    reason?: string;
+  } | null;
+  milestones?: { ordinal: number; line: number; points: number }[];
+  goal?: { reached: boolean };
+  reason?: string;
+  error?: string;
+  review?: { by: string; verdict: Verdict; score: number; note: string };
+}
+
+export interface ProofReview {
+  by: string | null;
+  accepted_lines: number[];
+  verdict: Verdict | null;
+  score: number | null;
+  note: string;
+  created_at: string;
+}
+
+export interface ProofSpec {
+  variables: string[];
+  hypotheses: string[];
+  goal: string;
+}
+
+// ------------------------------------------------------------ admin
+
+export interface AdminOverview {
+  queued: number;
+  judging: number;
+  review: number;
+  flagged: number;
+  submissions_24h: number;
+  accepted_24h: number;
+  problems: number;
+  public_problems: number;
+  auto_checked: number;
+  running_contests: number;
+  upcoming_contests: number;
+  users: number;
+  new_users_7d: number;
+}
+
+export interface AdminProblemRow {
+  slug: string;
+  title: string;
+  kind: ProblemSummary["kind"];
+  difficulty: number | null;
+  is_public: boolean;
+  auto_checked: boolean;
+  checkpoints: number;
+  submissions: number;
+  solvers: number;
+  updated_at: string;
+}
+
+export interface AdminSubmissionRow {
+  id: number;
+  handle: string;
+  problem: string;
+  problem_title: string;
+  contest: string | null;
+  kind: Submission["kind"];
+  status: Submission["status"];
+  verdict: Verdict | null;
+  score: number | null;
+  attempt: number;
+  created_at: string;
+  judged_at: string | null;
+}
+
+export interface AdminUserRow {
+  handle: string;
+  email: string;
+  role: Role;
+  rating: number;
+  banned: boolean;
+  submissions: number;
   created_at: string;
 }

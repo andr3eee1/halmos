@@ -49,6 +49,9 @@ struct ProofCheckIn {
   std::vector<Binding> params;  // instance parameters: constants everywhere
   uint64_t seed = 0;
   int64_t budget = 4000000;  // expression evaluations; then human review
+  // Lines a reviewer accepted: steps there that would go to review count as
+  // verified instead.
+  std::vector<int> accepted_lines;
 };
 
 struct ProofCheckOut {

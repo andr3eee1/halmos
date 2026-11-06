@@ -1,7 +1,10 @@
 import { Link, useParams } from "react-router-dom";
 
-import type { Submission } from "@/api";
+import type { ProofReport as Report, Submission } from "@/api";
+import { isStaff, useAuth } from "@/auth";
 import { Panel, Status, Tex, VerdictBadge, useApi } from "@/components/common";
+import { ProofReport } from "@/components/ProofReport";
+import { Button } from "@/components/ui/button";
 import { useLiveEvents } from "@/events";
 import { formatDateTime } from "@/format";
 import { previewExpression } from "@/mathexpr";
@@ -55,6 +58,7 @@ function Details({ s }: { s: Submission }) {
 
 export function SubmissionPage() {
   const { id = "" } = useParams();
+  const { user } = useAuth();
   const loaded = useApi<{ submission: Submission }>(`/submissions/${id}`);
   useLiveEvents((e) => {
     if (e.type === "verdict" && String(e.submission_id) === id) {
@@ -72,9 +76,26 @@ export function SubmissionPage() {
   const preview =
     s.kind === "checkpoint" && s.payload ? previewExpression(s.payload) : null;
   const problemHref = `/problems/${s.problem}${s.contest ? `?contest=${s.contest}` : ""}`;
+  // Proofs carry the engine's per-line report in details.
+  const report =
+    s.kind === "proof" && s.details?.engine === "proof/1"
+      ? (s.details as unknown as Report)
+      : null;
 
   return (
-    <Panel title={`Submission #${s.id}`} actions={<VerdictBadge s={s} />}>
+    <Panel
+      title={`Submission #${s.id}`}
+      actions={
+        <>
+          {isStaff(user) && s.kind === "proof" && (
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/admin/review/${s.id}`}>Review</Link>
+            </Button>
+          )}
+          <VerdictBadge s={s} />
+        </>
+      }
+    >
       <div className="grid gap-6">
         <dl className="grid grid-cols-[110px_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">Problem</dt>
@@ -118,10 +139,17 @@ export function SubmissionPage() {
               <Tex latex={preview.latex} display />
             </div>
           )}
-          {!photoOnly && (
-            <pre className="bg-muted/40 overflow-x-auto rounded-md border px-3 py-2 font-mono text-sm whitespace-pre-wrap">
-              {s.payload}
-            </pre>
+          {report?.steps && s.payload ? (
+            <ProofReport source={s.payload} report={report} />
+          ) : (
+            !photoOnly && (
+              <pre className="bg-muted/40 overflow-x-auto rounded-md border px-3 py-2 font-mono text-sm whitespace-pre-wrap">
+                {s.payload}
+              </pre>
+            )
+          )}
+          {report && !report.steps && (
+            <ProofReport source={s.payload ?? ""} report={report} />
           )}
           {photos.length > 0 && (
             <ul

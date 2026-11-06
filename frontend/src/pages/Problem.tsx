@@ -26,6 +26,12 @@ import {
   VerdictBadge,
   useApi,
 } from "@/components/common";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -220,7 +226,10 @@ export function ProblemPage() {
                 )}
               </p>
             ) : p.kind === "proof" ? (
-              <ProofForm onSubmit={submitProof} />
+              <ProofForm
+                onSubmit={submitProof}
+                autoChecked={!!p.auto_checked}
+              />
             ) : (
               <AnswerForm
                 onSubmit={(payload) => submit({ kind: "answer", payload })}
@@ -293,8 +302,10 @@ interface PickedPhoto {
 // phone, "Take photo" opens the camera directly.
 function ProofForm({
   onSubmit,
+  autoChecked,
 }: {
   onSubmit: (payload: string, photos: Blob[]) => Promise<void>;
+  autoChecked: boolean;
 }) {
   const [text, setText] = useState("");
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
@@ -353,6 +364,7 @@ function ProofForm({
 
   return (
     <form className="grid gap-3" onSubmit={handle}>
+      {autoChecked && <ProofGuide />}
       <Textarea
         name="proof"
         rows={8}
@@ -437,8 +449,10 @@ function ProofForm({
         {busy ? "Uploading…" : "Submit proof"}
       </Button>
       <p className="text-muted-foreground text-xs">
-        Up to {MAX_PHOTOS} photos. Location data is removed from every photo.
-        Proofs are queued for review.
+        Up to {MAX_PHOTOS} photos. Location data is removed from every photo.{" "}
+        {autoChecked
+          ? "Typed proofs are checked line by line; photos and anything the judge cannot settle go to a reviewer."
+          : "Proofs are queued for review."}
       </p>
       <ErrorText error={error} />
     </form>
@@ -552,5 +566,62 @@ function SubmissionList({ subs }: { subs: Submission[] }) {
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+const GUIDE_EN = `Let $x$ with $x^2 - 5x + 6 = 0$.
+Then $(x - 2)(x - 3) = 0$.
+Case 1: $x - 2 = 0$, so $x = 2$.
+Case 2: $x - 3 = 0$, so $x = 3$.
+In both cases $x = 2$ or $x = 3$.`;
+
+const GUIDE_RO = `Fie $x$ cu $x^2 - 5x + 6 = 0$.
+Atunci $(x - 2)(x - 3) = 0$.
+Cazul 1: $x - 2 = 0$, deci $x = 2$.
+Cazul 2: $x - 3 = 0$, deci $x = 3$.
+În ambele cazuri $x = 2$ sau $x = 3$.`;
+
+// How to write a proof the judge can check (docs/proof-engine.md).
+function ProofGuide() {
+  return (
+    <Accordion type="single" collapsible className="rounded-md border px-4">
+      <AccordionItem value="guide" className="border-b-0">
+        <AccordionTrigger className="py-3 hover:no-underline">
+          How typed proofs are checked
+        </AccordionTrigger>
+        <AccordionContent className="text-muted-foreground grid gap-3">
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              Put math between <code className="font-mono">$…$</code>, one step
+              per line. Chains like{" "}
+              <code className="font-mono">$a = b = c$</code> are checked link by
+              link.
+            </li>
+            <li>
+              Join steps with ordinary words: Let, Then, So, Hence, or{" "}
+              <code className="font-mono">=&gt;</code>. Romanian works too: Fie,
+              Atunci, Deci, Rezultă.
+            </li>
+            <li>
+              For cases, start lines with “Case 1:”, “Case 2:” and finish with
+              “In both cases …”. Write the conclusion out: the proof must state
+              the goal.
+            </li>
+            <li>
+              A wrong step is shown with numbers that break it. Steps the judge
+              cannot check go to a reviewer instead of costing points.
+            </li>
+          </ul>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <pre className="bg-muted/40 overflow-x-auto rounded-md border px-3 py-2 font-mono text-xs">
+              {GUIDE_EN}
+            </pre>
+            <pre className="bg-muted/40 overflow-x-auto rounded-md border px-3 py-2 font-mono text-xs">
+              {GUIDE_RO}
+            </pre>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
   );
 }

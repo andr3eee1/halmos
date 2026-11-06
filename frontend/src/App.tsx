@@ -7,7 +7,16 @@ import { Qed, UserLink } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/theme";
-import { AdminPage } from "@/pages/Admin";
+import { AdminLayout } from "@/pages/admin/AdminLayout";
+import { ContestEditPage } from "@/pages/admin/ContestEdit";
+import { AdminContestsPage } from "@/pages/admin/Contests";
+import { AdminOverviewPage } from "@/pages/admin/Overview";
+import { PlagiarismPage } from "@/pages/admin/Plagiarism";
+import { ProblemEditPage } from "@/pages/admin/ProblemEdit";
+import { AdminProblemsPage } from "@/pages/admin/Problems";
+import { ReviewDetailPage, ReviewQueuePage } from "@/pages/admin/Review";
+import { AdminSubmissionsPage } from "@/pages/admin/Submissions";
+import { AdminUsersPage } from "@/pages/admin/Users";
 import { LoginPage, RegisterPage } from "@/pages/Auth";
 import { ContestPage } from "@/pages/Contest";
 import { ContestsPage } from "@/pages/Contests";
@@ -178,7 +187,20 @@ export function App() {
           <Route path="/leaderboard" element={<LeaderboardPage />} />
           <Route path="/users/:handle" element={<ProfilePage />} />
           <Route path="/submissions/:id" element={<SubmissionPage />} />
-          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<AdminOverviewPage />} />
+            <Route path="problems" element={<AdminProblemsPage />} />
+            <Route path="problems/new" element={<ProblemEditPage />} />
+            <Route path="problems/:slug" element={<ProblemEditPage />} />
+            <Route path="contests" element={<AdminContestsPage />} />
+            <Route path="contests/new" element={<ContestEditPage />} />
+            <Route path="contests/:slug" element={<ContestEditPage />} />
+            <Route path="submissions" element={<AdminSubmissionsPage />} />
+            <Route path="review" element={<ReviewQueuePage />} />
+            <Route path="review/:id" element={<ReviewDetailPage />} />
+            <Route path="plagiarism" element={<PlagiarismPage />} />
+            <Route path="users" element={<AdminUsersPage />} />
+          </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>

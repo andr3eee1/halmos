@@ -27,6 +27,13 @@ struct JudgeIn {
   bool proof_strict = false;
   int proof_max_step = 40;
   std::vector<ProofMilestone> milestones;
+  // proof: the latest reviewer decision (proof_reviews), if any. Accepted
+  // lines count as verified; a verdict overrides the engine's.
+  std::vector<int> accepted_lines;
+  std::string review_verdict;  // empty = no grade
+  int review_score = 0;
+  std::string review_note;
+  std::string reviewer;  // handle
 };
 
 struct JudgeOut {

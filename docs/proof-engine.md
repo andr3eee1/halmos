@@ -1,14 +1,12 @@
 # Proof engine, v1: the algebra spine
 
-Status: steps 1 (parsing) and 2 (judging) are implemented.
+Status: v1 is implemented, in all three steps.
 - Engine: `engine-cpp/src/proof_parse.*`, `proof_check.*` and the statement
   grammar in `expr.*`.
-- Database: migration `003_proof_engine.sql`.
+- Database: migrations `003_proof_engine.sql` and `004_proof_reviews.sql`.
 - CLI: `halmosd parse-proof` and `check-proof`.
-
-Step 3 is not started: the admin proof setup screen, the per-line report on
-the submission page and the Review tab. Until then, proof settings are set
-through the admin API.
+- UI: the admin panel (`frontend/src/pages/admin/`), the per-line report
+  (`components/ProofReport.tsx`) and the format guide on the problem page.
 
 This spec covers the first slice of automatic proof judging. A contestant
 types a proof in English or Romanian with math between dollar signs.
@@ -184,7 +182,8 @@ should lower it, and 0 turns the check off.
 
 ## 5. Problem setup
 
-New fields on proof problems (admin API; the admin screen is step 3):
+New fields on proof problems, set under **Checking** on the problem's admin
+page (or through the admin API):
 
 | Field | Example | Meaning |
 |---|---|---|
@@ -264,20 +263,26 @@ points):
 }
 ```
 
-### Review (step 3)
+### Review
 
-The admin page gets a **Review** tab listing proofs with status `review`. A
-reviewer sees the proof, the engine's per-line report with flagged lines
-highlighted, and the milestones found so far. They then either:
+The admin panel's **Review** section lists proofs with status `review`,
+oldest first. A reviewer (setter or admin) opens one and sees the proof (or
+its photos) and the engine's per-line report, with flagged lines highlighted
+and the milestones found so far. They then either:
 
-- **accept the flagged step(s)**: the engine reruns, treating those lines as
-  verified, or
-- **grade directly**: they set the verdict and score, with a note.
+- **accept flagged lines**: the judge re-checks the proof, treating steps on
+  those lines as verified (tactic `accepted`), or
+- **grade directly**: a verdict and score, with an optional note to the
+  contestant. The judge still writes its report, and the grade replaces its
+  verdict.
 
-Both paths write a new verdict attempt, so the existing stale-attempt
-protection applies. Admins can already rejudge a proof in review through
-`POST /api/v1/admin/submissions/{id}/rejudge`, for example after fixing its
-problem's proof spec.
+Each decision is a row in `proof_reviews` (`POST /api/v1/admin/reviews/{id}`).
+Accepted lines accumulate. The judge applies the latest decision on every
+later attempt, so a rejudge keeps a reviewer's grade, and verdicts are still
+written only by the judge. The report then carries
+`"review": {"by", "verdict", "score", "note"}`, which the submission page
+shows. Admins can rejudge single submissions, a selection, or every
+submission of a problem, for example after fixing its proof spec.
 
 ## 7. Worked example
 
@@ -318,7 +323,7 @@ printf '%s\n' 'Atunci $(x - 2)(x - 3) = 0$.' 'Deci $x = 2$ sau $x = 3$.' \
 | Judge dispatch | `judge.cpp`: `SUB_PROOF` → `judge_proof`; `db.cpp` loads the proof spec and milestones and records reviews |
 | Schema | migration `003_proof_engine.sql`: verdict codes `unproven_goal`, `domain_error`; status `review`; `problems.proof_spec`, `proof_scoring`, `proof_max_step`; table `proof_reports` |
 | API | proof fields on admin problem endpoints; typed proofs on problems with a spec are queued for the judge, others go straight to `review`; contestants see `auto_checked` but not milestones |
-| UI (step 3) | admin proof setup and milestone editor; per-line report on the submission page; Review tab; a short format guide with EN and RO examples next to the proof box |
+| UI | `pages/admin/`: problem editor with proof setup and milestones, Review queue and review screen; `components/ProofReport.tsx` on the submission page; a format guide with EN and RO examples next to the proof box |
 
 ## 9. Delivery plan
 
@@ -327,7 +332,8 @@ printf '%s\n' 'Atunci $(x - 2)(x - 3) = 0$.' 'Deci $x = 2$ sau $x = 3$.' \
 2. **Judge** (done). Cascade, second prime, counterexample search, step size,
    verdicts and scoring policies, migration 003, proof claiming,
    `halmosd check-proof`.
-3. **Product.** Admin proof setup and milestones, per-line report, Review
-   tab, format guide. Browser tests.
+3. **Product** (done). Admin proof setup and milestones, per-line report,
+   Review queue with accept and grade (migration 004), format guide.
+   Browser tests.
 
 Each step is one pull request and ships with tests.
