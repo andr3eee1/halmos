@@ -61,6 +61,8 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
   time_limit: "Time limit",
   plagiarism: "Plagiarism",
   judge_error: "Judge error",
+  unproven_goal: "Unproven goal",
+  domain_error: "Domain error",
 };
 
 export function signed(n: number): string {

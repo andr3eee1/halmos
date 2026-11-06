@@ -288,8 +288,9 @@ SELECT u.id, p.id, 'proof', '[1 photo attached]'
   FROM users u, problems p WHERE u.handle = 'noether' AND p.slug = 'modular-tower';
 INSERT INTO submission_attachments (submission_id, ordinal, content_type, byte_size,
                                     width, height, sha256, storage_key)
-SELECT id, 1, 'image/jpeg', 1234, 1200, 1600, sha256('page'::bytea), 'sub/' || id || '/1-abc.jpg'
-  FROM submissions WHERE kind = 'proof';
+SELECT s.id, 1, 'image/jpeg', 1234, 1200, 1600, sha256('page'::bytea), 'sub/' || s.id || '/1-abc.jpg'
+  FROM submissions s JOIN users u ON u.id = s.user_id
+ WHERE s.kind = 'proof' AND u.handle = 'noether';
 
 -- Only sanitised JPEG/PNG may be recorded.
 SELECT smoke_expect($q$
@@ -312,6 +313,75 @@ BEGIN
             JOIN users u ON u.id = s.user_id
            WHERE u.handle = 'noether') = 1,
     'the judge can read proof photos for future grading';
+END
+$$;
+RESET ROLE;
+
+-- ------------------------------------------------------- proof engine
+
+SET LOCAL ROLE halmos_api;
+-- A proof spec belongs on proof problems only, and it needs a goal.
+SELECT smoke_expect($q$
+  UPDATE problems SET proof_spec = '{"goal":"x = 1"}' WHERE slug = 'modular-tower'
+$q$, '23514');
+INSERT INTO problems (slug, title, statement_typst, kind, proof_spec)
+VALUES ('smoke-proof', 'Roots', 'Solve $x^2 - 5x + 6 = 0$.', 'proof',
+        '{"hypotheses":["x^2 - 5x + 6 = 0"],"goal":"x = 2 or x = 3"}');
+SELECT smoke_expect($q$
+  UPDATE problems SET proof_spec = '{"hypotheses":[]}' WHERE slug = 'smoke-proof'
+$q$, '23514');
+DO $$
+BEGIN
+  ASSERT (SELECT proof_scoring::text || '/' || proof_max_step FROM problems
+           WHERE slug = 'smoke-proof') = 'milestones/40',
+    'proof problems default to milestone scoring and a step limit of 40';
+END
+$$;
+INSERT INTO submissions (user_id, problem_id, kind, payload)
+SELECT u.id, p.id, 'proof', 'Then $x = 2$.'
+  FROM users u, problems p WHERE u.handle = 'noether' AND p.slug = 'smoke-proof';
+-- Reports come from the judge only.
+SELECT smoke_expect($q$
+  INSERT INTO proof_reports (submission_id, report, engine_version)
+  SELECT id, '{}', 'x' FROM submissions LIMIT 1
+$q$, '42501');
+RESET ROLE;
+
+SET LOCAL ROLE halmos_judge;
+UPDATE submissions s SET status = 'review'
+  FROM problems p WHERE p.id = s.problem_id AND p.slug = 'smoke-proof';
+INSERT INTO proof_reports (submission_id, report, engine_version)
+SELECT s.id, '{"engine":"proof/1"}', 'halmosd/test'
+  FROM submissions s JOIN problems p ON p.id = s.problem_id WHERE p.slug = 'smoke-proof';
+RESET ROLE;
+
+SET LOCAL ROLE halmos_api;
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM proof_reports r
+            JOIN submissions s ON s.id = r.submission_id
+           WHERE s.status = 'review') = 1,
+    'the API reads the report of a proof in review';
+END
+$$;
+RESET ROLE;
+
+SET LOCAL ROLE halmos_judge;
+-- The new proof verdicts score zero, like every verdict but halmos/partial.
+SELECT smoke_expect($q$
+  INSERT INTO verdicts (submission_id, attempt, verdict, score, judge_host, engine_version)
+  SELECT s.id, 1, 'domain_error', 2, 'h', 'v'
+    FROM submissions s JOIN problems p ON p.id = s.problem_id WHERE p.slug = 'smoke-proof'
+$q$, '23514');
+INSERT INTO verdicts (submission_id, attempt, verdict, score, judge_host, engine_version)
+SELECT s.id, 1, 'unproven_goal', 0, 'h', 'v'
+  FROM submissions s JOIN problems p ON p.id = s.problem_id WHERE p.slug = 'smoke-proof';
+DO $$
+BEGIN
+  ASSERT (SELECT s.status::text || '/' || s.verdict FROM submissions s
+            JOIN problems p ON p.id = s.problem_id WHERE p.slug = 'smoke-proof')
+         = 'judged/unproven_goal',
+    'a proof verdict moves the submission from review to judged';
 END
 $$;
 RESET ROLE;

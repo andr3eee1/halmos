@@ -109,7 +109,7 @@ func (s *Server) finalizeDue(ctx context.Context) {
 func (s *Server) requeueStale(ctx context.Context) {
 	rows, err := s.db.Query(ctx, `
 		SELECT id FROM submissions
-		 WHERE status = 'queued' AND kind <> 'proof' AND created_at < now() - interval '2 minutes'
+		 WHERE status = 'queued' AND created_at < now() - interval '2 minutes'
 		 ORDER BY id LIMIT 500`)
 	if err != nil {
 		s.log.Error("requeue scan", "err", err)

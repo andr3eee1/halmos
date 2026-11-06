@@ -100,6 +100,9 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 		if body.Checkpoint <= 0 {
 			return errBadRequest("checkpoint ordinal is required")
 		}
+		if p.Kind == "proof" {
+			return errBadRequest("proof problems take proofs; their checkpoints are milestones")
+		}
 	default:
 		return errBadRequest("kind must be answer, checkpoint or proof")
 	}
@@ -156,14 +159,13 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 
+	// Proofs get the instance too: a proof spec may use the parameters.
 	var instanceID, checkpointID *int64
-	if kind != "proof" {
-		id, _, err := s.instance(ctx, p, u.ID)
-		if err != nil {
-			return err
-		}
-		instanceID = &id
+	instID, _, err := s.instance(ctx, p, u.ID)
+	if err != nil {
+		return err
 	}
+	instanceID = &instID
 	if kind == "checkpoint" {
 		var id int64
 		err := s.db.QueryRow(ctx,
@@ -200,6 +202,16 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return pgError(err)
 	}
+	// A typed proof on a problem with a proof spec goes to the judge; any other
+	// proof (photos only, or no spec) waits for a person.
+	judge := kind != "proof" || (p.ProofSpec != nil && strings.Contains(payload, "$"))
+	status := "queued"
+	if !judge {
+		status = "review"
+		if _, err := tx.Exec(ctx, `UPDATE submissions SET status = 'review' WHERE id = $1`, id); err != nil {
+			return err
+		}
+	}
 	written, err := s.savePhotos(ctx, tx, id, processed)
 	if err != nil {
 		removeFiles(written)
@@ -209,11 +221,11 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 		removeFiles(written)
 		return err
 	}
-	if kind != "proof" {
+	if judge {
 		s.enqueue(ctx, id)
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"submission": map[string]any{
-		"id": id, "kind": kind, "status": "queued", "created_at": created,
+		"id": id, "kind": kind, "status": status, "created_at": created,
 		"photos": len(processed),
 	}})
 	return nil
@@ -240,13 +252,17 @@ type submissionOut struct {
 const submissionSelect = `
 	SELECT s.id, u.handle, p.slug, c.slug, k.ordinal, s.kind::text, s.payload,
 	       s.status::text, s.verdict::text,
-	       s.score, s.latest_attempt, s.created_at, s.judged_at, v.details, s.user_id
+	       s.score, s.latest_attempt, s.created_at, s.judged_at,
+	       CASE WHEN s.status = 'review' THEN pr.report ELSE v.details END, s.user_id
 	  FROM submissions s
 	  JOIN users u ON u.id = s.user_id
 	  JOIN problems p ON p.id = s.problem_id
 	  LEFT JOIN contests c ON c.id = s.contest_id
 	  LEFT JOIN problem_checkpoints k ON k.id = s.checkpoint_id
-	  LEFT JOIN verdicts v ON v.submission_id = s.id AND v.attempt = s.latest_attempt`
+	  LEFT JOIN verdicts v ON v.submission_id = s.id AND v.attempt = s.latest_attempt
+	  -- The engine's report for a proof in review.
+	  LEFT JOIN LATERAL (SELECT report FROM proof_reports
+	                      WHERE submission_id = s.id ORDER BY id DESC LIMIT 1) pr ON true`
 
 func scanSubmission(row pgx.Row) (*submissionOut, int64, error) {
 	o := &submissionOut{}

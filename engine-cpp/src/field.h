@@ -64,6 +64,15 @@ inline uint64_t mpow(uint64_t b, uint64_t e, uint64_t m) {
   return r;
 }
 
+// Inverse in Z_m for prime m (a != 0 mod m).
+inline uint64_t minv(uint64_t a, uint64_t m) {
+  return mpow(a, m - 2, m);
+}
+
+// Second prime for proof checking: a step must hold modulo both P and P2, so
+// inputs crafted to vanish modulo one prime (1000000007*x = 0) do not pass.
+constexpr uint64_t P2 = 998244353ULL;
+
 // Signed integer reduced into [0,m).
 inline uint64_t mred(int64_t v, uint64_t m) {
   int64_t r = v % (int64_t)m;

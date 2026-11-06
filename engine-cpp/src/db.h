@@ -56,6 +56,9 @@ int db_load(Db& d, const Claim& c, JudgeIn& in, std::string& err);
 bool db_record(Db& d, const Claim& c, const JudgeOut& o,
                const std::string& host, const std::string& version,
                std::string& err);
+// Moves a claimed proof to the review queue and stores the engine's report.
+bool db_record_review(Db& d, const Claim& c, const JudgeOut& o,
+                      const std::string& version, std::string& err);
 bool db_plag_candidates(Db& d, const Claim& c, int window,
                         std::vector<std::pair<int64_t, std::string>>& out,
                         std::string& err);

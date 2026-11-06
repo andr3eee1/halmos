@@ -18,6 +18,8 @@
 //     Print the surface tree of an expression.
 // halmosd parse-proof < PROOF
 //     Print the proof graph of a typed proof read from stdin, as JSON.
+// halmosd check-proof SPEC [MILESTONES] < PROOF
+//     Check a typed proof read from stdin and print the verdict and report.
 // halmosd ted TREE_A TREE_B
 //     Zhang-Shasha distance of two S-expressions.
 #include <unistd.h>
@@ -238,17 +240,25 @@ static int process(Db& db, Rq& rq, const Cfg& c, int64_t id) {
     in.trials = c.trials;
     out = judge_run(in);
   }
-  if (!db_record(db, cl, out, c.host, ENGINE_VERSION, err)) {
-    logj("error", "record verdict for %lld: %s", (long long)id, err.c_str());
+  bool recorded = out.review
+                      ? db_record_review(db, cl, out, ENGINE_VERSION, err)
+                      : db_record(db, cl, out, c.host, ENGINE_VERSION, err);
+  if (!recorded) {
+    logj("error", "record result for %lld: %s", (long long)id, err.c_str());
     std::string e2;
     if (!db_release(db, id, e2)) {
       logj("error", "release %lld: %s", (long long)id, e2.c_str());
     }
     return -1;
   }
-  logj("info", "submission %lld attempt %d: %s %d/7 (%lld us)", (long long)id,
-       cl.latest_attempt + 1, out.verdict.c_str(), out.score,
-       (long long)out.cpu_us);
+  if (out.review) {
+    logj("info", "submission %lld: sent to review (%lld us)", (long long)id,
+         (long long)out.cpu_us);
+  } else {
+    logj("info", "submission %lld attempt %d: %s %d/7 (%lld us)", (long long)id,
+         cl.latest_attempt + 1, out.verdict.c_str(), out.score,
+         (long long)out.cpu_us);
+  }
   plagiarism_scan(db, c, cl, out.ast);
   std::string ev =
       "{\"type\":\"verdict\",\"submission_id\":" + std::to_string(cl.id) +
@@ -259,9 +269,11 @@ static int process(Db& db, Rq& rq, const Cfg& c, int64_t id) {
       ",\"checkpoint_id\":" +
       (cl.checkpoint_id < 0 ? std::string("null")
                             : std::to_string(cl.checkpoint_id)) +
-      ",\"attempt\":" + std::to_string(cl.latest_attempt + 1) +
-      ",\"verdict\":" + json_quote(out.verdict) +
-      ",\"score\":" + std::to_string(out.score) + "}";
+      ",\"attempt\":" +
+      std::to_string(cl.latest_attempt + (out.review ? 0 : 1)) +
+      ",\"status\":" + (out.review ? "\"review\"" : "\"judged\"") +
+      ",\"verdict\":" + (out.review ? "null" : json_quote(out.verdict)) +
+      ",\"score\":" + (out.review ? "null" : std::to_string(out.score)) + "}";
   if (!rq_publish(rq, c.events, ev, err)) {
     logj("warn", "publish verdict event: %s", err.c_str());
   }
@@ -450,6 +462,7 @@ static int usage() {
           "       halmosd check MASTER CANDIDATE [VAR,VAR...] [PARAMS_JSON]\n"
           "       halmosd parse EXPR\n"
           "       halmosd parse-proof < PROOF\n"
+          "       halmosd check-proof SPEC_JSON [MILESTONES_JSON] < PROOF\n"
           "       halmosd ted TREE_A TREE_B\n");
   return 2;
 }
@@ -573,6 +586,70 @@ int main(int argc, char** argv) {
     bool ok = proof_parse(text, g);
     printf("%s\n", proof_graph_json(g).c_str());
     return ok ? 0 : 1;
+  }
+  if (cmd == "check-proof" && (argc == 3 || argc == 4)) {
+    // SPEC: {"variables", "hypotheses", "goal"} plus, for this command only,
+    // "scoring" ("milestones" | "strict"), "max_step" and "params".
+    // MILESTONES: [{"ordinal": 1, "relation": "...", "points": 2}, ...].
+    ProofCheckIn pc;
+    JVal spec;
+    if (!proof_spec_from_json(argv[2], pc.spec, err) ||
+        !json_parse(argv[2], spec, err)) {
+      fprintf(stderr, "spec: %s\n", err.c_str());
+      return 2;
+    }
+    const JVal* scoring = json_get(spec, "scoring");
+    pc.spec.strict = scoring && scoring->t == J_STR && scoring->s == "strict";
+    const JVal* max_step = json_get(spec, "max_step");
+    int64_t ms;
+    if (max_step && json_int(*max_step, ms)) {
+      pc.spec.max_step = (int)ms;
+    }
+    const JVal* params = json_get(spec, "params");
+    if (params && params->t == J_OBJ) {
+      for (auto& kv : params->obj) {
+        int64_t v;
+        if (json_int(kv.second, v)) {
+          pc.params.push_back({kv.first, v});
+        }
+      }
+    }
+    if (argc == 4) {
+      JVal arr;
+      if (!json_parse(argv[3], arr, err) || arr.t != J_ARR) {
+        fprintf(stderr, "milestones: expected a JSON array\n");
+        return 2;
+      }
+      for (auto& m : arr.arr) {
+        const JVal* o = json_get(m, "ordinal");
+        const JVal* r = json_get(m, "relation");
+        const JVal* p = json_get(m, "points");
+        int64_t ov, pv;
+        if (!o || !r || !p || r->t != J_STR || !json_int(*o, ov) ||
+            !json_int(*p, pv)) {
+          fprintf(stderr, "milestones: need ordinal, relation, points\n");
+          return 2;
+        }
+        pc.milestones.push_back({(int)ov, r->s, (int)pv});
+      }
+    }
+    char buf[4096];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof buf, stdin)) > 0) {
+      pc.text.append(buf, got);
+    }
+    pc.seed = 0x68616c6d6f73ULL;
+    const JVal* seed = json_get(spec, "seed");
+    int64_t sv;
+    if (seed && json_int(*seed, sv)) {
+      pc.seed = (uint64_t)sv;
+    }
+    ProofCheckOut o = proof_check(pc);
+    printf("{\"review\":%s,\"verdict\":%s,\"score\":%d,\"report\":%s}\n",
+           o.review ? "true" : "false",
+           o.review ? "null" : json_quote(o.verdict).c_str(), o.score,
+           o.report.c_str());
+    return o.verdict == "halmos" ? 0 : 1;
   }
   if (cmd == "ted" && argc == 4) {
     Tree a, b;

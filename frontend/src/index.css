@@ -238,12 +238,14 @@ h1 .qed {
 .v-partial,
 .v-parse_error,
 .v-time_limit,
-.v-judge_error {
+.v-judge_error,
+.v-unproven_goal {
   color: var(--warn);
 }
 
 .v-wrong_answer,
-.v-plagiarism {
+.v-plagiarism,
+.v-domain_error {
   color: var(--bad);
 }
 

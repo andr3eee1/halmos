@@ -1,0 +1,275 @@
+#include <string>
+
+#include "check.h"
+#include "judge.h"
+#include "proof_check.h"
+
+using namespace hm;
+
+namespace {
+
+struct Run {
+  ProofCheckOut o;
+  std::string report;
+
+  bool has(const std::string& s) const {
+    return report.find(s) != std::string::npos;
+  }
+};
+
+Run check(const std::string& text, std::vector<std::string> hyps,
+          const std::string& goal, std::vector<ProofMilestone> miles = {},
+          bool strict = false, int max_step = 40, int64_t budget = 4000000) {
+  ProofCheckIn in;
+  in.text = text;
+  in.spec.hypotheses = std::move(hyps);
+  in.spec.goal = goal;
+  in.spec.strict = strict;
+  in.spec.max_step = max_step;
+  in.milestones = std::move(miles);
+  in.seed = 42;
+  in.budget = budget;
+  Run r;
+  r.o = proof_check(in);
+  r.report = r.o.report;
+  return r;
+}
+
+const char* kQuadratic =
+    "Fie $x$ cu $x^2 - 5x + 6 = 0$.\n"
+    "Atunci $(x - 2)(x - 3) = 0$.\n"
+    "Cazul 1: $x - 2 = 0$, deci $x = 2$.\n"
+    "Cazul 2: $x - 3 = 0$, deci $x = 3$.\n"
+    "În ambele cazuri $x = 2$ sau $x = 3$. ∎\n";
+
+void test_worked_example() {
+  // Finding one root is worth 3 points.
+  std::vector<ProofMilestone> m = {{1, "x = 2", 3}};
+  Run r = check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3", m);
+  CHECK(!r.o.review);
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK_EQ(r.o.score, 7);
+  CHECK(r.has("\"tactic\":\"rewrite\""));
+  CHECK(r.has("\"milestones\":[{\"ordinal\":1,\"line\":3,\"points\":3}]"));
+  CHECK(r.has("\"goal\":{\"reached\":true}"));
+  CHECK(r.has("\"first_issue\":null"));
+
+  // A wrong value in case 2: x = 3 satisfies the case and breaks "x = 4".
+  std::string bad = kQuadratic;
+  bad.replace(bad.find("deci $x = 3$"), 12, "deci $x = 4$");
+  Run w = check(bad, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3", m);
+  CHECK_EQ(w.o.verdict, std::string("partial"));
+  CHECK_EQ(w.o.score, 3);
+  CHECK(w.has("\"status\":\"wrong\""));
+  CHECK(w.has("\"witness\":{\"x\":\"3\"},\"lhs\":\"3\",\"rhs\":\"4\""));
+  CHECK(w.has("\"first_issue\":{\"line\":4,\"kind\":\"wrong\"}"));
+  // Strict scoring: any error is zero.
+  Run s = check(bad, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3", m, true);
+  CHECK_EQ(s.o.verdict, std::string("wrong_answer"));
+  CHECK_EQ(s.o.score, 0);
+  // Without milestones a broken proof scores zero either way.
+  Run z = check(bad, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
+  CHECK_EQ(z.o.verdict, std::string("wrong_answer"));
+}
+
+void test_identities() {
+  const char* goal = "(a+b)^2 - (a-b)^2 = 4ab";
+  Run r = check(
+      "$(a+b)^2 - (a-b)^2 = (a^2 + 2ab + b^2) - (a^2 - 2ab + b^2) = 4ab$\n", {},
+      goal);
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"identity\""));
+
+  // A false link: (a+b)^2 is not a^2 + b^2; a = b = 1 shows it.
+  Run w = check("$(a+b)^2 = a^2 + b^2$.\n", {}, "(a+b)^2 = a^2 + 2ab + b^2");
+  CHECK_EQ(w.o.verdict, std::string("wrong_answer"));
+  CHECK(
+      w.has("\"witness\":{\"a\":\"1\",\"b\":\"1\"},\"lhs\":\"4\","
+            "\"rhs\":\"2\""));
+
+  // A chain names the link that fails.
+  Run l = check("$(a+b)^2 = a^2 + 2ab + b^2 = a^2 + b^2$.\n", {},
+                "(a+b)^2 = a^2 + 2ab + b^2");
+  CHECK(
+      l.has("\"link\":\"(+ (* 2 a b) (^ a 2) (^ b 2)) = (+ (^ a 2) (^ b "
+            "2))\""));
+
+  // Crafted to vanish modulo 1e9+7 only: the second prime rejects it.
+  Run c = check("$1000000007 x = 0$.\n", {}, "x = x");
+  CHECK_EQ(c.o.verdict, std::string("wrong_answer"));
+
+  // A correct but huge jump goes to review when the limit is small.
+  Run big = check("$(a+b)^3 = a^3 + 3a^2 b + 3a b^2 + b^3$.\n", {},
+                  "(a+b)^3 = a^3 + 3a^2 b + 3a b^2 + b^3", {}, false, 3);
+  CHECK(big.o.review);
+  CHECK(big.has("step too large"));
+}
+
+void test_substitution() {
+  // x + 1/x = 3 gives x^2 + 1/x^2 = 7.
+  Run r = check(
+      "Let $t = x + 1/x$. Then $t = 3$.\n"
+      "So $t^2 = 9$.\n"
+      "But $t^2 = x^2 + 2 + 1/x^2$.\n"
+      "Hence $x^2 + 1/x^2 = 7$.\n",
+      {"x + 1/x = 3"}, "x^2 + 1/x^2 = 7");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"reason\":\"definition of t\""));
+  CHECK(r.has("\"tactic\":\"multiply\""));
+
+  // Adding two equations.
+  Run c = check("Adding them, $2x = 8$, so $x = 4$ and $y = 1$.\n",
+                {"x + y = 5", "x - y = 3"}, "x = 4");
+  CHECK_EQ(c.o.verdict, std::string("halmos"));
+  CHECK(c.has("\"tactic\":\"combination\""));
+}
+
+void test_division() {
+  const char* proof = "Since $x != 0$, dividing gives $y = z$.\n";
+  Run r = check(proof, {"x y = x z", "x != 0"}, "y = z");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"divide\""));
+
+  // Without x != 0 the division is a domain error, with x = 0 as evidence.
+  Run d = check("Dividing by $x$ gives $y = z$.\n", {"x y = x z"}, "y = z");
+  CHECK_EQ(d.o.verdict, std::string("domain_error"));
+  CHECK(d.has("\"status\":\"domain\""));
+  CHECK(d.has("\"witness\":{\"x\":\"0\""));
+
+  // Case split on x = 0 / otherwise makes the division legal.
+  Run c = check(
+      "If $x = 0$ we are done.\n"
+      "Otherwise $x != 0$, so dividing $x^2 = x$ by $x$ gives $x = 1$.\n"
+      "In both cases $x = 0$ or $x = 1$.\n",
+      {"x^2 = x"}, "x = 0 or x = 1");
+  CHECK_EQ(c.o.verdict, std::string("halmos"));
+}
+
+void test_cases() {
+  // x^3 = 19x - 30 holds for x in {2, 3} but is not a constant combination
+  // of the hypothesis: only the case split proves it.
+  Run r = check(
+      "Then $(x - 2)(x - 3) = 0$.\n"
+      "Case 1: $x = 2$. Then $x^3 = 8 = 19x - 30$.\n"
+      "Case 2: $x = 3$. Then $x^3 = 27 = 19x - 30$.\n"
+      "In both cases $x^3 = 19x - 30$.\n",
+      {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"cases\""));
+
+  // One case is not a split. A false conclusion still has a counterexample
+  // (x = 3); a true one goes to review.
+  Run one = check(
+      "Case 1: $x = 2$. Then $x^3 = 8$.\n"
+      "In all cases $x^3 = 8$.\n",
+      {"x^2 - 5x + 6 = 0"}, "x^3 = 8");
+  CHECK_EQ(one.o.verdict, std::string("wrong_answer"));
+  CHECK(one.has("\"witness\":{\"x\":\"3\"}"));
+  Run half = check(
+      "Case 1: $x = 2$. Then $x^3 = 8 = 19x - 30$.\n"
+      "In all cases $x^3 = 19x - 30$.\n",
+      {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30");
+  CHECK(half.o.review);
+  CHECK(half.has("do not visibly cover every possibility"));
+
+  // An impossible case closes itself: x = 4 contradicts the hypothesis.
+  Run imp = check(
+      "Case 1: $x = 4$. Then $x = 7$.\n"
+      "Case 2: $x != 4$.\n",
+      {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
+  CHECK(imp.has("\"tactic\":\"contradiction\""));
+}
+
+void test_outcomes() {
+  // All steps right, goal not reached: milestone points or unproven_goal.
+  // The engine could derive the goal from line 1, but the proof never says
+  // it. Restating a hypothesis earns no milestone, deriving it does.
+  std::vector<ProofMilestone> m = {{1, "(x-2)(x-3) = 0", 2}};
+  Run p = check("Then $(x - 2)(x - 3) = 0$.\n", {"x^2 - 5x + 6 = 0"},
+                "x = 2 or x = 3", m);
+  CHECK_EQ(p.o.verdict, std::string("partial"));
+  CHECK_EQ(p.o.score, 2);
+  Run u = check("Then $(x - 2)(x - 3) = 0$.\n", {"x^2 - 5x + 6 = 0"},
+                "x = 2 or x = 3");
+  CHECK_EQ(u.o.verdict, std::string("unproven_goal"));
+  CHECK_EQ(u.o.score, 0);
+
+  // Inequalities are not checked yet.
+  Run ineq = check("Then $x^2 + 1 > 0$.\n", {}, "x = x");
+  CHECK(ineq.o.review);
+  CHECK(ineq.has("inequalities are not checked automatically yet"));
+
+  // An assumption the problem does not give.
+  Run as = check("Presupunem că $x = 5$.\n", {"x^2 = 4"}, "x = 2 or x = -2");
+  CHECK(as.o.review);
+  CHECK(as.has("assumes something the problem does not give"));
+
+  // Unknown variables and malformed math are parse errors.
+  Run unk = check("Then $y = 2$.\n", {"x = 2"}, "x = 2");
+  CHECK_EQ(unk.o.verdict, std::string("parse_error"));
+  CHECK(unk.has("unknown variable 'y'"));
+  Run bad = check("Then $x = = 2$.\n", {"x = 2"}, "x = 2");
+  CHECK_EQ(bad.o.verdict, std::string("parse_error"));
+  CHECK(bad.has("\"first_issue\":{\"line\":1,\"kind\":\"parse\""));
+
+  // A review does not hide a later error from the reviewer.
+  Run later = check("Then $x > 0$.\nSo $x = 3$.\n", {"x = 2"}, "x = 2");
+  CHECK(later.o.review);
+  CHECK(later.has("\"status\":\"wrong\""));
+
+  // Out of budget: review, never a verdict about the proof.
+  Run cheap = check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3", {},
+                    false, 40, 200);
+  CHECK(cheap.o.review);
+  CHECK(cheap.has("\"budget_exhausted\":true"));
+
+  // Misconfigured problems are judge errors.
+  CHECK_EQ(check("$x = 1$\n", {"x ="}, "x = 1").o.verdict,
+           std::string("judge_error"));
+  CHECK_EQ(check("$x = 1$\n", {}, "x > 1").o.verdict,
+           std::string("judge_error"));
+
+  // Determinism: same input, same report.
+  CHECK_EQ(check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3").report,
+           check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3").report);
+}
+
+void test_judge_proofs() {
+  JudgeIn in;
+  in.kind = SUB_PROOF;
+  in.payload = kQuadratic;
+  // No spec: a person grades it.
+  JudgeOut o = judge_run(in);
+  CHECK(o.review);
+  CHECK(o.details.find("no automatic proof checking") != std::string::npos);
+  in.proof_spec_json =
+      "{\"variables\":[\"x\"],\"hypotheses\":[\"x^2 - 5x + 6 = 0\"],"
+      "\"goal\":\"x = 2 or x = 3\"}";
+  o = judge_run(in);
+  CHECK(!o.review);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  // Photos only: nothing typed to check.
+  in.payload = "[2 photos attached]";
+  CHECK(judge_run(in).review);
+  // Instance parameters are constants in the spec and the proof.
+  in.proof_spec_json =
+      "{\"hypotheses\":[\"x + a = 10\"],\"goal\":\"x = 10 - a\"}";
+  in.params_json = "{\"a\":3}";
+  in.payload = "So $x = 7$.\n";
+  o = judge_run(in);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  in.proof_spec_json = "{\"goal\":5}";
+  CHECK_EQ(judge_run(in).verdict, std::string("judge_error"));
+}
+
+}  // namespace
+
+void test_check() {
+  test_worked_example();
+  test_identities();
+  test_substitution();
+  test_division();
+  test_cases();
+  test_outcomes();
+  test_judge_proofs();
+}

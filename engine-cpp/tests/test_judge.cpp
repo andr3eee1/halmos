@@ -102,7 +102,8 @@ void test_judge() {
   JudgeIn proof;
   proof.kind = SUB_PROOF;
   proof.payload = "Suppose not.";
-  CHECK_EQ(judge_run(proof).verdict, std::string("judge_error"));
+  // No proof spec: the proof goes to human review (see test_check.cpp).
+  CHECK(judge_run(proof).review);
   CHECK_EQ(sub_kind_from("answer"), (int)SUB_ANSWER);
   CHECK_EQ(sub_kind_from("checkpoint"), (int)SUB_CHECKPOINT);
   CHECK_EQ(sub_kind_from("proof"), (int)SUB_PROOF);

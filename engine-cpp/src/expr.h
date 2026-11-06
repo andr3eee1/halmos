@@ -71,6 +71,10 @@ bool expr_check_exponents(const Expr& e, std::string& err);
 // Evaluates at one point. degenerate=true means undefined there (x/0, 0^(-k)).
 bool expr_eval(const Expr& e, const std::vector<VarVal>& vals, uint64_t& out,
                bool& degenerate, std::string& err);
+// The same in F_p for any prime p < 2^32; VarVal::f is taken mod p and
+// VarVal::x mod p-1. expr_eval is expr_eval_mod with p = 1e9+7.
+bool expr_eval_mod(const Expr& e, const std::vector<VarVal>& vals, uint64_t p,
+                   uint64_t& out, bool& degenerate, std::string& err);
 
 // ------------------------------------------------------------- statements
 

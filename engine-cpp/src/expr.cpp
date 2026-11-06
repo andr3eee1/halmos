@@ -570,6 +570,7 @@ bool expr_check_exponents(const Expr& e, std::string& err) {
 struct EC {
   const Expr* e;
   const std::vector<VarVal>* v;
+  uint64_t p;  // modulus; exponents live in Z_(p-1)
   bool degenerate;
   std::string err;
 };
@@ -602,7 +603,7 @@ static bool ev_exp(EC& c, int id, uint64_t& out) {
         c.err = kDecimalInExponent;
         return false;
       }
-      out = lit_mod(x.text, Q);
+      out = lit_mod(x.text, c.p - 1);
       return true;
     case N_VAR: {
       const VarVal* v = lookup(c, x.text);
@@ -618,7 +619,7 @@ static bool ev_exp(EC& c, int id, uint64_t& out) {
         if (!ev_exp(c, k, t)) {
           return false;
         }
-        s = madd(s, t, Q);
+        s = madd(s, t, c.p - 1);
       }
       out = s;
       return true;
@@ -629,7 +630,7 @@ static bool ev_exp(EC& c, int id, uint64_t& out) {
         if (!ev_exp(c, k, t)) {
           return false;
         }
-        s = mmul(s, t, Q);
+        s = mmul(s, t, c.p - 1);
       }
       out = s;
       return true;
@@ -639,7 +640,7 @@ static bool ev_exp(EC& c, int id, uint64_t& out) {
       if (!ev_exp(c, x.kids[0], a) || !ev_exp(c, x.kids[1], b)) {
         return false;
       }
-      out = msub(a, b, Q);
+      out = msub(a, b, c.p - 1);
       return true;
     }
     case N_NEG: {
@@ -647,7 +648,7 @@ static bool ev_exp(EC& c, int id, uint64_t& out) {
       if (!ev_exp(c, x.kids[0], a)) {
         return false;
       }
-      out = msub(0, a, Q);
+      out = msub(0, a, c.p - 1);
       return true;
     }
     case N_DIV:
@@ -663,7 +664,7 @@ static bool ev_exp(EC& c, int id, uint64_t& out) {
       if (!ev_exp(c, x.kids[0], b)) {
         return false;
       }
-      out = mpow(b, (uint64_t)k, Q);
+      out = mpow(b, (uint64_t)k, c.p - 1);
       return true;
     }
   }
@@ -676,9 +677,9 @@ static bool ev(EC& c, int id, uint64_t& out) {
   switch (x.k) {
     case N_NUM: {
       size_t dot = x.text.find('.');
-      out = lit_mod(x.text, P);
+      out = lit_mod(x.text, c.p);
       if (dot != std::string::npos) {
-        out = fmul(out, finv(fpow(10, x.text.size() - dot - 1)));
+        out = mmul(out, minv(mpow(10, x.text.size() - dot - 1, c.p), c.p), c.p);
       }
       return true;
     }
@@ -696,7 +697,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
         if (!ev(c, k, t)) {
           return false;
         }
-        s = fadd(s, t);
+        s = madd(s, t, c.p);
       }
       out = s;
       return true;
@@ -707,7 +708,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
         if (!ev(c, k, t)) {
           return false;
         }
-        s = fmul(s, t);
+        s = mmul(s, t, c.p);
       }
       out = s;
       return true;
@@ -717,7 +718,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
       if (!ev(c, x.kids[0], a) || !ev(c, x.kids[1], b)) {
         return false;
       }
-      out = fsub(a, b);
+      out = msub(a, b, c.p);
       return true;
     }
     case N_NEG: {
@@ -725,7 +726,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
       if (!ev(c, x.kids[0], a)) {
         return false;
       }
-      out = fsub(0, a);
+      out = msub(0, a, c.p);
       return true;
     }
     case N_DIV: {
@@ -738,7 +739,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
         out = 0;
         return true;
       }
-      out = fmul(a, finv(b));
+      out = mmul(a, minv(b, c.p), c.p);
       return true;
     }
     case N_POW: {
@@ -749,7 +750,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
       int64_t k;
       if (exact_int(*c.e, x.kids[1], k)) {
         if (k >= 0) {
-          out = fpow(b, (uint64_t)k);
+          out = mpow(b, (uint64_t)k, c.p);
           return true;
         }
         if (b == 0) {
@@ -757,7 +758,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
           out = 0;
           return true;
         }
-        out = fpow(finv(b), (uint64_t)(-k));
+        out = mpow(minv(b, c.p), (uint64_t)(-k), c.p);
         return true;
       }
       uint64_t ex;
@@ -771,7 +772,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
         out = 0;
         return true;
       }
-      out = fpow(b, ex);
+      out = mpow(b, ex, c.p);
       return true;
     }
   }
@@ -779,9 +780,9 @@ static bool ev(EC& c, int id, uint64_t& out) {
   return false;
 }
 
-bool expr_eval(const Expr& e, const std::vector<VarVal>& vals, uint64_t& out,
-               bool& degenerate, std::string& err) {
-  EC c{&e, &vals, false, ""};
+bool expr_eval_mod(const Expr& e, const std::vector<VarVal>& vals, uint64_t p,
+                   uint64_t& out, bool& degenerate, std::string& err) {
+  EC c{&e, &vals, p, false, ""};
   out = 0;
   bool ok = e.root >= 0 && ev(c, e.root, out);
   if (e.root < 0) {
@@ -790,6 +791,11 @@ bool expr_eval(const Expr& e, const std::vector<VarVal>& vals, uint64_t& out,
   degenerate = c.degenerate;
   err = c.err;
   return ok;
+}
+
+bool expr_eval(const Expr& e, const std::vector<VarVal>& vals, uint64_t& out,
+               bool& degenerate, std::string& err) {
+  return expr_eval_mod(e, vals, P, out, degenerate, err);
 }
 
 // ------------------------------------------------------------- statements

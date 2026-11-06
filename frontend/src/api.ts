@@ -157,7 +157,9 @@ export type Verdict =
   | "parse_error"
   | "time_limit"
   | "plagiarism"
-  | "judge_error";
+  | "judge_error"
+  | "unproven_goal"
+  | "domain_error";
 
 export interface SubmissionPhoto {
   ordinal: number;
@@ -175,7 +177,7 @@ export interface Submission {
   checkpoint: number | null;
   kind: "answer" | "checkpoint" | "proof";
   payload?: string;
-  status: "queued" | "judging" | "judged";
+  status: "queued" | "judging" | "judged" | "review";
   verdict: Verdict | null;
   score: number | null;
   attempt: number;
