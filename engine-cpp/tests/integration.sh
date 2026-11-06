@@ -139,6 +139,21 @@ echo "== queue hygiene and health"
 if [[ "$(rcli LLEN halmos:judge:queue:processing)" == "0" ]]; then echo "ok   processing list drained"; else echo "FAIL processing list not empty"; fails=$((fails+1)); fi
 if "${COMPOSE[@]}" exec -T judge-worker halmosd --health; then echo "ok   halmosd --health"; else echo "FAIL halmosd --health"; fails=$((fails+1)); fi
 
+echo "== proof parsing (docs/proof-engine.md)"
+graph="$(printf '%s\n' 'Fie $x$ cu $x^2 - 5x + 6 = 0$.' 'Atunci $(x - 2)(x - 3) = 0$.' \
+  'Cazul 1: $x - 2 = 0$, deci $x = 2$.' 'Cazul 2: $x - 3 = 0$, deci $x = 3$.' \
+  'În ambele cazuri $x = 2$ sau $x = 3$.' | "${COMPOSE[@]}" exec -T judge-worker halmosd parse-proof)"
+if [[ "$graph" == *'"close_line":5'* && "$graph" == *'"role":"case"'* && "$graph" == *'"errors":[]'* ]]; then
+  echo "ok   halmosd parse-proof builds the case graph of a Romanian proof"
+else
+  echo "FAIL halmosd parse-proof: $graph"; fails=$((fails+1))
+fi
+if printf 'Then $x = = 1$.\n' | "${COMPOSE[@]}" exec -T judge-worker halmosd parse-proof >/dev/null; then
+  echo "FAIL halmosd parse-proof accepted malformed math"; fails=$((fails+1))
+else
+  echo "ok   halmosd parse-proof rejects malformed math"
+fi
+
 if (( fails )); then
   echo "integration: $fails check(s) failed"
   "${COMPOSE[@]}" logs --tail 80 judge-worker

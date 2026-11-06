@@ -1,15 +1,25 @@
 // halmosd: the halmos.gg judge daemon and its operator CLI.
 //
-//   halmosd                       run the daemon (env: DATABASE_URL, REDIS_URL,
-//   ...) halmosd --health              exit 0 iff Postgres and Redis answer
-//   halmosd --version
-//   halmosd solvers               list compiled master solvers
-//   halmosd solve KEY PARAMS      run a master solver, e.g. solve modular_tower
-//   '{"a":7,"b":12,"p":1009}' halmosd seed KEY USER PROBLEM VERSION    derive
-//   an instance seed (hex) halmosd instantiate SCHEMA SEEDHEX       expand a
-//   seed into parameters halmosd check MASTER CANDIDATE [VARS] [PARAMS]   judge
-//   an expression offline halmosd parse EXPR            print the surface tree
-//   halmosd ted TREE_A TREE_B     Zhang-Shasha distance of two S-expressions
+// halmosd
+//     Run the daemon (env: DATABASE_URL, REDIS_URL, ...).
+// halmosd --health | --version
+//     Exit 0 iff Postgres and Redis answer | print the engine version.
+// halmosd solvers
+//     List the compiled master solvers.
+// halmosd solve KEY PARAMS
+//     Run a master solver: solve modular_tower '{"a":7,"b":12,"p":1009}'.
+// halmosd seed KEY USER PROBLEM VERSION
+//     Derive an instance seed (hex).
+// halmosd instantiate SCHEMA SEEDHEX
+//     Expand a seed into parameters.
+// halmosd check MASTER CANDIDATE [VARS] [PARAMS]
+//     Judge an expression offline.
+// halmosd parse EXPR
+//     Print the surface tree of an expression.
+// halmosd parse-proof < PROOF
+//     Print the proof graph of a typed proof read from stdin, as JSON.
+// halmosd ted TREE_A TREE_B
+//     Zhang-Shasha distance of two S-expressions.
 #include <unistd.h>
 
 #include <atomic>
@@ -29,6 +39,7 @@
 #include "expr.h"
 #include "judge.h"
 #include "params.h"
+#include "proof_parse.h"
 #include "queue.h"
 #include "sha256.h"
 #include "solvers.h"
@@ -438,6 +449,7 @@ static int usage() {
           "       halmosd instantiate PARAM_SCHEMA_JSON SEED_HEX\n"
           "       halmosd check MASTER CANDIDATE [VAR,VAR...] [PARAMS_JSON]\n"
           "       halmosd parse EXPR\n"
+          "       halmosd parse-proof < PROOF\n"
           "       halmosd ted TREE_A TREE_B\n");
   return 2;
 }
@@ -549,6 +561,18 @@ int main(int argc, char** argv) {
     }
     printf("%s\n", expr_sexpr(e).c_str());
     return 0;
+  }
+  if (cmd == "parse-proof" && argc == 2) {
+    std::string text;
+    char buf[4096];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof buf, stdin)) > 0) {
+      text.append(buf, got);
+    }
+    ProofGraph g;
+    bool ok = proof_parse(text, g);
+    printf("%s\n", proof_graph_json(g).c_str());
+    return ok ? 0 : 1;
   }
   if (cmd == "ted" && argc == 4) {
     Tree a, b;

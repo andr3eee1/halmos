@@ -11,7 +11,7 @@ type Node =
   | { k: "pow"; base: Node; exp: Node };
 
 interface Tok {
-  t: "num" | "ident" | "op" | "end";
+  t: "num" | "ident" | "op" | "func" | "end";
   v: string;
   pos: number;
 }
@@ -47,6 +47,18 @@ function lex(src: string): Tok[] {
       i += m[0].length;
       continue;
     }
+    // Typst spellings, as whole words only (as in halmosd): frac(a, b),
+    // a dot b, a times b.
+    if (/^frac\s*\(/.test(rest)) {
+      toks.push({ t: "func", v: "frac", pos: i });
+      i += 4;
+      continue;
+    }
+    if ((m = /^(dot|times)(?![A-Za-z0-9_])/.exec(rest))) {
+      toks.push({ t: "op", v: "*", pos: i });
+      i += m[0].length;
+      continue;
+    }
     if ((m = /^[A-Za-z]([0-9]+|_[A-Za-z0-9]+)?/.exec(rest))) {
       toks.push({ t: "ident", v: m[0], pos: i });
       i += m[0].length;
@@ -57,7 +69,7 @@ function lex(src: string): Tok[] {
       i += 2;
       continue;
     }
-    if ("+-*/^()".includes(c)) {
+    if ("+-*/^(),".includes(c)) {
       toks.push({ t: "op", v: c, pos: i });
       i++;
       continue;
@@ -90,7 +102,11 @@ class Parser {
     if (this.peek().t !== "end") {
       throw new ExprError(
         this.peek().pos,
-        this.isOp(")") ? "unmatched ')'" : "unexpected token",
+        this.isOp(")")
+          ? "unmatched ')'"
+          : this.isOp(",")
+            ? "unexpected ','"
+            : "unexpected token",
       );
     }
     return n;
@@ -116,7 +132,12 @@ class Parser {
       if (this.isOp("*") || this.isOp("/")) {
         this.i++;
         factors.push({ op: t.v as "*" | "/", node: this.unary() });
-      } else if (t.t === "num" || t.t === "ident" || this.isOp("(")) {
+      } else if (
+        t.t === "num" ||
+        t.t === "ident" ||
+        t.t === "func" ||
+        this.isOp("(")
+      ) {
         factors.push({ op: "", node: this.unary() });
       } else {
         break;
@@ -160,6 +181,33 @@ class Parser {
       }
       this.i++;
       return inner;
+    }
+    if (t.t === "func") {
+      // frac(a, b): the lexer guarantees the '('.
+      this.i += 2;
+      const num = this.expr();
+      if (!this.isOp(",")) {
+        throw new ExprError(
+          this.peek().pos,
+          "frac takes two arguments: frac(a, b)",
+        );
+      }
+      this.i++;
+      const den = this.expr();
+      if (!this.isOp(")")) {
+        throw new ExprError(
+          this.peek().pos,
+          "frac takes two arguments: frac(a, b)",
+        );
+      }
+      this.i++;
+      return {
+        k: "mul",
+        factors: [
+          { op: "", node: num },
+          { op: "/", node: den },
+        ],
+      };
     }
     if (t.t === "end") {
       throw new ExprError(t.pos, "unexpected end of expression");

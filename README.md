@@ -70,7 +70,8 @@ Database invariants (instance ownership, contest windows, verdict mirroring, rat
 |---|---|
 | `params` | Expands a 32-byte instance seed into template parameters (`int`, `prime`, `coprime_with`) |
 | `solvers` | Compiled master solvers: `modular_tower` (aᵇ mod p), `lattice_paths` (C(a+b,a) mod p, Lucas), `linear_congruence` |
-| `expr` + `equiv` | Parses closed forms (`2n`, `n(n+1)/2`, `2^(n+1)`, decimals) and tests equivalence by Schwartz-Zippel over F_p, p = 10⁹+7, with symbolic exponents in Z_(p−1) |
+| `expr` + `equiv` | Parses closed forms (`2n`, `n(n+1)/2`, `2^(n+1)`, decimals, Typst `frac(a, b)`, `dot`, `times`) and tests equivalence by Schwartz-Zippel over F_p, p = 10⁹+7, with symbolic exponents in Z_(p−1). Statements add relations, chains (`a = b >= c`), `or` and declarations (`x, y in RR`) |
+| `proof_parse` | Turns a typed proof (English or Romanian, math between `$...$`) into branches of assume / case / derive claims, with chain links and citations. Not used for verdicts yet; see [docs/proof-engine.md](docs/proof-engine.md) |
 | `ted` | Zhang-Shasha tree edit distance between submissions' surface ASTs for the same checkpoint; similar pairs go to `plagiarism_reports` for human review |
 | `elommr` | Elo-MMR (Gaussian approximation) with ties, re-centred so integer deltas sum to exactly 0 |
 
@@ -83,6 +84,9 @@ docker run --rm halmos/halmosd solve modular_tower '{"a":7,"b":12,"p":1009}'
 ```
 ```bash
 docker run --rm halmos/halmosd check 'n(n+1)(2n+1)/6' '(2n^3+3n^2+n)/6' n
+```
+```bash
+printf '%s\n' 'Fie $x$ cu $x^2 = 4$.' 'Deci $x = 2$ sau $x = -2$.' | docker run --rm -i halmos/halmosd parse-proof
 ```
 
 Tuning (optional env): `HALMOSD_WORKERS` (3), `HALMOSD_SZ_TRIALS` (24), `HALMOSD_PLAG_MIN_NODES` (15), `HALMOSD_PLAG_SIMILARITY` (0.9), `HALMOSD_PLAG_WINDOW` (300), `HALMOSD_ELO_BETA` (200), `HALMOSD_ELO_SIG_LIMIT` (80).
