@@ -11,6 +11,12 @@ TESTS="$ROOT/backend/tests"
 # Docker on Windows (Git Bash) needs native paths; elsewhere this is plain pwd.
 native(){ (cd "$1" && (pwd -W 2>/dev/null || pwd)); }
 COMPOSE=(docker compose -f "$(native "$ROOT/docker")/docker-compose.yml")
+# Keep the local dev overlay (nginx on 127.0.0.1:8443 for `npm run dev`) when
+# the running stack uses it, so a test run does not take the dev server's API
+# away. The tests reach nginx over the Docker network either way.
+if docker port halmos-nginx-1 443/tcp 2>/dev/null | grep -q ':8443$'; then
+  COMPOSE+=(-f "$(native "$ROOT/docker")/docker-compose.dev.yml")
+fi
 
 [[ -f "$ROOT/docker/.env" ]] || bash "$ROOT/docker/scripts/gen-secrets.sh" halmos.test
 DOMAIN="$(sed -n 's/^HALMOS_DOMAIN=//p' "$ROOT/docker/.env" | tail -n 1)"
