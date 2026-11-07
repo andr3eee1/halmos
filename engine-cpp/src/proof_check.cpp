@@ -1514,6 +1514,21 @@ struct Checker {
                      [&](const std::vector<int>& a, const std::vector<int>& c) {
                        return key(a) < key(c);
                      });
+    // Cheap facts first: a point fails on the first false fact, so the
+    // expensive ones (sums, long products) are evaluated less often. The
+    // order does not change which points pass.
+    std::vector<const Fact*> by_size = s.facts;
+    auto size_of = [](const Fact* f) {
+      size_t n = f->mod ? f->mod->n.size() : 0;
+      for (auto& fm : f->forms) {
+        n += fm.l->n.size() + fm.r->n.size();
+      }
+      return n;
+    };
+    std::stable_sort(by_size.begin(), by_size.end(),
+                     [&](const Fact* x, const Fact* y) {
+                       return size_of(x) < size_of(y);
+                     });
     int64_t work = 0;
     for (auto& pt : pts) {
       if (work > 300000 || over_budget) {
@@ -1539,8 +1554,8 @@ struct Checker {
         }
         v.push_back({bd->var, x});
       }
-      for (size_t i = 0; ok && i < s.facts.size(); i++) {
-        const Fact* f = s.facts[i];
+      for (size_t i = 0; ok && i < by_size.size(); i++) {
+        const Fact* f = by_size[i];
         bool any = false;
         for (auto& fm : f->forms) {
           Rat a, c;
@@ -2694,10 +2709,24 @@ struct Checker {
     return out;
   }
 
+  // a = b or a = -b, compared term by term without building -b (this runs
+  // for every pair of candidate squares).
   static bool same_up_to_sign(const Poly& a, const Poly& b) {
-    Poly n;
-    return poly_equal(a, b) ||
-           (poly_scale(b, Rat{-1, 1}, n) && poly_equal(a, n));
+    if (a.t.size() != b.t.size()) {
+      return false;
+    }
+    bool same = true, neg = true;
+    for (auto i = a.t.begin(), j = b.t.begin(); i != a.t.end(); ++i, ++j) {
+      if (i->first != j->first) {
+        return false;
+      }
+      same = same && i->second.n == j->second.n && i->second.d == j->second.d;
+      neg = neg && i->second.n == -j->second.n && i->second.d == j->second.d;
+      if (!same && !neg) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void add_base(std::vector<Poly>& bases, const Poly& p) {
@@ -3610,17 +3639,38 @@ struct Checker {
   // under + - * (and / for QQ); the k-th root of a positive rational that is
   // not a perfect k-th power is irrational.
 
+  // Canonical text of an expression a fact refers to; facts never change,
+  // so it is built once.
+  std::map<const Expr*, std::string> canon_memo;
+
+  const std::string& canon_of(const Expr* e) {
+    auto it = canon_memo.find(e);
+    if (it != canon_memo.end()) {
+      return it->second;
+    }
+    return canon_memo[e] = canon_rec(*e, e->root);
+  }
+
   bool rational_expr(const Scope& s, const Expr& e, int id, bool integer,
                      int depth = 0) {
     if (depth > 40) {
       return false;
     }
     const Node& x = e.n[id];
-    std::string text = canon_rec(e, id);
+    // The node's canonical text, built only if a fact may match it.
+    std::string text;
+    bool have_text = false;
+    auto node_text = [&]() -> const std::string& {
+      if (!have_text) {
+        text = canon_rec(e, id);
+        have_text = true;
+      }
+      return text;
+    };
     for (auto* f : s.facts) {
       if (f->kind == F_MEM &&
           (f->set == "ZZ" || f->set == "NN" || (!integer && f->set == "QQ")) &&
-          canon_rec(*f->forms[0].l, f->forms[0].l->root) == text) {
+          canon_of(f->forms[0].l) == node_text()) {
         return true;
       }
       if (f->kind == F_EQ && x.k != N_NUM && x.k != N_VAR) {
@@ -3628,7 +3678,7 @@ struct Checker {
         for (int side = 0; side < 2; side++) {
           const Expr* a = side == 0 ? f->forms[0].l : f->forms[0].r;
           const Expr* o = side == 0 ? f->forms[0].r : f->forms[0].l;
-          if (canon_rec(*a, a->root) == text &&
+          if (canon_of(a) == node_text() &&
               rational_expr(s, *o, o->root, integer, depth + 1)) {
             return true;
           }

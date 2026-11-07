@@ -56,6 +56,10 @@ add_executable(halmos_tests
 target_link_libraries(halmos_tests PRIVATE halmos_core)
 add_test(NAME unit COMMAND halmos_tests)
 
+# Proof checker benchmark (not a test): timings and report fingerprints.
+add_executable(halmos_bench tests/bench_proofs.cpp)
+target_link_libraries(halmos_bench PRIVATE halmos_core)
+
 if(HALMOS_BUILD_DAEMON)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(PQ REQUIRED IMPORTED_TARGET libpq)
