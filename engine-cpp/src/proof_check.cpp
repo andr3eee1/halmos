@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstring>
 #include <deque>
+#include <map>
 #include <set>
 #include <tuple>
 
@@ -13,6 +15,7 @@
 #include "poly.h"
 #include "proof_parse.h"
 #include "rat.h"
+#include "rules.h"
 #include "ted.h"
 
 namespace hm {
@@ -133,14 +136,16 @@ enum StepStatus {
   ST_UNCHECKED,
   // Needs a wrong step: whatever it states does not count.
   ST_INVALID,
-  // True, but a known lemma is used without its reason: the rubric takes
-  // points (ProofSpec::lemma_gap).
+  // True, but used without its reason: a rule takes points (Step::rule).
   ST_GAP,
+  // Assumes or uses what is to be proved: tainted like a wrong step.
+  ST_CIRCULAR,
 };
 
 const char* status_text(int s) {
-  static const char* n[] = {"ok",     "case",  "note",      "wrong",   "domain",
-                            "review", "parse", "unchecked", "invalid", "gap"};
+  static const char* n[] = {"ok",      "case",   "note",    "wrong",
+                            "domain",  "review", "parse",   "unchecked",
+                            "invalid", "gap",    "circular"};
   return n[s];
 }
 
@@ -166,8 +171,11 @@ struct Step {
   int terms = -1;                 // inequalities: its nonlinear terms
   // Other statements established: != and memberships.
   std::vector<Fact> proven_other;
-  int origin = 0;     // ST_INVALID: the wrong step it needs
-  int64_t lemma = 0;  // ST_GAP: the modulus of the lemma used (Euclid)
+  int origin = 0;  // ST_INVALID: the wrong step it needs
+  // ST_GAP: the rule that takes points (rules.h), and what makes two uses
+  // the same (the modulus of Euclid's lemma).
+  const char* rule = nullptr;
+  std::string rule_key;
 };
 
 // ------------------------------------------------------- exact arithmetic
@@ -449,7 +457,8 @@ struct Checker {
         bound.insert(bd.var);
       }
       for (auto& f : st.facts) {
-        if (f.line < before_line && !(hide_tainted && f.taint != 0)) {
+        if (f.line < before_line && !(hide_tainted && f.taint != 0) &&
+            !(only_tainted && f.taint <= 0)) {
           s.facts.push_back(&f);
         }
       }
@@ -680,11 +689,17 @@ struct Checker {
   // aside is invalid, its own statements tainted in turn. Steps that do not
   // need the wrong one keep their credit (docs/proof-engine.md, section 6).
   bool hide_tainted = false;
+  // Scope holds only tainted facts, and no branch is vacuous: whether a step
+  // follows from the wrong steps alone.
+  bool only_tainted = false;
   int taint_count = 0;
   // Every fact and substitution added, so a step's can be tainted after.
   std::vector<std::pair<int, size_t>> fact_log, bind_log;
 
   bool vacuous(int b) {
+    if (only_tainted) {
+      return false;
+    }
     BranchState& st = state(b);
     return st.contradictory && !(hide_tainted && st.tainted_contra);
   }
@@ -745,13 +760,109 @@ struct Checker {
       if (!ok) {
         break;
       }
-      ok = prove_fact(cl.branch, f, cl.line);
+      ok = within_limits(cl, f);
     }
     hide_tainted = false;
     for (auto& o : own) {
       *o.first = o.second;
     }
     return ok;
+  }
+
+  // The claim follows from the tainted facts alone (the step's own set
+  // aside): it carries the error over rather than making a new one.
+  bool follows_from_taint(const ProofClaim& cl, size_t facts_mark,
+                          size_t binds_mark) {
+    std::vector<std::pair<int*, int>> own;
+    for (size_t i = facts_mark; i < fact_log.size(); i++) {
+      Fact& f = state(fact_log[i].first).facts[fact_log[i].second];
+      own.push_back({&f.taint, f.taint});
+      f.taint = f.taint > 0 ? f.taint : -1;
+    }
+    (void)binds_mark;
+    only_tainted = true;
+    bool ok = true;
+    for (auto& f : facts_of(cl.stmt, cl.line)) {
+      if (!ok) {
+        break;
+      }
+      ok = prove_fact(cl.branch, f, cl.line);
+    }
+    only_tainted = false;
+    for (auto& o : own) {
+      *o.first = o.second;
+    }
+    return ok;
+  }
+
+  // A counterexample to the claim from sound facts alone (tainted ones and
+  // the step's own set aside): the step is wrong in its own right.
+  bool refuted(const ProofClaim& cl, size_t facts_mark, size_t binds_mark,
+               Step& st) {
+    std::vector<std::pair<int*, int>> own;
+    for (size_t i = facts_mark; i < fact_log.size(); i++) {
+      Fact& f = state(fact_log[i].first).facts[fact_log[i].second];
+      own.push_back({&f.taint, f.taint});
+      f.taint = f.taint == 0 ? -1 : f.taint;
+    }
+    for (size_t i = binds_mark; i < bind_log.size(); i++) {
+      Bind& bd = state(bind_log[i].first).binds[bind_log[i].second];
+      own.push_back({&bd.taint, bd.taint});
+      bd.taint = bd.taint == 0 ? -1 : bd.taint;
+    }
+    hide_tainted = true;
+    Step probe;
+    bool found = false;
+    for (auto& f : facts_of(cl.stmt, cl.line)) {
+      if (found) {
+        break;
+      }
+      if (f.kind == F_EQ) {
+        found = counterexample(cl.branch, f.forms, probe);
+      } else if (f.kind == F_ORD) {
+        found = order_counterexample(cl.branch, f, probe);
+      } else if (f.kind == F_CONG || f.kind == F_NCONG) {
+        int64_t m = const_int(f.mod);
+        found = m != 0 && congruence_counterexample(cl.branch, f.forms[0], m,
+                                                    f.kind == F_NCONG, probe);
+      }
+    }
+    hide_tainted = false;
+    for (auto& o : own) {
+      *o.first = o.second;
+    }
+    if (found) {
+      st.status = ST_WRONG;
+      st.tactic = T_NONE;
+      st.from.clear();
+      st.cert.clear();
+      st.reason.clear();
+      st.witness = probe.witness;
+      st.lhs = probe.lhs;
+      st.rhs = probe.rhs;
+      st.proven.clear();
+      st.proven_cong.clear();
+      st.proven_ord.clear();
+      st.proven_other.clear();
+    }
+    return found;
+  }
+
+  // The fact follows as a step of this proof would: within the step-size
+  // limits, so a step justified only by the error does not pass by being
+  // re-proved from scratch in one big leap.
+  bool within_limits(const ProofClaim& cl, const Fact& f) {
+    if (f.kind == F_EQ || f.kind == F_OR) {
+      Check c = verify(cl.branch, f.forms, cl.line);
+      return c.tactic != T_NONE && c.tactic != T_DIVIDE &&
+             (in.spec.max_step <= 0 || c.size <= in.spec.max_step);
+    }
+    if (f.kind == F_ORD) {
+      Cert c = prove_order(cl.branch, f, cl.line);
+      int limit = in.spec.max_terms * (cl.cite.empty() ? 1 : 2);
+      return c.tactic != T_NONE && (limit <= 0 || c.terms <= limit);
+    }
+    return prove_fact(cl.branch, f, cl.line);
   }
 
   void invalidate(Step& st, int origin) {
@@ -764,12 +875,15 @@ struct Checker {
     st.lhs.clear();
     st.rhs.clear();
     st.cert.clear();
+    st.terms = -1;
+    st.size = -1;
     st.proven.clear();
     st.proven_cong.clear();
     st.proven_ord.clear();
     st.proven_other.clear();
-    st.reason = "needs the wrong step on line " + std::to_string(origin) +
-                ", so it does not count";
+    st.reason =
+        "rests on line " + std::to_string(origin) +
+        ", which does not hold (wrong or circular), so it does not count";
   }
 
   // The earliest wrong step behind a tainted fact stated in branch b or
@@ -1291,6 +1405,115 @@ struct Checker {
     int64_t ma = const_int(a.mod);
     return ma != 0 && ma == const_int(b.mod) &&
            same_or_negated(Term{a.forms, nullptr}, Term{b.forms, nullptr});
+  }
+
+  // The fact states the goal (one of its disjuncts, for an equation goal).
+  bool fact_is_goal(const Fact& f) {
+    if (f.kind == F_EQ) {
+      for (auto& gf : goal_eq) {
+        if (same_statement(f.forms[0], gf)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return (f.kind == F_OR && disjunction_covers(raw, f, goal_eq)) ||
+           (goal_is_cong && f.kind == goal_cong.kind &&
+            same_congruence(f, goal_cong)) ||
+           (goal_is_ord && f.kind == F_ORD && same_order(f, goal_ord)) ||
+           (goal_is_fact && same_fact(f, goal_fact));
+  }
+
+  bool claim_is_goal(const ProofClaim& cl) {
+    for (auto& f : facts_of(cl.stmt, cl.line)) {
+      if (fact_is_goal(f)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Two facts say the same thing.
+  bool same_kind_fact(const Fact& a, const Fact& b) {
+    if (a.kind != b.kind || a.forms.size() != 1 || b.forms.size() != 1) {
+      return false;
+    }
+    switch (a.kind) {
+      case F_EQ:
+        return same_statement(a.forms[0], b.forms[0]);
+      case F_ORD:
+        return same_order(a, b);
+      case F_CONG:
+      case F_NCONG:
+        return same_congruence(a, b);
+      default:
+        return same_fact(a, b);
+    }
+  }
+
+  // Swapping u and v maps the problem (its hypotheses and its goal) to
+  // itself, so "without loss of generality u >= v" loses nothing.
+  bool symmetric_in(const std::string& u, const std::string& v) {
+    Fact gf;
+    if (!goal_as_fact(gf)) {
+      return false;
+    }
+    std::map<std::string, const Expr*> sw = {{u, var_expr(v)},
+                                             {v, var_expr(u)}};
+    if (!fact_is_goal(subst_fact(gf, sw, 0))) {
+      return false;
+    }
+    std::vector<const Fact*> hyps;
+    for (auto& f : state(0).facts) {
+      if (f.line == 0) {
+        hyps.push_back(&f);
+      }
+    }
+    for (auto* h : hyps) {
+      if (h->forms.size() != 1) {
+        return false;
+      }
+      Fact s = subst_fact(*h, sw, 0);
+      bool found = false;
+      for (auto* k : hyps) {
+        found = found || same_kind_fact(s, *k);
+      }
+      if (!found) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // "Assume a >= b", "WLOG a >= b >= c": an order of distinct variables, all
+  // non-strict and the same way, in a problem symmetric in each adjacent
+  // pair.
+  bool wlog_order(const ProofClaim& cl, std::string& vars) {
+    const Statement& s = cl.stmt;
+    if (s.kind != S_CHAIN || s.any.size() != 1) {
+      return false;
+    }
+    const Chain& ch = s.any[0];
+    std::set<std::string> seen;
+    for (size_t i = 0; i < ch.terms.size(); i++) {
+      const Node& r = ch.terms[i].n[ch.terms[i].root];
+      if (r.k != N_VAR || params.count(r.text) || !seen.insert(r.text).second) {
+        return false;
+      }
+      if (i > 0 && ((ch.ops[i - 1] != R_GE && ch.ops[i - 1] != R_LE) ||
+                    ch.ops[i - 1] != ch.ops[0])) {
+        return false;
+      }
+      vars += (i ? ", " : "") + r.text;
+    }
+    for (size_t i = 0; i + 1 < ch.terms.size(); i++) {
+      const std::string& u = ch.terms[i].n[ch.terms[i].root].text;
+      const std::string& v = ch.terms[i + 1].n[ch.terms[i + 1].root].text;
+      if (!symmetric_in(u, v)) {
+        return false;
+      }
+    }
+    return ch.terms.size() >= 2;
   }
 
   bool goal_stated(int b, const std::vector<Form>& goal) {
@@ -2586,14 +2809,11 @@ struct Checker {
                       " without saying why: this is Euclid's lemma "
                       "(a prime dividing a^k divides a); cite it (\"since " +
                       ms + " is prime\") or prove it";
-          if (in.spec.lemma_gap < 0) {
-            st.status = ST_REVIEW;
-          } else {
-            st.status = ST_GAP;
-            st.lemma = m;
-            st.mod = m;
-            record(st, lf);
-          }
+          st.status = ST_GAP;
+          st.rule = "lemma_gap";
+          st.rule_key = ms;
+          st.mod = m;
+          record(st, lf);
           add_fact(b, lf);
           return;
         }
@@ -3715,6 +3935,17 @@ struct Checker {
         st.cert += (st.cert.empty() ? "" : "; ") + c.text;
       }
       st.terms = std::max(st.terms, c.terms);
+      if (limit > 0 && c.terms > limit && cl.cite.empty() &&
+          !fact_is_goal(lf) && !claim_is_goal(cl)) {
+        // True, but too big to leave unexplained: a rule takes a point.
+        st.rule = "unexplained_inequality";
+        st.reason = "a large inequality step (" + std::to_string(c.terms) +
+                    " products or squares) with no reason given; name the "
+                    "inequality (\"By AM-GM\") or add an intermediate step";
+        add_fact(b, lf);
+        st.proven_ord.push_back(lf);
+        continue;
+      }
       if (limit > 0 && c.terms > limit) {
         st.status = ST_REVIEW;
         st.link = multi ? order_text(lf) : "";
@@ -5155,6 +5386,25 @@ struct Checker {
       }
       vals.push_back(c);
     }
+    // No base case: if the first value the problem allows is true, the
+    // proof only skipped checking it (a rule takes a point).
+    bool no_base = false;
+    if (vals.empty()) {
+      for (int64_t t = 5; t >= -5; t--) {
+        Fact low;
+        low.kind = F_ORD;
+        low.op = R_GE;
+        low.forms = {Form{var_expr(d.var), num_expr(t)}};
+        if (!prove_fact(gr.parent, low)) {
+          continue;
+        }
+        if (prove_fact(gr.parent, target_at(d, num_expr(t), 0))) {
+          vals.push_back(t);
+          no_base = true;
+        }
+        break;
+      }
+    }
     if (vals.empty()) {
       return review("the induction has no base case");
     }
@@ -5218,6 +5468,12 @@ struct Checker {
                 (reach > 1 ? " to " + std::to_string(n0 + reach - 1) : "") +
                 "; step from " + d.step_var + " to " + d.step_var + " + " +
                 std::to_string(reach);
+    if (no_base) {
+      st.status = ST_GAP;
+      st.rule = "missing_base_case";
+      st.reason = "the base case " + d.var + " = " + std::to_string(n0) +
+                  " is true but the proof never checks it; " + st.reason;
+    }
     Fact t = d.target;
     t.line = end;
     add_fact(gr.parent, t);
@@ -5797,11 +6053,25 @@ struct Checker {
     derive(b, cl, st);
     if (cl.role == PR_ASSUME && st.status != ST_OK && st.status != ST_NOTE) {
       // An assumption that does not follow from what is known.
-      st.status = ST_REVIEW;
-      st.reason = "assumes something the problem does not give";
       st.witness.clear();
       st.lhs.clear();
       st.rhs.clear();
+      std::string vs;
+      if (claim_is_goal(cl)) {
+        st.status = ST_CIRCULAR;
+        st.reason = "assumes what is to be proved (circular reasoning)";
+      } else if (wlog_order(cl, vs)) {
+        st.status = ST_CASE;
+        st.tactic = T_NONE;
+        st.reason =
+            "without loss of generality: the problem is symmetric in " + vs;
+        for (auto& f : facts_of(cl.stmt, cl.line)) {
+          add_fact(b, f);
+        }
+      } else {
+        st.status = ST_REVIEW;
+        st.reason = "assumes something the problem does not give";
+      }
     }
   }
 
@@ -6150,7 +6420,8 @@ struct Checker {
     // After a wrong step: taint what it states, and invalidate the steps
     // that need it (or a step that needs it).
     auto cascade = [&](const ProofClaim& cl, Step& st, size_t fm, size_t bm) {
-      if (st.status == ST_WRONG || st.status == ST_DOMAIN) {
+      if (st.status == ST_WRONG || st.status == ST_DOMAIN ||
+          st.status == ST_CIRCULAR) {
         taint_since(fm, bm, cl.line);
         for (auto& f : facts_of(cl.stmt, cl.line)) {
           f.taint = cl.line;
@@ -6168,6 +6439,17 @@ struct Checker {
         return;
       }
       if (independent(cl, fm, bm)) {
+        return;
+      }
+      // False outright and not a consequence of the wrong steps alone: an
+      // error of its own (a second slip), with its counterexample. A step
+      // carried over from the error is the same error, so not counted again.
+      if (!follows_from_taint(cl, fm, bm) && refuted(cl, fm, bm, st)) {
+        taint_since(fm, bm, cl.line);
+        for (auto& f : facts_of(cl.stmt, cl.line)) {
+          f.taint = cl.line;
+          add_fact(cl.branch, f);
+        }
         return;
       }
       invalidate(st, origin);
@@ -6229,6 +6511,19 @@ struct Checker {
       if (!stop && cl.line < parse_line) {
         size_t fm = fact_log.size(), bm = bind_log.size();
         handle((int)i, st);
+        // Verified, but a rule found a gap on the way (rules.h).
+        if (st.status == ST_OK && st.rule) {
+          st.status = ST_GAP;
+        }
+        // Using the goal as known is circular, not merely unverified.
+        if (st.status == ST_REVIEW &&
+            st.reason.rfind("this is what the problem asks you to prove", 0) ==
+                0) {
+          st.status = ST_CIRCULAR;
+          st.reason =
+              "uses what is to be proved as known (circular reasoning); "
+              "steps that need it do not count";
+        }
         cascade(cl, st, fm, bm);
         push(std::move(st), &cl);
       } else {
@@ -6306,28 +6601,46 @@ struct Checker {
     }
     points = std::min(points, 6);
 
-    // Deductions (the rubric): a lemma used without its reason, once per
-    // lemma; a wrong step the goal does not need, each.
+    // Deductions (rules.h): gaps in a sound proof, and slips the goal does
+    // not need. Each rule has its points and a cap; some count once.
     struct Deduction {
       int line;
-      const char* kind;
+      const Rule* rule;
       int points;
     };
 
     std::vector<Deduction> deductions;
-    std::set<int64_t> lemmas;
+    std::map<std::string, int> taken;  // points so far, per rule
+    std::set<std::string> once;
+    auto deduct = [&](int line, const char* id, const std::string& key) {
+      const Rule& r = rule(id);
+      if (r.once && !once.insert(std::string(id) + "/" + key).second) {
+        return;
+      }
+      int room = r.cap - taken[id];
+      // Slips and divisions by a possible zero share one cap.
+      if (strcmp(id, "slip") == 0 || strcmp(id, "division_slip") == 0) {
+        room = std::min(
+            room, rule("slip").cap - taken["slip"] - taken["division_slip"]);
+      }
+      int p = std::min(r.points, room);
+      if (p > 0) {
+        taken[id] += p;
+        deductions.push_back({line, &r, p});
+      }
+    };
     for (auto& st : steps) {
-      if (st.status == ST_GAP && lemmas.insert(st.lemma).second &&
-          in.spec.lemma_gap > 0) {
-        deductions.push_back({st.line, "lemma_gap", in.spec.lemma_gap});
+      if (st.status == ST_GAP && st.rule) {
+        deduct(st.line, st.rule, st.rule_key);
       }
     }
-    bool slips =
-        reached && !wrong_lines.empty() && in.spec.slip >= 0 && !in.spec.strict;
+    bool slips = reached && !wrong_lines.empty() && !in.spec.strict;
     if (slips) {
-      for (int wl : wrong_lines) {
-        if (in.spec.slip > 0) {
-          deductions.push_back({wl, "slip", in.spec.slip});
+      for (auto& st : steps) {
+        if (st.status == ST_WRONG) {
+          deduct(st.line, "slip", "");
+        } else if (st.status == ST_DOMAIN) {
+          deduct(st.line, "division_slip", "");
         }
       }
     }
@@ -6340,7 +6653,7 @@ struct Checker {
     if (any_review) {
       o.review = true;
     } else if (reached && (wrong_lines.empty() || slips)) {
-      // A complete proof, less what the rubric takes; never less than the
+      // A complete proof, less what the rules take; never less than the
       // barem points it shows.
       o.score = std::max(std::max(0, 7 - off), off > 0 ? points : 0);
       o.verdict =
@@ -6437,15 +6750,12 @@ struct Checker {
     for (size_t i = 0; i < deductions.size(); i++) {
       r += i ? "," : "";
       r += "{\"line\":" + std::to_string(deductions[i].line) +
-           ",\"kind\":" + json_quote(deductions[i].kind) +
+           ",\"kind\":" + json_quote(deductions[i].rule->id) +
+           ",\"title\":" + json_quote(deductions[i].rule->title) +
            ",\"points\":" + std::to_string(deductions[i].points) + "}";
     }
-    r += "],\"rubric\":{\"lemma_gap\":";
-    r += in.spec.lemma_gap < 0 ? "\"review\""
-                               : std::to_string(in.spec.lemma_gap);
-    r += ",\"slip\":";
-    r += in.spec.slip < 0 ? "\"fail\"" : std::to_string(in.spec.slip);
-    r += "},\"goal\":{\"reached\":";
+    r += "],\"rules\":" + json_quote(RULES_VERSION);
+    r += ",\"goal\":{\"reached\":";
     r += reached ? "true" : "false";
     r += "},\"evaluations\":" + std::to_string(evals);
     if (over_budget) {
@@ -6511,36 +6821,6 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
       return false;
     }
     s.integers = domain->s == "integer";
-  }
-  const JVal* rubric = json_get(v, "rubric");
-  if (rubric) {
-    if (rubric->t != J_OBJ) {
-      err = "proof spec 'rubric' is not an object";
-      return false;
-    }
-    // A number of points from 0 to 7, or the word for the other way.
-    auto rule = [&](const char* key, const char* word, int& out) {
-      const JVal* r = json_get(*rubric, key);
-      if (!r) {
-        return true;
-      }
-      int64_t p = 0;
-      if (r->t == J_STR && r->s == word) {
-        out = -1;
-        return true;
-      }
-      if (!json_int(*r, p) || p < 0 || p > 7) {
-        err = std::string("proof spec rubric '") + key +
-              "' must be 0 to 7 points or \"" + word + "\"";
-        return false;
-      }
-      out = (int)p;
-      return true;
-    };
-    if (!rule("lemma_gap", "review", s.lemma_gap) ||
-        !rule("slip", "fail", s.slip)) {
-      return false;
-    }
   }
   const JVal* terms = json_get(v, "max_terms");
   if (terms) {

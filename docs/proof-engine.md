@@ -224,7 +224,7 @@ the engine tries every residue assignment consistent with the known facts
 - **Euclid's lemma needs a reason.** "$2 | a^2$, so $2 | a$" and
   "$a^2 = 2b^2$, so $2 | a$" are true, and residues confirm them, but the
   step is the lemma that a prime dividing a power divides the base: often
-  the crux of the problem, and a rubric takes points for skipping it. The
+  the crux of the problem, and a jury takes points for skipping it. The
   engine spots such a step: a claim `m | x` about one variable that no
   longer follows once the facts where `x` occurs only squared or higher are
   set aside. It passes when:
@@ -235,8 +235,8 @@ the engine tries every residue assignment consistent with the known facts
     be odd"). Later uses ("so $q$ is even too") then pass.
 
   Otherwise the step is a `gap` ("concludes 2 | a from a power of a
-  without saying why"), and the rubric takes points (section 6; 2 by
-  default), or sends the proof to a reviewer if the problem says so. Forward steps need nothing: `a = 2k`, so `2 | a`; `2 | a`, so
+  without saying why"), and the `lemma_gap` rule takes 2 points (section
+  6). Forward steps need nothing: `a = 2k`, so `2 | a`; `2 | a`, so
   `2 | a^2`.
 - **Naming the assumed number:** in "Suppose $p$ is odd, $p = 2m + 1$" the
   equation with the new `m` is a definition, not a second assumption.
@@ -494,7 +494,6 @@ page (or through the admin API):
 | `proof_spec.functions` | `["f"]` | Functions and sequences the problem uses, as single letters: `f(x)`, `a_n` (section 4d) |
 | `proof_spec.forall` | `["x", "y"]` | Variables the hypotheses hold for every value of (section 4f) |
 | `proof_spec.forall_where` | `["x != 0"]` | Conditions on those variables; a substitution must satisfy them |
-| `proof_spec.rubric` | `{"lemma_gap": 2, "slip": 1}` | Points off a proof that reaches the goal (section 6) |
 | `proof_scoring` | `milestones` / `strict` | See section 6 |
 | `proof_max_step` | 40 | Step-size limit (section 4) |
 
@@ -559,12 +558,12 @@ Grading follows the conventions of the Romanian national olympiad (ONM):
 points come from the marking scheme (barem, here the milestones), a step
 that rests on an error earns nothing, a part of the proof that does not
 rest on it keeps its credit, and a correct proof loses points only for
-what the rubric names.
+what the grading rules name.
 
 | Outcome | Verdict code | Score under `milestones` | Score under `strict` |
 |---|---|---|---|
 | Every step sound, goal reached | `halmos` | 7 | 7 |
-| Goal reached soundly, with rubric deductions (below) | `partial` | 7 minus the deductions, at least the milestones | the same, but a wrong step scores 0 |
+| Goal reached soundly, with deductions under the grading rules (below) | `partial` | 7 minus the deductions, at least the milestones | the same, but a wrong step scores 0 |
 | Every step sound, goal not reached | `unproven_goal`; `partial` if milestones were reached | milestones reached | milestones reached |
 | A wrong step, and the goal needs it (or is not reached) | `wrong_answer`; `partial` if it keeps points | sound milestones | 0 |
 | The same with a division by a possible zero | `domain_error`; `partial` if it keeps points | sound milestones | 0 |
@@ -576,11 +575,17 @@ what the rubric names.
 A wrong step does not end the check. What it states becomes a **tainted**
 fact, and every later step is checked twice when tainted facts are in
 scope: once as usual, and once with them set aside. A step that passes only
-with them is `invalid` ("needs the wrong step on line 3, so it does not
-count"); its statements are tainted in turn, so the taint follows every
-chain of reasoning built on the error. A step that passes without them
-keeps its status and its credit. Identities and rational forms need no
-facts, so they never depend on anything.
+with them is `invalid` ("rests on line 3, which does not hold (wrong or
+circular), so it does not count"); its statements are tainted in turn, so
+the taint follows every chain of reasoning built on the error. A step that
+passes without them, within the same step-size limits, keeps its status and
+its credit. Identities and rational forms need no facts, so they never
+depend on anything.
+
+- A step that follows from the tainted facts alone carries the error over:
+  it is `invalid`, not a second error. A step that is false on its own (a
+  counterexample from the sound facts) and does not follow from the error
+  is `wrong` in its own right.
 
 - A contradiction found while tainted facts are in scope does not make
   later claims hold vacuously once those facts are set aside.
@@ -592,23 +597,45 @@ facts, so they never depend on anything.
 - After a step sent to review, the check goes on and treats it as accepted,
   so the reviewer also sees later errors. A syntax error still stops it.
 
-### Rubric: points off a correct proof
+### Grading rules
 
-| Rule | `rubric` key | Default | Other settings |
-|---|---|---|---|
-| A known lemma used without its reason: "$a^2$ is even, so $a$ is even" (Euclid's lemma, section 4b). Counted once per lemma, however often it is used | `lemma_gap` | 2 points | 0–7 points, or `"review"` to send the proof to a reviewer |
-| A wrong step the goal does not need (a slip in a side computation), when the goal is still reached soundly. Each | `slip` | 1 point | 0–7 points, or `"fail"`: any wrong step fails the proof, keeping only milestone points |
+The judge carries one set of grading rules, written after how olympiad
+juries mark a proof (the ONM barem conventions, and the IMO's practice of
+marking the argument, not the presentation). They apply to every problem;
+there is nothing to configure per problem beyond strict scoring. The rules
+live in `engine-cpp/src/rules.cpp`, `halmosd rules` prints them as JSON, and
+every report names the version it used (`"rules": "olympiad/1"`).
 
-Such a step shows as `gap` (true, used without its reason) or `wrong`, and
-the report lists the deductions:
-`"deductions": [{"line": 12, "kind": "lemma_gap", "points": 2}]` with the
-rubric used (`"rubric": {"lemma_gap": 2, "slip": 1}`). The score is 7 minus
-the deductions, never below the milestone points the proof shows, and never
-below 0. Submission 141 (√2 irrational, with "so $a$ must also be even" and
-no reason) scores 5.
+| Rule (`id`) | Action | When it applies |
+|---|---|---|
+| `barem` | score | An incomplete proof scores the milestones its sound steps reach, at most 6 |
+| `complete` | score | A proof whose sound steps state the goal scores 7, less the deductions below, never less than its milestones |
+| `strict` | score | On a problem marked strict, any wrong step scores 0 |
+| `wrong_needed` | invalidate | A false step invalidates every later step that needs it (the cascade above) |
+| `independent` | accept | Steps that hold without the wrong one keep their status and points |
+| `circular` | invalidate | Assuming the goal, or using it as known: steps that need it do not count; an announcement nothing uses costs nothing |
+| `slip` | −1 each, at most 2 | A false step nothing on the way to the goal needs, in a proof that still reaches it |
+| `division_slip` | −1 each, at most 2 with slips | Dividing by a possible zero where the goal does not need the result |
+| `lemma_gap` | −2, once per lemma | "$a^2$ is even, so $a$ is even" with no reason: Euclid's lemma (section 4b) |
+| `missing_base_case` | −1 | The inductive step is right and the base case is true, but the proof never checks it |
+| `unexplained_inequality` | −1 each, at most 2 | A true inequality step whose certificate needs more products or squares than allowed, with no named inequality. The goal itself in one such step is not a proof and goes to review |
+| `wlog` | accept | Assuming an order of variables ($a >= b$, $a >= b >= c$) when swapping each adjacent pair maps the hypotheses and the goal to themselves; otherwise it is an assumption the problem does not give |
+| `named_result` | accept | "By AM-GM" allows a step twice as large; "since 2 is prime" or "by Euclid's lemma" justifies passing a divisibility to the base |
+| `irrelevant` | accept | Correct statements the proof does not need cost nothing |
+| `appeal` | accept | A reviewer may accept a flagged line: a step in review counts as verified, a gap loses its deduction |
+| `unverified` | review | A step no tactic verifies and no counterexample refutes |
+| `step_too_large` | review | A true identity that rewrites more than the problem's step limit at once |
+| `unsupported_assumption` | review | Assuming something that does not follow and is not a symmetric order |
+| `contradiction_not_shown` | review | A contradiction block whose facts do not visibly conflict |
+| `incomplete_cases` | review | A case split that leaves values out |
 
-On appeal, a reviewer can accept a `gap` line like a line in review: it then
-counts as justified and its deduction goes.
+A step a rule takes points for shows as `gap` (true, used without its
+reason), `wrong` or `circular`, and the report lists the deductions with the
+rule that made each:
+`"deductions": [{"line": 12, "kind": "lemma_gap", "title": "A known lemma used without its reason", "points": 2}]`.
+The score is 7 minus the deductions, never below the milestone points the
+proof shows, and never below 0. Submission 141 (√2 irrational, with "so $a$
+must also be even" and no reason) scores 5.
 
 Milestone points are capped at 6, so only a complete proof scores 7. The
 existing rule (`halmos` = 7, `partial` = 1–6, everything else 0) is
@@ -639,7 +666,7 @@ points: the goal is never stated, so only the milestone counts):
   "first_issue": {"line": 3, "kind": "wrong"},
   "milestones": [{"ordinal": 1, "line": 2, "points": 3}],
   "deductions": [],
-  "rubric": {"lemma_gap": 2, "slip": 1},
+  "rules": "olympiad/1",
   "goal": {"reached": false},
   "evaluations": 3758
 }

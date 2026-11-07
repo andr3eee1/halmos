@@ -355,8 +355,6 @@ req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PF" '{slug: $s, title:
 code 201 "admin creates a functional equation problem"
 req alice POST /api/v1/admin/problems "$(jq -nc --arg s "e2e-$RUN-badfn" '{slug: $s, title: "x", statement_typst: "x", kind: "proof", proof_spec: {goal: "f(0) = 0", functions: ["fg"]}}')"
 code 400 "a function name that is not a single letter is rejected"
-req alice POST /api/v1/admin/problems "$(jq -nc --arg s "e2e-$RUN-badrubric" '{slug: $s, title: "x", statement_typst: "x", kind: "proof", proof_spec: {goal: "x = 1", rubric: {lemma_gap: 9}}}')"
-code 400 "a rubric deduction over 7 points is rejected"
 CAUCHY=$'Setting $x = y = 0$ gives $f(0) = 2 f(0)$, so $f(0) = 0$.'
 submit bob "$(jq -nc --arg p "$PF" --arg t "$CAUCHY" '{problem: $p, kind: "proof", payload: $t}')"
 SF="$(field .submission.id)"

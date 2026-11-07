@@ -19,26 +19,3 @@ func TestAsksForProof(t *testing.T) {
 		}
 	}
 }
-
-func TestRubricRule(t *testing.T) {
-	for _, c := range []struct {
-		raw  string
-		word string
-		ok   bool
-	}{
-		{"", "review", true},
-		{"2", "review", true},
-		{"0", "fail", true},
-		{"7", "fail", true},
-		{"8", "fail", false},
-		{"-1", "review", false},
-		{`"review"`, "review", true},
-		{`"fail"`, "review", false},
-		{`1.5`, "fail", false},
-	} {
-		err := rubricRule([]byte(c.raw), "x", c.word)
-		if (err == nil) != c.ok {
-			t.Errorf("rubricRule(%s, %q) = %v, want ok=%v", c.raw, c.word, err, c.ok)
-		}
-	}
-}

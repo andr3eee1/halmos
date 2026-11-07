@@ -200,6 +200,12 @@ if [[ "$inferred" == *"more than proving one closed claim"* ]]; then
 else
   echo "FAIL halmosd infer-spec: $inferred"; fails=$((fails+1))
 fi
+rules="$("${COMPOSE[@]}" exec -T judge-worker halmosd rules)"
+if [[ "$rules" == *'"version":"olympiad/1"'* && "$rules" == *'"id":"lemma_gap"'* ]]; then
+  echo "ok   halmosd rules prints the built-in grading rules"
+else
+  echo "FAIL halmosd rules: $rules"; fails=$((fails+1))
+fi
 
 echo "== proof parsing (docs/proof-engine.md)"
 graph="$(printf '%s\n' 'Fie $x$ cu $x^2 - 5x + 6 = 0$.' 'Atunci $(x - 2)(x - 3) = 0$.' \

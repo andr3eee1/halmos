@@ -22,6 +22,8 @@
 //     Check a typed proof read from stdin and print the verdict and report.
 // halmosd infer-spec < STATEMENT
 //     Print the proof spec read from a statement, or why there is none.
+// halmosd rules
+//     Print the built-in grading rules as JSON.
 // halmosd ted TREE_A TREE_B
 //     Zhang-Shasha distance of two S-expressions.
 #include <unistd.h>
@@ -46,6 +48,7 @@
 #include "proof_infer.h"
 #include "proof_parse.h"
 #include "queue.h"
+#include "rules.h"
 #include "sha256.h"
 #include "solvers.h"
 #include "ted.h"
@@ -467,6 +470,7 @@ static int usage() {
           "       halmosd parse-proof < PROOF\n"
           "       halmosd check-proof SPEC_JSON [MILESTONES_JSON] < PROOF\n"
           "       halmosd infer-spec < STATEMENT\n"
+          "       halmosd rules\n"
           "       halmosd ted TREE_A TREE_B\n");
   return 2;
 }
@@ -590,6 +594,10 @@ int main(int argc, char** argv) {
     bool ok = proof_parse(text, g);
     printf("%s\n", proof_graph_json(g).c_str());
     return ok ? 0 : 1;
+  }
+  if (cmd == "rules" && argc == 2) {
+    printf("%s\n", rules_json().c_str());
+    return 0;
   }
   if (cmd == "infer-spec" && argc == 2) {
     std::string text;

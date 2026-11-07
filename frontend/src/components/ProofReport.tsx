@@ -49,6 +49,12 @@ const STATUS: Record<
     tone: "text-warn",
     rank: 4.5,
   },
+  circular: {
+    icon: Unlink,
+    label: "Circular",
+    tone: "text-bad",
+    rank: 6.5,
+  },
   review: { icon: Eye, label: "Needs review", tone: "text-warn", rank: 4 },
   unchecked: {
     icon: Circle,
@@ -213,9 +219,12 @@ export function ProofReport({
   for (const m of report.milestones ?? []) {
     miles.set(m.line, (miles.get(m.line) ?? 0) + m.points);
   }
-  const offs = new Map<number, number>();
+  const offs = new Map<number, { points: number; titles: string[] }>();
   for (const d of report.deductions ?? []) {
-    offs.set(d.line, (offs.get(d.line) ?? 0) + d.points);
+    const o = offs.get(d.line) ?? { points: 0, titles: [] };
+    o.points += d.points;
+    o.titles.push(`${d.title} (−${d.points})`);
+    offs.set(d.line, o);
   }
   const off = (report.deductions ?? []).reduce((a, d) => a + d.points, 0);
   const issue = report.first_issue ?? null;
@@ -266,7 +275,7 @@ export function ProofReport({
         )}
         {off > 0 && (
           <Badge variant="outline" className="text-bad font-normal">
-            Rubric · −{off} pts
+            Grading rules · −{off} pts
           </Badge>
         )}
         <span className="text-muted-foreground">
@@ -314,9 +323,15 @@ export function ProofReport({
           const meta = worst ? STATUS[worst.status] : null;
           const Icon = meta?.icon;
           const flagged = steps.some((s) =>
-            ["wrong", "domain", "review", "parse", "invalid", "gap"].includes(
-              s.status,
-            ),
+            [
+              "wrong",
+              "domain",
+              "review",
+              "parse",
+              "invalid",
+              "gap",
+              "circular",
+            ].includes(s.status),
           );
           // Staff may accept a step to review, or waive a gap on appeal.
           const reviewable = steps.some(
@@ -362,8 +377,12 @@ export function ProofReport({
                   </Badge>
                 )}
                 {offs.has(n) && (
-                  <Badge variant="outline" className="text-bad font-normal">
-                    −{offs.get(n)}
+                  <Badge
+                    variant="outline"
+                    className="text-bad font-normal"
+                    title={offs.get(n)!.titles.join("; ")}
+                  >
+                    −{offs.get(n)!.points}
                   </Badge>
                 )}
                 {accept && reviewable && (

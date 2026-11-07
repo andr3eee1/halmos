@@ -68,32 +68,6 @@ type proofSpec struct {
 	Functions   []string `json:"functions,omitempty"`
 	Forall      []string `json:"forall,omitempty"`
 	ForallWhere []string `json:"forall_where,omitempty"`
-	// Points off a proof that reaches the goal (docs/proof-engine.md,
-	// section 6): each rule is 0-7 points or the word for the other way.
-	Rubric *proofRubric `json:"rubric,omitempty"`
-}
-
-type proofRubric struct {
-	// A known lemma used without its reason, once per lemma; or "review".
-	LemmaGap json.RawMessage `json:"lemma_gap,omitempty"`
-	// Each wrong step the goal does not need; or "fail".
-	Slip json.RawMessage `json:"slip,omitempty"`
-}
-
-// rubricRule checks one rubric value: 0 to 7 points, or word.
-func rubricRule(raw json.RawMessage, name, word string) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil && s == word {
-		return nil
-	}
-	var n int
-	if err := json.Unmarshal(raw, &n); err != nil || n < 0 || n > 7 {
-		return errBadRequest("proof_spec rubric %s must be 0-7 points or %q", name, word)
-	}
-	return nil
 }
 
 // specSet reports whether the body sets a proof spec (not absent, not null).
@@ -145,14 +119,6 @@ func (b *problemBody) validate() error {
 		}
 		if spec.MaxTerms != nil && (*spec.MaxTerms < 0 || *spec.MaxTerms > 100) {
 			return errBadRequest("proof_spec max_terms must be 0-100 (0 = no limit)")
-		}
-		if spec.Rubric != nil {
-			if err := rubricRule(spec.Rubric.LemmaGap, "lemma_gap", "review"); err != nil {
-				return err
-			}
-			if err := rubricRule(spec.Rubric.Slip, "slip", "fail"); err != nil {
-				return err
-			}
 		}
 		if spec.Goal == nil || *spec.Goal == "" {
 			return errBadRequest("proof_spec needs a goal, such as \"x = 2 or x = 3\"")

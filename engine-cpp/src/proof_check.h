@@ -45,14 +45,6 @@ struct ProofSpec {
   // recurrences), and conditions on them ("x > 0").
   std::vector<std::string> forall;
   std::vector<std::string> forall_where;
-  // Rubric, after the ONM marking conventions (docs/proof-engine.md,
-  // section 6). Points off a proof that reaches the goal soundly:
-  // - lemma_gap: a known lemma used without its reason ("a^2 even, so a
-  //   even": Euclid's lemma), once per lemma; -1 sends it to a reviewer;
-  // - slip: each wrong step the goal does not need; -1 makes any wrong step
-  //   fail the proof (milestone points only).
-  int lemma_gap = 2;
-  int slip = 1;
 };
 
 struct ProofMilestone {
