@@ -9,14 +9,15 @@
 #include "expr.h"
 #include "field.h"
 #include "json.h"
+#include "lp.h"
+#include "poly.h"
 #include "proof_parse.h"
+#include "rat.h"
 #include "ted.h"
 
 namespace hm {
 
 namespace {
-
-__extension__ typedef __int128 i128;
 
 // ------------------------------------------------------------------ facts
 
@@ -78,13 +79,17 @@ enum Tactic {
   T_ACCEPTED,
   T_RESIDUES,
   T_WRITE,
+  T_SUM,
+  T_PRODUCT,
+  T_SQUARES,
 };
 
 const char* tactic_text(int t) {
   static const char* n[] = {
-      "none",     "identity",     "rewrite", "combination", "multiply",
-      "divide",   "zero_product", "fact",    "cases",       "contradiction",
-      "accepted", "residues",     "write_as"};
+      "none",     "identity",      "rewrite",      "combination",
+      "multiply", "divide",        "zero_product", "fact",
+      "cases",    "contradiction", "accepted",     "residues",
+      "write_as", "sum",           "product",      "squares"};
   return n[t];
 }
 
@@ -134,77 +139,12 @@ struct Step {
   int role = PR_DERIVE;
   int64_t mod = 0;                // residues: the modulus checked
   std::vector<Fact> proven_cong;  // congruences established by this step
+  std::vector<Fact> proven_ord;   // inequalities established by this step
+  std::string cert;               // inequalities: the positivity certificate
+  int terms = -1;                 // inequalities: its nonlinear terms
 };
 
 // ------------------------------------------------------- exact arithmetic
-
-struct Rat {
-  int64_t n = 0;
-  int64_t d = 1;
-};
-
-const i128 kRatLimit = (i128)1 << 62;
-
-i128 gcd128(i128 a, i128 b) {
-  if (a < 0) {
-    a = -a;
-  }
-  if (b < 0) {
-    b = -b;
-  }
-  while (b != 0) {
-    i128 t = a % b;
-    a = b;
-    b = t;
-  }
-  return a;
-}
-
-bool rat_make(i128 n, i128 d, Rat& out) {
-  if (d == 0) {
-    return false;
-  }
-  if (d < 0) {
-    n = -n;
-    d = -d;
-  }
-  i128 g = gcd128(n, d);
-  if (g > 1) {
-    n /= g;
-    d /= g;
-  }
-  if (n >= kRatLimit || n <= -kRatLimit || d >= kRatLimit) {
-    return false;
-  }
-  out.n = (int64_t)n;
-  out.d = (int64_t)d;
-  return true;
-}
-
-bool rat_add(Rat a, Rat b, Rat& o) {
-  return rat_make((i128)a.n * b.d + (i128)b.n * a.d, (i128)a.d * b.d, o);
-}
-
-bool rat_sub(Rat a, Rat b, Rat& o) {
-  return rat_make((i128)a.n * b.d - (i128)b.n * a.d, (i128)a.d * b.d, o);
-}
-
-bool rat_mul(Rat a, Rat b, Rat& o) {
-  return rat_make((i128)a.n * b.n, (i128)a.d * b.d, o);
-}
-
-int rat_cmp(Rat a, Rat b) {
-  i128 x = (i128)a.n * b.d, y = (i128)b.n * a.d;
-  return x < y ? -1 : (x > y ? 1 : 0);
-}
-
-std::string rat_text(Rat a) {
-  std::string s = std::to_string(a.n);
-  if (a.d != 1) {
-    s += "/" + std::to_string(a.d);
-  }
-  return s;
-}
 
 using RatVals = std::vector<std::pair<std::string, Rat>>;
 
@@ -432,6 +372,9 @@ struct Checker {
   // A goal that is a congruence or divisibility claim.
   bool goal_is_cong = false;
   Fact goal_cong;
+  // A goal that is an inequality.
+  bool goal_is_ord = false;
+  Fact goal_ord;
   const Expr* zero = nullptr;                  // the expression 0
   std::vector<std::vector<int>> branch_conds;  // CASE claims per branch
   uint64_t rng;
@@ -775,6 +718,10 @@ struct Checker {
         }
       }
     }
+    // Inequalities that cannot hold together ("x > 1" in a case "x < 0").
+    if ((!added || added->kind == F_ORD) && order_contradiction(b)) {
+      st.contradictory = true;
+    }
   }
 
   void init_branch(int b) {
@@ -798,13 +745,26 @@ struct Checker {
       return;
     }
     int op = st.any[0].ops[0];
-    if (op != R_EQ && op != R_NE) {
-      return;
-    }
     Fact f;
-    f.kind = op == R_EQ ? F_NE : F_EQ;
     f.forms = {Form{&st.any[0].terms[0], &st.any[0].terms[1]}};
     f.line = pb.line;
+    switch (op) {
+      case R_EQ:
+      case R_NE:
+        f.kind = op == R_EQ ? F_NE : F_EQ;
+        break;
+      case R_LT:
+      case R_LE:
+      case R_GT:
+      case R_GE:
+        // The complement: not (a < b) is a >= b, and so on.
+        f.kind = F_ORD;
+        f.op = op == R_LT ? R_GE
+                          : (op == R_LE ? R_GT : (op == R_GT ? R_LE : R_LT));
+        break;
+      default:
+        return;
+    }
     br[b].facts.push_back(f);
   }
 
@@ -1047,6 +1007,8 @@ struct Checker {
       } else if (goal_is_cong && f->kind == F_CONG &&
                  same_congruence(*f, goal_cong)) {
         return true;
+      } else if (goal_is_ord && f->kind == F_ORD && same_order(*f, goal_ord)) {
+        return true;
       }
     }
     for (int gid = (int)g.groups.size() - 1; gid >= 0; gid--) {
@@ -1101,6 +1063,56 @@ struct Checker {
             return true;
           }
         }
+      }
+    }
+    // Sign split: each case relates the same two sides (up to a constant
+    // factor), and together the cases cover <, = and >.
+    {
+      std::map<int, Poly> sub = param_sub();
+      Poly base;
+      bool have = false;
+      int cover = 0;  // bit 0: negative, bit 1: zero, bit 2: positive
+      for (int b : gr.branches) {
+        if (branch_conds[b].size() != 1) {
+          cover = -1;
+          break;
+        }
+        const Statement& st = g.claims[branch_conds[b][0]].stmt;
+        if (st.kind != S_CHAIN || st.any.size() != 1 ||
+            st.any[0].terms.size() != 2 || st.any[0].ops[0] > R_GE) {
+          cover = -1;
+          break;
+        }
+        Poly p;
+        if (!form_poly(Form{&st.any[0].terms[0], &st.any[0].terms[1]}, sub,
+                       false, p) ||
+            poly_is_zero(p)) {
+          cover = -1;
+          break;
+        }
+        if (!have) {
+          base = p;
+          have = true;
+        }
+        auto lead = base.t.begin();
+        auto it = p.t.find(lead->first);
+        Rat c;
+        Poly scaled;
+        if (it == p.t.end() || !rat_div(it->second, lead->second, c) ||
+            !poly_scale(base, c, scaled) || !poly_equal(scaled, p)) {
+          cover = -1;
+          break;
+        }
+        // =, !=, <, <=, >, >= as sets of signs of l - r.
+        static const int signs[] = {2, 5, 1, 3, 4, 6};
+        int m = signs[st.any[0].ops[0]];
+        if (c.n < 0) {
+          m = ((m & 1) << 2) | (m & 2) | ((m & 4) >> 2);
+        }
+        cover |= m;
+      }
+      if (cover == 7) {
+        return true;
       }
     }
     // Residue split: every case is congruences ("n ≡ 1 (mod 3)"), and every
@@ -1284,10 +1296,10 @@ struct Checker {
 
   // ----------------------------------------------------- counterexamples
 
-  // Small integer points satisfying every fact of the branch at which `bad`
-  // holds. Free variables range over [-r, r], smallest values first.
+  // Small points satisfying every fact of the branch at which `bad` holds.
+  // Free variables range over [-r, r] / den, smallest values first.
   template <typename F>
-  bool search(int b, F bad, RatVals& found) {
+  bool search(int b, F bad, RatVals& found, int den = 1) {
     Scope s = scope(b);
     size_t k = s.free.size();
     if (k > 8) {
@@ -1333,7 +1345,9 @@ struct Checker {
         v.push_back({p.name, Rat{p.v, 1}});
       }
       for (size_t i = 0; i < k; i++) {
-        v.push_back({s.free[i], Rat{pt[i], 1}});
+        Rat x;
+        rat_make(pt[i], den, x);
+        v.push_back({s.free[i], x});
       }
       bool ok = true;
       for (auto* bd : s.binds) {
@@ -1840,6 +1854,923 @@ struct Checker {
     return false;
   }
 
+  // -------------------------------------------------------- inequalities
+  //
+  // Inequalities (docs/proof-engine.md, section 4c). Where the known facts
+  // hold, t >= 0 follows if t is, as a polynomial, a nonnegative combination
+  // of the facts g >= 0, products of two facts, squares, facts times
+  // squares and a constant. Such a certificate is found with an exact LP, so
+  // every verified step comes with an identity a person can check; t > 0
+  // also needs a positive weight on something strictly positive.
+
+  PolyVars pv;
+
+  // A scope as polynomials: binds and equations that are linear in one
+  // variable become substitutions; other equations stay as polynomials = 0.
+  struct PolyScope {
+    std::map<int, Poly> sub;
+    std::vector<std::pair<Poly, int>> eqs;  // (polynomial, line)
+  };
+
+  enum ColKind { C_CONST, C_FACT, C_EQ, C_PRODUCT, C_SQUARE, C_FACT_SQUARE };
+
+  // One candidate term of a certificate: a polynomial known to be >= 0 (or
+  // > 0 when strict), or an equation's polynomial with either sign.
+  struct Col {
+    Poly p;
+    int kind = C_CONST;
+    bool strict = false;
+    std::string label;
+    std::vector<int> lines;
+  };
+
+  struct Cert {
+    int tactic = T_NONE;
+    std::string text;
+    int terms = 0;
+    std::vector<int> from;
+    std::string why;
+  };
+
+  // An ordered fact as "l - r >= 0" (or > 0 when strict).
+  static bool oriented(const Fact& f, Form& out, bool& strict) {
+    if (f.kind != F_ORD) {
+      return false;
+    }
+    const Form& x = f.forms[0];
+    bool flip = f.op == R_LT || f.op == R_LE;
+    out = flip ? Form{x.r, x.l} : x;
+    strict = f.op == R_LT || f.op == R_GT;
+    return true;
+  }
+
+  std::map<int, Poly> param_sub() {
+    std::map<int, Poly> sub;
+    for (auto& p : in.params) {
+      sub[pv.id(p.name)] = poly_const(Rat{p.v, 1});
+    }
+    return sub;
+  }
+
+  // Distinct denominator factors with their multiplicities.
+  static std::vector<std::pair<Poly, int>> grouped(const std::vector<Poly>& d) {
+    std::vector<std::pair<Poly, int>> out;
+    for (auto& f : d) {
+      bool hit = false;
+      for (auto& g : out) {
+        if (poly_equal(g.first, f)) {
+          g.second++;
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) {
+        out.push_back({f, 1});
+      }
+    }
+    return out;
+  }
+
+  // l - r as a polynomial with the same sign wherever l - r is defined: the
+  // numerator times the denominator factors of odd multiplicity. With
+  // numerator_only, just the numerator (enough for "l - r = 0").
+  bool form_poly(const Form& f, const std::map<int, Poly>& sub,
+                 bool numerator_only, Poly& out) {
+    RatFun a, c, d;
+    if (!ratfun_of(*f.l, pv, sub, a) || !ratfun_of(*f.r, pv, sub, c) ||
+        !ratfun_sub(a, c, d)) {
+      return false;
+    }
+    out = d.num;
+    if (numerator_only) {
+      return true;
+    }
+    for (auto& gf : grouped(d.den)) {
+      if (gf.second % 2 == 1 && !poly_mul(out, gf.first, out)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // A variable that occurs in h only as c*v, with c a nonzero constant.
+  static int linear_var(const Poly& h, Rat& c) {
+    for (int v : poly_vars(h)) {
+      bool ok = true;
+      Rat cv{0, 1};
+      for (auto& kv : h.t) {
+        for (auto& ve : kv.first) {
+          if (ve.first != v) {
+            continue;
+          }
+          if (kv.first.size() != 1 || ve.second != 1) {
+            ok = false;
+          } else {
+            cv = kv.second;
+          }
+        }
+      }
+      if (ok && cv.n != 0) {
+        c = cv;
+        return v;
+      }
+    }
+    return -1;
+  }
+
+  void poly_scope(const Scope& s, PolyScope& ps) {
+    ps.sub = param_sub();
+    for (auto* bd : s.binds) {
+      RatFun rf;
+      // A definition with a denominator stays an equation below.
+      if (ratfun_of(*bd->def, pv, ps.sub, rf) && rf.den.empty()) {
+        ps.sub[pv.id(bd->var)] = rf.num;
+      }
+    }
+    for (auto* f : s.facts) {
+      Poly h;
+      if (f->kind != F_EQ || !form_poly(f->forms[0], ps.sub, true, h) ||
+          poly_is_zero(h)) {
+        continue;
+      }
+      Rat c;
+      int v = linear_var(h, c);
+      Poly cv, def;
+      Rat inv;
+      if (v >= 0 && rat_div(Rat{-1, 1}, c, inv) &&
+          poly_scale(poly_var(v), c, cv) && poly_sub(h, cv, def) &&
+          poly_scale(def, inv, def)) {
+        std::map<int, Poly> one{{v, def}};
+        bool ok = true;
+        std::map<int, Poly> sub2 = ps.sub;
+        for (auto& kv : sub2) {
+          ok = ok && poly_subst(kv.second, one, kv.second);
+        }
+        std::vector<std::pair<Poly, int>> eqs2 = ps.eqs;
+        for (auto& e : eqs2) {
+          ok = ok && poly_subst(e.first, one, e.first);
+        }
+        if (ok) {
+          sub2[v] = def;
+          ps.sub = std::move(sub2);
+          ps.eqs = std::move(eqs2);
+          continue;
+        }
+      }
+      ps.eqs.push_back({h, f->line});
+    }
+    std::vector<std::pair<Poly, int>> keep;
+    for (auto& e : ps.eqs) {
+      if (!poly_is_zero(e.first)) {
+        keep.push_back(e);
+      }
+    }
+    ps.eqs = std::move(keep);
+  }
+
+  std::string paren(const Poly& p) {
+    std::string s = poly_text(p, pv);
+    bool simple = p.t.size() == 1 && p.t.begin()->second.n == 1 &&
+                  p.t.begin()->second.d == 1;
+    return simple ? s : "(" + s + ")";
+  }
+
+  // Two factors of a product label: "(a - b)(c)", "x·y^2".
+  static std::string joined(const std::string& a, const std::string& b) {
+    bool tight = a.empty() || b.empty() || a.back() == ')' || b[0] == '(';
+    return a + (tight ? "" : "·") + b;
+  }
+
+  std::string square_label(const Poly& b0) {
+    // (b - a)^2 reads better than (-a + b)^2.
+    Poly base = b0;
+    if (poly_text(b0, pv)[0] == '-') {
+      poly_scale(b0, Rat{-1, 1}, base);
+    }
+    std::string s = poly_text(base, pv);
+    bool name = base.t.size() == 1 && base.t.begin()->first.size() == 1 &&
+                base.t.begin()->first[0].second == 1 &&
+                base.t.begin()->second.n == 1 && base.t.begin()->second.d == 1;
+    return (name ? s : "(" + s + ")") + "^2";
+  }
+
+  bool all_integer_vars(const Poly& p) {
+    for (int v : poly_vars(p)) {
+      if (!ints.count(pv.names[v])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // The ordered facts of the scope (the most recent 12) as columns. Over
+  // the integers, g > 0 with integer coefficients is g - 1 >= 0.
+  std::vector<Col> fact_cols(const Scope& s, const PolyScope& ps) {
+    std::vector<Col> out;
+    for (auto it = s.facts.rbegin(); it != s.facts.rend() && out.size() < 12;
+         ++it) {
+      Form f;
+      bool strict = false;
+      Col c;
+      if (!oriented(**it, f, strict) || !form_poly(f, ps.sub, false, c.p) ||
+          poly_is_zero(c.p)) {
+        continue;
+      }
+      Rat k;
+      if (poly_constant(c.p, k) && k.n > 0) {
+        continue;  // "3 > 0" adds nothing
+      }
+      c.kind = C_FACT;
+      c.strict = strict;
+      c.lines = {(*it)->line};
+      if (strict && poly_integral(c.p) && all_integer_vars(c.p) &&
+          poly_sub(c.p, poly_const(Rat{1, 1}), c.p)) {
+        c.strict = false;
+      }
+      bool dup = false;
+      for (auto& o : out) {
+        dup = dup || (poly_equal(o.p, c.p) && o.strict == c.strict);
+      }
+      if (dup) {
+        continue;
+      }
+      c.label = paren(c.p);
+      out.push_back(std::move(c));
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
+  }
+
+  static bool same_up_to_sign(const Poly& a, const Poly& b) {
+    Poly n;
+    return poly_equal(a, b) ||
+           (poly_scale(b, Rat{-1, 1}, n) && poly_equal(a, n));
+  }
+
+  void add_base(std::vector<Poly>& bases, const Poly& p) {
+    Rat k;
+    if (poly_constant(p, k) || bases.size() >= 200) {
+      return;
+    }
+    for (auto& b : bases) {
+      if (same_up_to_sign(b, p)) {
+        return;
+      }
+    }
+    bases.push_back(p);
+  }
+
+  // Bases of the even powers written in an expression: (a - b)^2 gives
+  // a - b, x^4 gives x^2.
+  void written_squares(const Expr& e, int id, const PolyScope& ps,
+                       std::vector<Poly>& out) {
+    const Node& x = e.n[id];
+    if (x.k == N_POW && e.n[x.kids[1]].k == N_NUM &&
+        literal_int(e, x.kids[1])) {
+      const std::string& k = e.n[x.kids[1]].text;
+      int n = k.size() <= 2 ? std::stoi(k) : 0;
+      RatFun rf;
+      Poly p;
+      if (n > 0 && n % 2 == 0 &&
+          ratfun_of(subexpr(e, x.kids[0]), pv, ps.sub, rf) && rf.den.empty() &&
+          poly_pow(rf.num, n / 2, p)) {
+        add_base(out, p);
+      }
+    }
+    for (int k : x.kids) {
+      written_squares(e, k, ps, out);
+    }
+  }
+
+  // The monomials of degree `left` in vars[i..], exponent of vars[i] at most
+  // cap[i]. Stops past 32.
+  static void monos_of_degree(const std::vector<int>& vars,
+                              const std::vector<int>& cap, size_t i, int left,
+                              Mono& cur, std::vector<Mono>& out) {
+    if (out.size() > 32) {
+      return;
+    }
+    if (i == vars.size()) {
+      if (left == 0) {
+        out.push_back(cur);
+      }
+      return;
+    }
+    for (int e = std::min(left, cap[i]); e >= 0; e--) {
+      if (e > 0) {
+        cur.push_back({vars[i], e});
+      }
+      monos_of_degree(vars, cap, i + 1, left - e, cur, out);
+      if (e > 0) {
+        cur.pop_back();
+      }
+    }
+  }
+
+  // p as c2 * v^2 + c1 * v + c0 with c2 != 0 (c2, c1 free of v).
+  static bool quadratic_in(const Poly& p, int v, Poly& c2, Poly& c1) {
+    c2 = Poly{};
+    c1 = Poly{};
+    for (auto& kv : p.t) {
+      Mono rest;
+      int e = 0;
+      for (auto& ve : kv.first) {
+        if (ve.first == v) {
+          e = ve.second;
+        } else {
+          rest.push_back(ve);
+        }
+      }
+      if (e > 2) {
+        return false;
+      }
+      if (e == 2) {
+        c2.t[rest] = kv.second;
+      } else if (e == 1) {
+        c1.t[rest] = kv.second;
+      }
+    }
+    return !c2.t.empty();
+  }
+
+  // Exact LP: t = sum of x_j * cols[j] with x >= 0, and for strict claims a
+  // positive weight on a strict column.
+  bool lp_cert(const Poly& t, bool strict, const std::vector<Col>& cols,
+               Cert& out) {
+    if (over_budget) {
+      return false;
+    }
+    std::map<Mono, int> rows;
+    auto row_of = [&](const Mono& m) {
+      auto it = rows.find(m);
+      if (it != rows.end()) {
+        return it->second;
+      }
+      int k = (int)rows.size();
+      rows.emplace(m, k);
+      return k;
+    };
+    for (auto& kv : t.t) {
+      row_of(kv.first);
+    }
+    for (auto& c : cols) {
+      for (auto& kv : c.p.t) {
+        row_of(kv.first);
+      }
+    }
+    if (rows.size() > 300 || cols.empty()) {
+      return false;
+    }
+    std::vector<std::vector<Rat>> a(rows.size(),
+                                    std::vector<Rat>(cols.size(), Rat{0, 1}));
+    std::vector<Rat> rhs(rows.size(), Rat{0, 1});
+    for (size_t j = 0; j < cols.size(); j++) {
+      for (auto& kv : cols[j].p.t) {
+        a[rows[kv.first]][j] = kv.second;
+      }
+    }
+    for (auto& kv : t.t) {
+      rhs[rows[kv.first]] = kv.second;
+    }
+    std::vector<Rat> obj;
+    if (strict) {
+      obj.assign(cols.size(), Rat{0, 1});
+      for (size_t j = 0; j < cols.size(); j++) {
+        obj[j] = Rat{cols[j].strict ? 1 : 0, 1};
+      }
+    }
+    LpOut lo;
+    int64_t work = 0;
+    int64_t left = (in.budget - evals) * 4;
+    int r = lp_solve(a, rhs, obj, lo, work, std::min<int64_t>(left, 8000000));
+    spend(work / 4 + 1);
+    if (r != 1 || (strict && !lo.unbounded && lo.obj.n <= 0)) {
+      return false;
+    }
+    out = Cert{};
+    bool product = false, squares = false;
+    std::string sum;
+    std::set<int> from;
+    for (size_t j = 0; j < cols.size(); j++) {
+      Rat x = lo.x[j];
+      if (x.n == 0) {
+        continue;
+      }
+      const Col& c = cols[j];
+      product = product || c.kind == C_PRODUCT;
+      squares = squares || c.kind == C_SQUARE || c.kind == C_FACT_SQUARE;
+      if (c.kind == C_PRODUCT || c.kind == C_SQUARE ||
+          c.kind == C_FACT_SQUARE) {
+        out.terms++;
+      }
+      from.insert(c.lines.begin(), c.lines.end());
+      bool one = x.n == 1 && x.d == 1;
+      std::string label = c.label;
+      bool minus = c.kind == C_EQ && !label.empty() && label[0] == '-';
+      if (minus) {
+        label = label.substr(1);
+      }
+      std::string term = c.kind == C_CONST
+                             ? rat_text(x)
+                             : (one ? label : rat_text(x) + " " + label);
+      if (sum.empty()) {
+        sum = minus ? "-" + term : term;
+      } else {
+        sum += (minus ? " - " : " + ") + term;
+      }
+    }
+    out.tactic = squares ? T_SQUARES : (product ? T_PRODUCT : T_SUM);
+    out.text = poly_text(t, pv) + " = " + (sum.empty() ? "0" : sum);
+    out.from.assign(from.begin(), from.end());
+    return true;
+  }
+
+  // The written squares of the claim and of the scope's facts.
+  std::vector<Poly> scope_squares(const Scope& s, const PolyScope& ps,
+                                  const std::vector<const Expr*>& claim) {
+    std::vector<Poly> bases;
+    for (auto* e : claim) {
+      written_squares(*e, e->root, ps, bases);
+    }
+    for (auto* f : s.facts) {
+      if (f->kind == F_ORD || f->kind == F_NE) {
+        for (auto& fm : f->forms) {
+          written_squares(*fm.l, fm.l->root, ps, bases);
+          written_squares(*fm.r, fm.r->root, ps, bases);
+        }
+      }
+    }
+    return bases;
+  }
+
+  // Tries certificates with growing families of terms: facts (sum), then
+  // products of facts, then squares. stages: how many families to try.
+  bool staged(const Poly& t, bool strict, int stages, const Scope& s,
+              const PolyScope& ps, const std::vector<Col>& facts,
+              const std::vector<const Expr*>& claim, Cert& out) {
+    int maxdeg = std::max(poly_degree(t), 2);
+    std::vector<Col> cols;
+    Col one;
+    one.p = poly_const(Rat{1, 1});
+    one.strict = true;
+    cols.push_back(one);
+    for (auto& f : facts) {
+      if (poly_degree(f.p) <= maxdeg) {
+        cols.push_back(f);
+      }
+    }
+    std::set<int> tv;
+    for (int v : poly_vars(t)) {
+      tv.insert(v);
+    }
+    for (auto& e : ps.eqs) {
+      for (int sign : {1, -1}) {
+        Col c;
+        c.kind = C_EQ;
+        c.lines = {e.second};
+        if (poly_degree(e.first) <= maxdeg &&
+            poly_scale(e.first, Rat{sign, 1}, c.p)) {
+          c.label = (sign < 0 ? "-" : "") + paren(e.first);
+          cols.push_back(c);
+        }
+      }
+    }
+    if (lp_cert(t, strict, cols, out)) {
+      return true;
+    }
+    if (stages < 2 || over_budget) {
+      return false;
+    }
+    // Products: facts with facts, equations with variables.
+    for (size_t i = 0; i < facts.size(); i++) {
+      for (size_t j = i; j < facts.size(); j++) {
+        Col c;
+        c.kind = C_PRODUCT;
+        if (poly_degree(facts[i].p) + poly_degree(facts[j].p) > maxdeg ||
+            !poly_mul(facts[i].p, facts[j].p, c.p)) {
+          continue;
+        }
+        c.strict = facts[i].strict && facts[j].strict;
+        c.lines = facts[i].lines;
+        c.lines.insert(c.lines.end(), facts[j].lines.begin(),
+                       facts[j].lines.end());
+        c.label = i == j ? "(" + poly_text(facts[i].p, pv) + ")^2"
+                         : joined(facts[i].label, facts[j].label);
+        cols.push_back(c);
+      }
+    }
+    for (auto& e : ps.eqs) {
+      for (int v : poly_vars(t)) {
+        for (int sign : {1, -1}) {
+          Col c;
+          c.kind = C_EQ;
+          c.lines = {e.second};
+          Poly m;
+          if (poly_degree(e.first) + 1 <= maxdeg &&
+              poly_mul(e.first, poly_var(v), m) &&
+              poly_scale(m, Rat{sign, 1}, c.p)) {
+            c.label =
+                (sign < 0 ? "-" : "") + joined(paren(e.first), pv.names[v]);
+            cols.push_back(c);
+          }
+        }
+      }
+    }
+    if (lp_cert(t, strict, cols, out)) {
+      return true;
+    }
+    if (stages < 3 || over_budget) {
+      return false;
+    }
+    // Squares: written ones, the variables and their sums and differences,
+    // and binomials of the monomials whose squares occur in t.
+    std::vector<Poly> bases = scope_squares(s, ps, claim);
+    std::vector<Poly> nonzero;
+    for (auto* f : s.facts) {
+      Poly p;
+      if (f->kind == F_NE && form_poly(f->forms[0], ps.sub, true, p)) {
+        nonzero.push_back(p);
+        add_base(bases, p);
+      }
+    }
+    // A strict fact g > 0 also says g != 0, so g^2 > 0.
+    for (auto& f : facts) {
+      if (f.strict) {
+        nonzero.push_back(f.p);
+      }
+    }
+    std::vector<int> vars(tv.begin(), tv.end());
+    if (vars.size() <= 6) {
+      for (size_t i = 0; i < vars.size(); i++) {
+        add_base(bases, poly_var(vars[i]));
+        for (size_t j = i + 1; j < vars.size(); j++) {
+          Poly d, e;
+          if (poly_sub(poly_var(vars[i]), poly_var(vars[j]), d) &&
+              poly_add(poly_var(vars[i]), poly_var(vars[j]), e)) {
+            add_base(bases, d);
+            add_base(bases, e);
+          }
+        }
+      }
+    }
+    // A half-degree monomial basis: the m with m^2 in t, and when t has even
+    // degree 2k, every monomial of degree k (of degree at most k when t is
+    // not homogeneous) within half of t's exponents.
+    // Squares of m, m_i - m_j and m_i + m_j then cover every diagonally
+    // dominant sum of squares over that basis.
+    std::vector<Mono> half;
+    std::map<int, int> maxexp;
+    for (auto& kv : t.t) {
+      bool even = !kv.first.empty();
+      for (auto& ve : kv.first) {
+        even = even && ve.second % 2 == 0;
+        maxexp[ve.first] = std::max(maxexp[ve.first], ve.second);
+      }
+      if (even) {
+        Mono h = kv.first;
+        for (auto& ve : h) {
+          ve.second /= 2;
+        }
+        half.push_back(h);
+      }
+    }
+    int deg = poly_degree(t);
+    bool homogeneous = true;
+    for (auto& kv : t.t) {
+      homogeneous = homogeneous && mono_degree(kv.first) == deg;
+    }
+    if (deg % 2 == 0 && vars.size() <= 6) {
+      std::vector<int> cap;
+      for (int v : vars) {
+        cap.push_back(maxexp[v] / 2);
+      }
+      // Not homogeneous: every degree up to k, the constant 1 included.
+      std::vector<Mono> more;
+      for (int k = homogeneous ? deg / 2 : 0; k <= deg / 2; k++) {
+        Mono cur;
+        monos_of_degree(vars, cap, 0, k, cur, more);
+      }
+      if (more.size() <= 16) {
+        for (auto& m : more) {
+          if (std::find(half.begin(), half.end(), m) == half.end()) {
+            half.push_back(m);
+          }
+        }
+      }
+    }
+    if (half.size() <= 18) {
+      for (size_t i = 0; i < half.size(); i++) {
+        Poly pi;
+        pi.t[half[i]] = Rat{1, 1};
+        add_base(bases, pi);
+        for (size_t j = i + 1; j < half.size(); j++) {
+          Poly pj, d, e;
+          pj.t[half[j]] = Rat{1, 1};
+          if (poly_sub(pi, pj, d) && poly_add(pi, pj, e)) {
+            add_base(bases, d);
+            add_base(bases, e);
+          }
+        }
+      }
+    }
+    // Completing the square one variable at a time (Lagrange's method), from
+    // each starting variable: a nonnegative quadratic form becomes a sum of
+    // these squares.
+    for (size_t first = 0; first < vars.size() && first < 6; first++) {
+      std::vector<int> order = vars;
+      std::rotate(order.begin(), order.begin() + first, order.end());
+      Poly rem = t;
+      for (int v : order) {
+        Poly c2, c1, h, base, sq;
+        Rat a, inv;
+        if (!quadratic_in(rem, v, c2, c1) || !poly_constant(c2, a) ||
+            a.n <= 0 || !rat_div(Rat{1, 2}, a, inv) ||
+            !poly_scale(c1, inv, h) || !poly_add(poly_var(v), h, base) ||
+            !poly_mul(base, base, sq) || !poly_scale(sq, a, sq) ||
+            !poly_sub(rem, sq, rem)) {
+          continue;
+        }
+        add_base(bases, base);
+      }
+    }
+    for (auto& base : bases) {
+      Col c;
+      c.kind = C_SQUARE;
+      if (2 * poly_degree(base) > maxdeg || !poly_mul(base, base, c.p)) {
+        continue;
+      }
+      for (auto& nz : nonzero) {
+        c.strict = c.strict || same_up_to_sign(nz, base);
+      }
+      c.label = square_label(base);
+      cols.push_back(c);
+    }
+    for (auto& f : facts) {
+      for (auto& base : bases) {
+        Col c;
+        Poly sq;
+        if (cols.size() >= 900 ||
+            poly_degree(f.p) + 2 * poly_degree(base) > maxdeg ||
+            !poly_mul(base, base, sq) || !poly_mul(f.p, sq, c.p)) {
+          continue;
+        }
+        c.kind = C_FACT_SQUARE;
+        c.lines = f.lines;
+        c.label = joined(f.label, square_label(base));
+        for (auto& nz : nonzero) {
+          c.strict = c.strict || (f.strict && same_up_to_sign(nz, base));
+        }
+        cols.push_back(c);
+      }
+    }
+    return lp_cert(t, strict, cols, out);
+  }
+
+  // The claim l - r >= 0 as a polynomial with the same sign where the claim
+  // is defined. Denominator factors of known sign are divided out.
+  bool claim_poly(const Form& f, const Scope& s, const PolyScope& ps,
+                  const std::vector<Col>& facts, Poly& out) {
+    RatFun a, c, d;
+    if (!ratfun_of(*f.l, pv, ps.sub, a) || !ratfun_of(*f.r, pv, ps.sub, c) ||
+        !ratfun_sub(a, c, d)) {
+      return false;
+    }
+    out = d.num;
+    for (auto& gf : grouped(d.den)) {
+      if (gf.second % 2 == 0) {
+        continue;  // an even power is positive where it is defined
+      }
+      Cert ignored;
+      Poly neg;
+      if (staged(gf.first, false, 1, s, ps, facts, {}, ignored)) {
+        continue;  // >= 0 and nonzero where the claim is defined
+      }
+      if (poly_scale(gf.first, Rat{-1, 1}, neg) &&
+          staged(neg, false, 1, s, ps, facts, {}, ignored)) {
+        if (!poly_scale(out, Rat{-1, 1}, out)) {
+          return false;
+        }
+        continue;
+      }
+      if (!poly_mul(out, gf.first, out)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static int tactic_rank(int t) {
+    return t == T_SQUARES ? 3 : (t == T_PRODUCT ? 2 : (t == T_SUM ? 1 : 4));
+  }
+
+  // Verifies "claim" (an ordered fact) in branch b.
+  Cert prove_order(int b, const Fact& claim, int line) {
+    Cert out;
+    if (state(b).contradictory) {
+      out.tactic = T_CONTRADICTION;
+      return out;
+    }
+    Form f;
+    bool strict = false;
+    oriented(claim, f, strict);
+    Scope s = scope(b);
+    PolyScope ps;
+    poly_scope(s, ps);
+    std::vector<Col> facts = fact_cols(s, ps);
+    Poly t;
+    if (!claim_poly(f, s, ps, facts, t)) {
+      out.why = "this inequality is too large to check automatically";
+      return out;
+    }
+    Rat k;
+    if (poly_constant(t, k) && (k.n > 0 || (k.n == 0 && !strict))) {
+      out.tactic = T_SUM;
+      out.text = poly_text(t, pv) + (k.n > 0 ? " > 0" : " = 0");
+      return out;
+    }
+    if (staged(t, strict, 3, s, ps, facts, {f.l, f.r}, out)) {
+      return out;
+    }
+    if (over_budget) {
+      return Cert{};
+    }
+    // By cases: every case of an exhaustive split under b proves it.
+    for (int gid = (int)g.groups.size() - 1; gid >= 0; gid--) {
+      const ProofGroup& gr = g.groups[gid];
+      if (gr.parent != b || g.branches[gr.branches[0]].line >= line) {
+        continue;
+      }
+      bool all = true;
+      for (int child : gr.branches) {
+        if (prove_order(child, claim, line).tactic == T_NONE) {
+          all = false;
+          break;
+        }
+      }
+      std::string why;
+      if (all && exhaustive(gid, why)) {
+        out = Cert{};
+        out.tactic = T_CASES;
+        for (int child : gr.branches) {
+          out.from.push_back(g.branches[child].line);
+        }
+        return out;
+      }
+      if (all) {
+        out.why = "could not verify this inequality: " + why;
+      }
+    }
+    return out;
+  }
+
+  // Ordered facts that force -1 >= 0: the branch cannot happen.
+  bool order_contradiction(int b) {
+    Scope s = scope(b);
+    bool any = false;
+    for (auto* f : s.facts) {
+      any = any || f->kind == F_ORD;
+    }
+    if (!any) {
+      return false;
+    }
+    PolyScope ps;
+    poly_scope(s, ps);
+    std::vector<Col> facts = fact_cols(s, ps);
+    Cert c;
+    return staged(poly_const(Rat{-1, 1}), false, 2, s, ps, facts, {}, c);
+  }
+
+  std::string order_text(const Fact& f) {
+    return canon_rec(*f.forms[0].l, f.forms[0].l->root) + " " +
+           rel_op_text(f.op) + " " +
+           canon_rec(*f.forms[0].r, f.forms[0].r->root);
+  }
+
+  // Small points satisfying the branch's facts where the claim is false.
+  bool order_counterexample(int b, const Fact& claim, Step& st) {
+    const Form& f = claim.forms[0];
+    Rat lhs, rhs;
+    for (int den : {1, 2}) {
+      RatVals v;
+      bool found = search(
+          b,
+          [&](const RatVals& vals) {
+            Rat a, c;
+            if (rat_eval(*f.l, vals, a) != 1 || rat_eval(*f.r, vals, c) != 1) {
+              return false;
+            }
+            int cmp = rat_cmp(a, c);
+            bool holds = (claim.op == R_LT && cmp < 0) ||
+                         (claim.op == R_LE && cmp <= 0) ||
+                         (claim.op == R_GT && cmp > 0) ||
+                         (claim.op == R_GE && cmp >= 0);
+            lhs = a;
+            rhs = c;
+            return !holds;
+          },
+          v, den);
+      if (found) {
+        st.witness = vals_json(v);
+        st.lhs = rat_text(lhs);
+        st.rhs = rat_text(rhs);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Two ordered facts say the same thing as written: l - r of one is a
+  // positive constant times that of the other. A strict goal needs a strict
+  // fact.
+  bool same_order(const Fact& a, const Fact& goal) {
+    Form fa, fg;
+    bool sa = false, sg = false;
+    if (!oriented(a, fa, sa) || !oriented(goal, fg, sg) || (sg && !sa)) {
+      return false;
+    }
+    std::map<int, Poly> sub = param_sub();
+    Poly pa, pg;
+    if (!form_poly(fa, sub, false, pa) || !form_poly(fg, sub, false, pg) ||
+        poly_is_zero(pg)) {
+      return false;
+    }
+    auto lead = pg.t.begin();
+    auto it = pa.t.find(lead->first);
+    Rat c;
+    Poly scaled;
+    return it != pa.t.end() && rat_div(it->second, lead->second, c) &&
+           c.n > 0 && poly_scale(pg, c, scaled) && poly_equal(scaled, pa);
+  }
+
+  // A chain with at least one <, <=, > or >= (and no !=).
+  void order_claim(int b, const ProofClaim& cl, Step& st) {
+    const Chain& ch = cl.stmt.any[0];
+    std::vector<Fact> links = facts_of(cl.stmt, cl.line);
+    bool multi = ch.ops.size() > 1;
+    int limit = in.spec.max_terms * (cl.cite.empty() ? 1 : 2);
+    for (size_t i = 0; i < ch.ops.size(); i++) {
+      const Fact& lf = links[i];
+      if (lf.kind == F_EQ) {
+        if (!equation_link(b, cl, lf, multi, st)) {
+          return;
+        }
+        continue;
+      }
+      Cert c = prove_order(b, lf, cl.line);
+      if (c.tactic == T_NONE) {
+        st.link = multi ? order_text(lf) : "";
+        if (over_budget) {
+          st.status = ST_REVIEW;
+          st.reason = "the proof is too large to check automatically";
+          return;
+        }
+        if (order_counterexample(b, lf, st)) {
+          st.status = ST_WRONG;
+          return;
+        }
+        st.status = ST_REVIEW;
+        st.reason = c.why.empty()
+                        ? "could not verify this inequality from the facts "
+                          "known here"
+                        : c.why;
+        return;
+      }
+      st.status = ST_OK;
+      if (st.tactic == T_NONE ||
+          tactic_rank(c.tactic) >= tactic_rank(st.tactic)) {
+        st.tactic = c.tactic;
+      }
+      for (int x : c.from) {
+        if (std::find(st.from.begin(), st.from.end(), x) == st.from.end()) {
+          st.from.push_back(x);
+        }
+      }
+      if (!c.text.empty()) {
+        st.cert += (st.cert.empty() ? "" : "; ") + c.text;
+      }
+      st.terms = std::max(st.terms, c.terms);
+      if (limit > 0 && c.terms > limit) {
+        st.status = ST_REVIEW;
+        st.link = multi ? order_text(lf) : "";
+        st.reason = "step too large: the certificate needs " +
+                    std::to_string(c.terms) +
+                    " products or squares, the limit is " +
+                    std::to_string(limit) + "; add an intermediate step";
+        return;
+      }
+      add_fact(b, lf);
+      st.proven_ord.push_back(lf);
+    }
+    for (size_t i = ch.ops.size(); i < links.size(); i++) {
+      add_fact(b, links[i]);
+      if (links[i].kind == F_ORD) {
+        st.proven_ord.push_back(links[i]);
+      } else if (links[i].kind == F_EQ) {
+        st.proven.push_back(links[i].forms[0]);
+      }
+    }
+  }
+
   // ------------------------------------------------------- claim handling
 
   bool uses_known_vars(const Statement& stmt, std::string& bad) {
@@ -1935,17 +2866,24 @@ struct Checker {
         }
       }
     }
+    bool ordered = false, ne = false;
     for (auto& ch : stmt.any) {
       for (int op : ch.ops) {
-        if (op != R_EQ) {
-          st.status = ST_REVIEW;
-          st.reason = op == R_NE
-                          ? "claims of the form A != B are not checked "
-                            "automatically yet"
-                          : "inequalities are not checked automatically yet";
-          return;
-        }
+        ne = ne || op == R_NE;
+        ordered = ordered || (op != R_EQ && op != R_NE);
       }
+    }
+    if (ordered && !ne && stmt.any.size() == 1) {
+      order_claim(b, cl, st);
+      return;
+    }
+    if (ordered || ne) {
+      st.status = ST_REVIEW;
+      st.reason = ne ? "claims of the form A != B are not checked "
+                       "automatically yet"
+                     : "a disjunction of inequalities is not checked "
+                       "automatically";
+      return;
     }
     if (stmt.any.size() > 1) {
       std::vector<Form> forms;
@@ -1972,42 +2910,51 @@ struct Checker {
     const Chain& ch = stmt.any[0];
     std::vector<Fact> links = facts_of(stmt, cl.line);
     for (size_t i = 0; i < ch.ops.size(); i++) {
-      Form f = links[i].forms[0];
-      Check c = verify(b, {f}, cl.line);
-      if (c.tactic == T_DIVIDE && !c.divisor_ok) {
-        st.link = form_text(f);
-        if (divisor_zero(b, c.divisor, st)) {
-          st.status = ST_DOMAIN;
-          st.reason = "divides by " + canon_rec(*c.divisor, c.divisor->root) +
-                      ", which can be zero here";
-        } else {
-          st.status = ST_REVIEW;
-          st.reason = "divides by " + canon_rec(*c.divisor, c.divisor->root) +
-                      ", which is not shown to be nonzero";
-        }
+      if (!equation_link(b, cl, links[i], ch.ops.size() > 1, st)) {
         return;
       }
-      if (c.tactic == T_NONE) {
-        st.link = ch.ops.size() > 1 ? form_text(f) : "";
-        fail(b, {f}, c, st);
-        return;
-      }
-      verified(st, c);
-      if (in.spec.max_step > 0 && c.size > in.spec.max_step) {
-        st.status = ST_REVIEW;
-        st.link = ch.ops.size() > 1 ? form_text(f) : "";
-        st.reason = "step too large: size " + std::to_string(c.size) +
-                    ", the limit is " + std::to_string(in.spec.max_step) +
-                    "; add an intermediate step";
-        return;
-      }
-      add_fact(b, links[i]);
-      st.proven.push_back(f);
     }
     for (size_t i = ch.ops.size(); i < links.size(); i++) {
       add_fact(b, links[i]);
       st.proven.push_back(links[i].forms[0]);
     }
+  }
+
+  // One equation link of a chain. On success it joins branch b as a fact.
+  bool equation_link(int b, const ProofClaim& cl, const Fact& link, bool multi,
+                     Step& st) {
+    Form f = link.forms[0];
+    Check c = verify(b, {f}, cl.line);
+    if (c.tactic == T_DIVIDE && !c.divisor_ok) {
+      st.link = form_text(f);
+      if (divisor_zero(b, c.divisor, st)) {
+        st.status = ST_DOMAIN;
+        st.reason = "divides by " + canon_rec(*c.divisor, c.divisor->root) +
+                    ", which can be zero here";
+      } else {
+        st.status = ST_REVIEW;
+        st.reason = "divides by " + canon_rec(*c.divisor, c.divisor->root) +
+                    ", which is not shown to be nonzero";
+      }
+      return false;
+    }
+    if (c.tactic == T_NONE) {
+      st.link = multi ? form_text(f) : "";
+      fail(b, {f}, c, st);
+      return false;
+    }
+    verified(st, c);
+    if (in.spec.max_step > 0 && c.size > in.spec.max_step) {
+      st.status = ST_REVIEW;
+      st.link = multi ? form_text(f) : "";
+      st.reason = "step too large: size " + std::to_string(c.size) +
+                  ", the limit is " + std::to_string(in.spec.max_step) +
+                  "; add an intermediate step";
+      return false;
+    }
+    add_fact(b, link);
+    st.proven.push_back(f);
+    return true;
   }
 
   void fail(int b, const std::vector<Form>& forms, const Check& c, Step& st) {
@@ -2112,6 +3059,16 @@ struct Checker {
            (st.any[0].ops[0] == R_CONG || st.any[0].ops[0] == R_DIV);
   }
 
+  // A single inequality between two expressions (a goal or a milestone).
+  static bool is_order(const Statement& st) {
+    if (st.kind != S_CHAIN || st.any.size() != 1 ||
+        st.any[0].terms.size() != 2) {
+      return false;
+    }
+    int op = st.any[0].ops[0];
+    return op == R_LT || op == R_LE || op == R_GT || op == R_GE;
+  }
+
   static bool equations_only(const Statement& st) {
     if (st.kind != S_CHAIN) {
       return false;
@@ -2152,10 +3109,13 @@ struct Checker {
     if (is_congruence(goal)) {
       goal_is_cong = true;
       goal_cong = facts_of(goal, 0)[0];
+    } else if (is_order(goal)) {
+      goal_is_ord = true;
+      goal_ord = facts_of(goal, 0)[0];
     } else if (!equations_only(goal)) {
       return error(
-          "the goal must be an equation, a disjunction of equations, or a "
-          "congruence");
+          "the goal must be an equation, a disjunction of equations, a "
+          "congruence or an inequality");
     }
     std::vector<Statement> miles;
     for (auto& m : in.milestones) {
@@ -2163,9 +3123,10 @@ struct Checker {
       if (!parse_spec(m.relation, "milestone", st, err)) {
         return error(err);
       }
-      if (!is_congruence(st) && (!equations_only(st) || st.any.size() != 1)) {
+      if (!is_congruence(st) && !is_order(st) &&
+          (!equations_only(st) || st.any.size() != 1)) {
         return error("milestone " + std::to_string(m.ordinal) +
-                     " must be a single equation or congruence");
+                     " must be a single equation, congruence or inequality");
       }
       miles.push_back(std::move(st));
     }
@@ -2308,7 +3269,7 @@ struct Checker {
 
     // Goal: established at the root, directly or by cases.
     std::vector<Form> goal_forms;
-    if (!goal_is_cong) {
+    if (!goal_is_cong && !goal_is_ord) {
       for (auto& c : goal.any) {
         goal_forms.push_back(Form{&c.terms[0], &c.terms[1]});
       }
@@ -2325,6 +3286,7 @@ struct Checker {
     for (size_t m = 0; m < miles.size(); m++) {
       Form mf{&miles[m].any[0].terms[0], &miles[m].any[0].terms[1]};
       bool mcong = is_congruence(miles[m]);
+      bool mord = is_order(miles[m]);
       Fact mfact = facts_of(miles[m], 0)[0];
       for (auto& st : steps) {
         if (st.line >= first_line || st.status != ST_OK ||
@@ -2333,13 +3295,19 @@ struct Checker {
         }
         bool hit = false;
         for (auto& f : st.proven) {
-          if (!mcong && same_statement(f, mf)) {
+          if (!mcong && !mord && same_statement(f, mf)) {
             hit = true;
             break;
           }
         }
         for (auto& f : st.proven_cong) {
           if (mcong && same_congruence(f, mfact)) {
+            hit = true;
+            break;
+          }
+        }
+        for (auto& f : st.proven_ord) {
+          if (mord && same_order(f, mfact)) {
             hit = true;
             break;
           }
@@ -2402,6 +3370,12 @@ struct Checker {
       }
       if (st.mod > 0) {
         r += ",\"mod\":" + std::to_string(st.mod);
+      }
+      if (!st.cert.empty()) {
+        r += ",\"cert\":" + json_quote(st.cert);
+      }
+      if (st.terms >= 0) {
+        r += ",\"terms\":" + std::to_string(st.terms);
       }
       if (!st.link.empty()) {
         r += ",\"link\":" + json_quote(st.link);
@@ -2496,6 +3470,15 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
       return false;
     }
     s.integers = domain->s == "integer";
+  }
+  const JVal* terms = json_get(v, "max_terms");
+  if (terms) {
+    int64_t t = 0;
+    if (!json_int(*terms, t) || t < 0 || t > 100) {
+      err = "proof spec 'max_terms' must be an integer from 0 to 100";
+      return false;
+    }
+    s.max_terms = (int)t;
   }
   return true;
 }

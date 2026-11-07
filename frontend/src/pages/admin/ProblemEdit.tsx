@@ -43,6 +43,7 @@ interface Form {
   integers: boolean;
   scoring: "milestones" | "strict";
   max_step: string;
+  max_terms: string;
 }
 
 const EMPTY: Form = {
@@ -64,6 +65,7 @@ const EMPTY: Form = {
   integers: false,
   scoring: "milestones",
   max_step: "40",
+  max_terms: "4",
 };
 
 function formOf(p: Problem): Form {
@@ -86,6 +88,7 @@ function formOf(p: Problem): Form {
     integers: p.proof_spec?.domain === "integer",
     scoring: p.proof_scoring ?? "milestones",
     max_step: String(p.proof_max_step ?? 40),
+    max_terms: String(p.proof_spec?.max_terms ?? 4),
   };
 }
 
@@ -146,6 +149,9 @@ export function ProblemEditPage() {
                 hypotheses: list(f.hypotheses, /\n/),
                 goal: f.goal.trim(),
                 ...(f.integers ? { domain: "integer" } : {}),
+                ...(f.max_terms !== "4"
+                  ? { max_terms: Number(f.max_terms) }
+                  : {}),
               }
             : null,
         proof_scoring: f.scoring,
@@ -524,6 +530,18 @@ function ProofSetup({
                 max={1000}
                 value={f.max_step}
                 onChange={(e) => set({ max_step: e.target.value })}
+              />
+            </Field>
+            <Field
+              label="Largest inequality step"
+              hint="Products or squares in one inequality step's certificate before it goes to review. 0 = no limit; citing an inequality (By AM-GM) doubles it."
+            >
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                value={f.max_terms}
+                onChange={(e) => set({ max_terms: e.target.value })}
               />
             </Field>
           </div>

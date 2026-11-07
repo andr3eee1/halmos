@@ -610,6 +610,13 @@ function ProofGuide() {
               <code className="font-mono">$n = 3k + 1$</code>” are fine.
             </li>
             <li>
+              Inequalities: write{" "}
+              <code className="font-mono">$a^2 + b^2 &gt;= 2ab$</code> (≥ and ≤
+              work too). Each step is checked by an exact identity: known facts,
+              their products and squares. Keep steps small; “By AM-GM” allows a
+              bigger one.
+            </li>
+            <li>
               For cases, start lines with “Case 1:”, “Case 2:” and finish with
               “In both cases …”. Write the conclusion out: the proof must state
               the goal.

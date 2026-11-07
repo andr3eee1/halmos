@@ -62,6 +62,7 @@ type proofSpec struct {
 	Hypotheses []string `json:"hypotheses"`
 	Goal       *string  `json:"goal"`
 	Domain     string   `json:"domain,omitempty"`
+	MaxTerms   *int     `json:"max_terms,omitempty"`
 }
 
 // specSet reports whether the body sets a proof spec (not absent, not null).
@@ -110,6 +111,9 @@ func (b *problemBody) validate() error {
 		}
 		if spec.Domain != "" && spec.Domain != "integer" && spec.Domain != "real" {
 			return errBadRequest("proof_spec domain must be integer or real")
+		}
+		if spec.MaxTerms != nil && (*spec.MaxTerms < 0 || *spec.MaxTerms > 100) {
+			return errBadRequest("proof_spec max_terms must be 0-100 (0 = no limit)")
 		}
 		if spec.Goal == nil || *spec.Goal == "" {
 			return errBadRequest("proof_spec needs a goal, such as \"x = 2 or x = 3\"")
