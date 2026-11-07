@@ -257,6 +257,8 @@ export interface ProofStep {
   from?: number[];
   size?: number;
   mod?: number;
+  cert?: string; // inequalities: the identity that proves the step
+  terms?: number;
   link?: string;
   witness?: Record<string, string>;
   lhs?: string;
@@ -297,6 +299,7 @@ export interface ProofSpec {
   hypotheses: string[];
   goal: string;
   domain?: "integer" | "real";
+  max_terms?: number;
 }
 
 // ------------------------------------------------------------ admin

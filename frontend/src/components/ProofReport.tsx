@@ -91,6 +91,12 @@ export function tacticText(s: ProofStep): string {
       return `checked on every residue mod ${s.mod}`;
     case "write_as":
       return s.reason ?? "writes it with a new integer";
+    case "sum":
+      return src ? `adds up ${src}` : "a positive constant";
+    case "product":
+      return `multiplies ${src}`;
+    case "squares":
+      return src ? `squares, with ${src}` : "a sum of squares";
     default:
       return s.reason ?? "";
   }
@@ -136,6 +142,12 @@ function StepNote({ s }: { s: ProofStep }) {
           <span className="text-foreground font-mono">
             {s.link.replace(/\s+/g, " ")}
           </span>
+        </span>
+      )}
+      {s.cert && (
+        <span className="basis-full break-words">
+          Certificate{" "}
+          <span className="text-foreground font-mono">{s.cert}</span>
         </span>
       )}
       {s.witness && (

@@ -22,11 +22,10 @@ Decisions already made:
 | Step the engine cannot verify ("Step Too Large") | Sent to human review, with the line flagged |
 | Score when a proof breaks after reaching milestones | Per problem: `milestones` (keep the points) or `strict` (zero on any error) |
 
-Number theory (congruences and divisibility over the integers) was added
-after v1; see section 4b.
+Number theory (congruences and divisibility over the integers) and
+inequalities were added after v1; see sections 4b and 4c.
 
-Still out of scope (each of these goes to human review): inequalities,
-geometry, trigonometry, roots and logarithms, induction, OCR of photos,
+Still out of scope (each of these goes to human review): geometry, trigonometry, roots and logarithms, induction, OCR of photos,
 hacking. Photo-only proofs wait for a reviewer.
 
 ---
@@ -58,7 +57,7 @@ existing closed-form grammar (`engine-cpp/src/expr.h`), extended with:
 | Addition | Syntax |
 |---|---|
 | Relations | `=`, `!=`, `<`, `<=`, `>`, `>=`; also `≠ ≤ ≥` |
-| Chains | `A = B = C` (inequalities anywhere → review in v1) |
+| Chains | `A = B = C`, `0 < a <= b`; each link is checked, then the first-to-last relation is a fact |
 | Implication between math | `=>`, `<=>`, `==>`, `⇒`, `⇔`, inside or outside `$...$` |
 | Fractions and products | `frac(a, b)`, `a dot b`, `a times b` (Typst) as well as `a/b`, `a*b` |
 | Disjunction | `or` / `sau` (or `"or"` in Typst) between equations |
@@ -221,6 +220,73 @@ variables is decided outright. A problem whose whole goal is such a
 congruence is therefore easy to prove in one line, and setters should rely on
 milestones or pose larger goals.
 
+## 4c. Inequalities: positivity certificates
+
+An inequality step `L >= R` (or `>`, `<=`, `<`) is checked by an exact
+identity. The engine writes `L - R` as a polynomial and looks for nonnegative
+rational weights such that
+
+```
+L - R = sum of  w * (a known fact g >= 0)
+              + w * (a product of two known facts)
+              + w * (a square)
+              + w * (a known fact times a square)
+              + a constant >= 0
+```
+
+holds term by term. Each term is nonnegative wherever the facts hold, so the
+step holds too. A strict step (`>`) also needs a positive weight on something
+strictly positive: a strict fact, the product of two strict facts, the square
+of something known to be nonzero, or the constant.
+
+- **Exact search:** the weights come from an exact rational LP (two-phase
+  simplex with Bland's rule, `engine-cpp/src/lp.*`) over exact polynomials
+  (`engine-cpp/src/poly.*`). There is no floating point and no sampling, so a
+  verified step comes with its identity. The report shows it as `cert`, for
+  example `a^2 - 2ab + b^2 = (a - b)^2`.
+- **Families, smallest first:**
+  1. `sum`: the facts alone. Covers adding inequalities, chaining
+     (`a <= b <= c`) and restating.
+  2. `product`: products of two facts. Covers multiplying both sides by
+     something positive and squaring `0 <= a <= b`.
+  3. `squares`: squares and facts times squares.
+- **Where the squares come from:**
+  - squares written in the claim or the facts;
+  - the variables and their pairwise sums and differences;
+  - completing the square one variable at a time (Lagrange's method), so
+    every nonnegative quadratic form is covered;
+  - binomials `m_i ± m_j` over a half-degree monomial basis. This covers
+    every diagonally dominant sum of squares over that basis, for example
+    Cauchy–Schwarz (`(ay - bx)^2 + …`) and `a^4 + b^4 >= a^3 b + a b^3`.
+- **Equations and definitions** are substituted first. An equation that is
+  linear in one variable is solved for it, so `a + b = 2` turns `ab <= 1`
+  into `(b - 1)^2 >= 0`. Other equations enter with either sign.
+- **Denominators:** `L - R = N / D`. A factor of `D` that the facts show
+  positive (or negative) is divided out; an even power is positive wherever
+  the claim is defined; any other factor multiplies `N`. So, with `a, b > 0`,
+  `1/a + 1/b >= 4/(a + b)` reduces to `(a - b)^2 >= 0`.
+- **Integers:** over the integer domain, `g > 0` with integer coefficients
+  is used as `g - 1 >= 0`.
+- **Case splits by sign** ("Case 1: $x >= 0$ … Case 2: $x < 0$") are
+  exhaustive when the cases relate the same two sides, up to a constant
+  factor, and together cover `<`, `=` and `>`. Cases whose facts cannot
+  hold together are vacuous.
+- **Wrong only with evidence:** a step without a certificate is Wrong Answer
+  only at a point that satisfies every fact and breaks it. Small integers are
+  tried first, then halves, so `a^2 >= a` fails at `a = 1/2`.
+
+**Step size.** The nonlinear terms of the certificate (products, squares,
+facts times squares) are counted as `terms`. Above `proof_spec.max_terms`
+(default 4) the step goes to review as too large. Citing an inequality
+("By AM-GM, …") doubles the limit. So `a^2 + b^2 + c^2 >= ab + bc + ca`
+(three squares) is one step, while three-term AM-GM needs a citation or
+intermediate steps. 0 removes the limit.
+
+**Not covered** (these go to review): roots and fractional powers (AM-GM is
+written in polynomial form, such as `a^3 + b^3 + c^3 >= 3abc`), inequalities
+whose only certificates need higher-degree multipliers (Schur, for example),
+disjunctions of inequalities, and WLOG orderings ("assume a >= b >= c").
+
 ## 5. Problem setup
 
 New fields on proof problems, set under **Checking** on the problem's admin
@@ -230,15 +296,16 @@ page (or through the admin API):
 |---|---|---|
 | `proof_spec.variables` | `["x"]` | Free variables the proof may use. Empty: those of the hypotheses and goal. Others need `Let …` |
 | `proof_spec.hypotheses` | `["x^2 - 5x + 6 = 0"]` | Facts given by the problem. May use instance parameters, which are constants everywhere |
-| `proof_spec.goal` | `"x = 2 or x = 3"` | An equation, a disjunction of equations, or a congruence or divisibility claim (`"6 \| n^3 - n"`) |
+| `proof_spec.goal` | `"x = 2 or x = 3"` | An equation, a disjunction of equations, a congruence or divisibility claim (`"6 \| n^3 - n"`), or an inequality (`"a^2 + b^2 >= 2ab"`) |
 | `proof_spec.domain` | `"integer"` | `integer`: every problem variable is an integer (number theory). Default `real` |
+| `proof_spec.max_terms` | 4 | Inequalities: most products or squares in one step's certificate (section 4c). 0 = no limit |
 | `proof_scoring` | `milestones` / `strict` | See section 6 |
 | `proof_max_step` | 40 | Step-size limit (section 4) |
 
 A proof problem without `proof_spec` is graded by a person, as before.
 
 **Milestones** reuse `problem_checkpoints`: on proof problems `master_expr`
-holds an equation or a congruence and `points` its value. Contestants do not see them, and
+holds an equation, a congruence or an inequality and `points` its value. Contestants do not see them, and
 they cannot be submitted as checkpoints. A milestone is reached by a
 verified **derived** step that states it, compared as written. One side may
 be a nonzero constant multiple of the other in zero form, or both sides
@@ -361,6 +428,7 @@ printf '%s\n' 'Atunci $(x - 2)(x - 3) = 0$.' 'Deci $x = 2$ sau $x = 3$.' \
 | Grammar: relations, chains, `frac`, `or` | `engine-cpp/src/expr.{h,cpp}`; `frac`, `dot`, `times` mirrored in `frontend/src/mathexpr.ts` |
 | Lexer and proof graph | `engine-cpp/src/proof_parse.{h,cpp}` |
 | Cascade, counterexamples, step size, scoring | `engine-cpp/src/proof_check.{h,cpp}`, reusing `equiv`, `field`, `ted` |
+| Inequalities: exact polynomials and LP | `engine-cpp/src/poly.{h,cpp}`, `lp.{h,cpp}`, `rat.h` |
 | Second prime | `field.h` (`P2`); `expr_eval_mod` evaluates in any prime field |
 | Judge dispatch | `judge.cpp`: `SUB_PROOF` → `judge_proof`; `db.cpp` loads the proof spec and milestones and records reviews |
 | Schema | migration `003_proof_engine.sql`: verdict codes `unproven_goal`, `domain_error`; status `review`; `problems.proof_spec`, `proof_scoring`, `proof_max_step`; table `proof_reports` |

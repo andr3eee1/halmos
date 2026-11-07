@@ -35,6 +35,9 @@ struct ProofSpec {
   bool strict = false;                  // scoring: strict or milestones
   bool integers = false;  // domain: every problem variable is an integer
   int max_step = 40;      // largest step size; 0 = no limit
+  // Inequalities: most nonlinear terms (products, squares) in the
+  // certificate of one step; 0 = no limit. A cited inequality doubles it.
+  int max_terms = 4;
 };
 
 struct ProofMilestone {

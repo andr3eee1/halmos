@@ -2,6 +2,8 @@
 
 #include "check.h"
 #include "judge.h"
+#include "lp.h"
+#include "poly.h"
 #include "proof_check.h"
 
 using namespace hm;
@@ -194,10 +196,10 @@ void test_outcomes() {
   CHECK_EQ(u.o.verdict, std::string("unproven_goal"));
   CHECK_EQ(u.o.score, 0);
 
-  // Inequalities are not checked yet.
-  Run ineq = check("Then $x^2 + 1 > 0$.\n", {}, "x = x");
-  CHECK(ineq.o.review);
-  CHECK(ineq.has("inequalities are not checked automatically yet"));
+  // Claims of the form A != B are not checked yet.
+  Run ne = check("Then $x != 1$.\n", {}, "x = x");
+  CHECK(ne.o.review);
+  CHECK(ne.has("claims of the form A != B are not checked"));
 
   // An assumption the problem does not give.
   Run as = check("Presupunem că $x = 5$.\n", {"x^2 = 4"}, "x = 2 or x = -2");
@@ -213,7 +215,7 @@ void test_outcomes() {
   CHECK(bad.has("\"first_issue\":{\"line\":1,\"kind\":\"parse\""));
 
   // A review does not hide a later error from the reviewer.
-  Run later = check("Then $x > 0$.\nSo $x = 3$.\n", {"x = 2"}, "x = 2");
+  Run later = check("Then $x != 0$.\nSo $x = 3$.\n", {"x = 2"}, "x = 2");
   CHECK(later.o.review);
   CHECK(later.has("\"status\":\"wrong\""));
 
@@ -226,7 +228,7 @@ void test_outcomes() {
   // Misconfigured problems are judge errors.
   CHECK_EQ(check("$x = 1$\n", {"x ="}, "x = 1").o.verdict,
            std::string("judge_error"));
-  CHECK_EQ(check("$x = 1$\n", {}, "x > 1").o.verdict,
+  CHECK_EQ(check("$x = 1$\n", {}, "x != 1").o.verdict,
            std::string("judge_error"));
 
   // Determinism: same input, same report.
@@ -263,10 +265,10 @@ void test_judge_proofs() {
 }
 
 void test_reviews() {
-  // A step the engine cannot check (an inequality) blocks the verdict until
+  // A step the engine cannot check (A != B) blocks the verdict until
   // a reviewer accepts its line; then the rest is judged as usual.
   ProofCheckIn in;
-  in.text = "Then $x^2 >= 0$.\nDeci $x = 2$ sau $x = 3$.\n";
+  in.text = "Then $x != 0$.\nDeci $x = 2$ sau $x = 3$.\n";
   in.spec.hypotheses = {"x^2 - 5x + 6 = 0"};
   in.spec.goal = "x = 2 or x = 3";
   in.seed = 7;
@@ -278,7 +280,7 @@ void test_reviews() {
   CHECK(o.report.find("\"tactic\":\"accepted\"") != std::string::npos);
   CHECK(o.report.find("accepted by a reviewer") != std::string::npos);
   // Accepting a line does not hide a definite error elsewhere.
-  in.text = "Then $x^2 >= 0$.\nDeci $x = 4$.\n";
+  in.text = "Then $x != 0$.\nDeci $x = 4$.\n";
   CHECK_EQ(proof_check(in).verdict, std::string("wrong_answer"));
 
   // A reviewer's grade replaces the verdict but keeps the engine's report.
@@ -391,9 +393,193 @@ void test_number_theory() {
   CHECK_EQ(mi.o.score, 2);
 }
 
+void test_poly_lp() {
+  // Rational functions from expressions, with exact coefficients.
+  PolyVars v;
+  Expr e;
+  ExprErr pe;
+  CHECK(expr_parse("(a - b)^2 + 1/2", e, pe));
+  RatFun f;
+  CHECK(ratfun_of(e, v, {}, f));
+  CHECK(f.den.empty());
+  CHECK_EQ(poly_text(f.num, v), std::string("a^2 - 2ab + b^2 + 1/2"));
+  CHECK(expr_parse("1/a + 1/b", e, pe));
+  CHECK(ratfun_of(e, v, {}, f));
+  CHECK_EQ(f.den.size(), (size_t)2);
+  CHECK_EQ(poly_text(f.num, v), std::string("a + b"));
+  CHECK(expr_parse("x^n", e, pe));
+  CHECK(!ratfun_of(e, v, {}, f));
+
+  // x + y = 3, x - y = 1, x, y >= 0: x = 2, y = 1. Maximizing x alone.
+  std::vector<std::vector<Rat>> a = {{{1, 1}, {1, 1}}, {{1, 1}, {-1, 1}}};
+  std::vector<Rat> b = {{3, 1}, {1, 1}};
+  LpOut o;
+  int64_t work = 0;
+  CHECK_EQ(lp_solve(a, b, {}, o, work, 1000000), 1);
+  CHECK_EQ(rat_text(o.x[0]), std::string("2"));
+  CHECK_EQ(rat_text(o.x[1]), std::string("1"));
+  // x + y = -1 has no nonnegative solution.
+  CHECK_EQ(lp_solve({{{1, 1}, {1, 1}}}, {{-1, 1}}, {}, o, work, 1000000), 0);
+  // x + y = 2 maximizing y.
+  CHECK_EQ(lp_solve({{{1, 1}, {1, 1}}}, {{2, 1}}, {{0, 1}, {1, 1}}, o, work,
+                    1000000),
+           1);
+  CHECK_EQ(rat_text(o.obj), std::string("2"));
+}
+
+Run ord(const std::string& text, std::vector<std::string> hyps,
+        const std::string& goal, std::vector<ProofMilestone> miles = {},
+        int max_terms = 4, bool integers = false) {
+  ProofCheckIn in;
+  in.text = text;
+  in.spec.hypotheses = std::move(hyps);
+  in.spec.goal = goal;
+  in.spec.max_terms = max_terms;
+  in.spec.integers = integers;
+  in.milestones = std::move(miles);
+  in.seed = 5;
+  Run r;
+  r.o = proof_check(in);
+  r.report = r.o.report;
+  return r;
+}
+
+void test_inequalities() {
+  // AM-GM for two numbers, the classic way; the certificate is shown.
+  Run am = ord("Since $(a - b)^2 >= 0$, we get $a^2 + b^2 >= 2ab$.\n", {},
+               "a^2 + b^2 >= 2ab");
+  CHECK_EQ(am.o.verdict, std::string("halmos"));
+  CHECK(am.has("\"tactic\":\"squares\""));
+  CHECK(am.has("\"cert\":\"a^2 - 2ab + b^2 = (a - b)^2\""));
+  CHECK(am.has("\"tactic\":\"sum\",\"from\":[1]"));
+
+  // Three squares in one step, within the default limit of 4.
+  Run three = ord("So $a^2 + b^2 + c^2 >= ab + bc + ca$.\n", {},
+                  "a^2 + b^2 + c^2 >= ab + bc + ca");
+  CHECK_EQ(three.o.verdict, std::string("halmos"));
+  CHECK(three.has("\"terms\":3"));
+
+  // Denominators of known sign are cleared.
+  Run rec = ord("Then $1/a + 1/b >= 4/(a + b)$.\n", {"a > 0", "b > 0"},
+                "1/a + 1/b >= 4/(a + b)");
+  CHECK_EQ(rec.o.verdict, std::string("halmos"));
+  CHECK_EQ(
+      ord("Then $1/b < 1/a$.\n", {"a > 0", "b > a"}, "1/b < 1/a").o.verdict,
+      std::string("halmos"));
+
+  // Chains combine: x^2 >= x >= 1 gives the goal x^2 >= 1.
+  Run ch = ord("Then $x^2 >= x >= 1$.\n", {"x >= 1"}, "x^2 >= 1");
+  CHECK_EQ(ch.o.verdict, std::string("halmos"));
+  CHECK(ch.has("\"tactic\":\"product\"") || ch.has("\"tactic\":\"squares\""));
+
+  // Equations are substituted: a + b = 2 makes ab <= 1 a square.
+  Run eq = ord("So $ab <= 1$.\n", {"a + b = 2"}, "ab <= 1");
+  CHECK_EQ(eq.o.verdict, std::string("halmos"));
+  CHECK(eq.has("(b - 1)^2"));
+
+  // Cauchy-Schwarz for two terms: one square of a binomial.
+  Run cs = ord("Then $(a^2 + b^2)(c^2 + d^2) >= (ac + bd)^2$.\n", {},
+               "(a^2 + b^2)(c^2 + d^2) >= (ac + bd)^2");
+  CHECK_EQ(cs.o.verdict, std::string("halmos"));
+  CHECK(cs.has("\"terms\":1"));
+  Run cs3 = ord("Then $(a^2+b^2+c^2)(x^2+y^2+z^2) >= (ax+by+cz)^2$.\n", {},
+                "(a^2+b^2+c^2)(x^2+y^2+z^2) >= (ax+by+cz)^2");
+  CHECK_EQ(cs3.o.verdict, std::string("halmos"));
+  CHECK(cs3.has("= (ay - bx)^2 + (az - cx)^2 + (bz - cy)^2\""));
+
+  // Squares of binomials over a half-degree monomial basis.
+  Run ds = ord("Then $a^4 + b^4 >= a^3 b + a b^3$.\n", {},
+               "a^4 + b^4 >= a^3 b + a b^3");
+  CHECK_EQ(ds.o.verdict, std::string("halmos"));
+  CHECK(ds.has("(a^2 - ab)^2"));
+  CHECK(ds.has("(ab - b^2)^2"));
+  CHECK_EQ(
+      ord("Then $x^4 - 4x + 3 >= 0$.\n", {}, "x^4 - 4x + 3 >= 0").o.verdict,
+      std::string("halmos"));
+  Run rx = ord("Then $x + 1/x >= 2$.\n", {"x > 0"}, "x + 1/x >= 2");
+  CHECK_EQ(rx.o.verdict, std::string("halmos"));
+  CHECK(rx.has("\"cert\":\"x^2 - 2x + 1 = (x - 1)^2\""));
+
+  // Strict claims need something strictly positive.
+  CHECK_EQ(ord("Then $x^2 + 1 > 0$.\n", {}, "x^2 + 1 > 0").o.verdict,
+           std::string("halmos"));
+  Run strict0 = ord("Then $x^2 > 0$.\n", {}, "x^2 > 0");
+  CHECK_EQ(strict0.o.verdict, std::string("wrong_answer"));
+  CHECK(strict0.has("\"witness\":{\"x\":\"0\"}"));
+  CHECK_EQ(ord("Then $x^2 > 0$.\n", {"x != 0"}, "x^2 > 0").o.verdict,
+           std::string("halmos"));
+
+  // A false step has a counterexample, fractions included.
+  Run bad = ord("Then $a^2 >= a$.\n", {}, "a^2 >= a");
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+  CHECK(bad.has("\"witness\":{\"a\":\"1/2\"},\"lhs\":\"1/4\",\"rhs\":\"1/2\""));
+
+  // AM-GM for three numbers needs facts times squares: too large for one
+  // step by default, fine with a citation or a larger limit.
+  std::vector<std::string> pos = {"a >= 0", "b >= 0", "c >= 0"};
+  const char* amgm3 = "So $a^3 + b^3 + c^3 >= 3abc$.\n";
+  Run big = ord(amgm3, pos, "a^3 + b^3 + c^3 >= 3abc", {}, 2);
+  CHECK(big.o.review);
+  CHECK(big.has("step too large: the certificate needs"));
+  CHECK_EQ(ord(amgm3, pos, "a^3 + b^3 + c^3 >= 3abc", {}, 0).o.verdict,
+           std::string("halmos"));
+  Run cited = ord("By AM-GM, $a^3 + b^3 + c^3 >= 3abc$.\n", pos,
+                  "a^3 + b^3 + c^3 >= 3abc");
+  CHECK_EQ(cited.o.verdict, std::string("halmos"));
+  CHECK(cited.has("a(b - c)^2"));
+
+  // Sign case splits are exhaustive when they cover <, = and >.
+  const char* split =
+      "Case 1: $x >= 0$. Then $x^3 >= 0$, so $x^4 >= 0$.\n"
+      "Case 2: $x < 0$. Then $x^3 < 0$, so $x^4 >= 0$.\n";
+  Run sp = ord(split, {}, "x^4 >= 0");
+  CHECK_EQ(sp.o.verdict, std::string("halmos"));
+  std::string gap = split;
+  gap.replace(gap.find("$x >= 0$"), 8, "$x > 0$");
+  CHECK_EQ(ord(gap, {}, "x^4 >= 0").o.verdict, std::string("unproven_goal"));
+
+  // Facts that cannot hold together make a case vacuous.
+  Run vac = ord("Case 1: $x < 0$. Then $x = 5$.\nCase 2: $x >= 0$.\n",
+                {"x > 1"}, "x >= 0");
+  CHECK(vac.has("\"tactic\":\"contradiction\""));
+
+  // Over the integers, n > 0 means n >= 1.
+  CHECK_EQ(ord("So $n >= 1$.\n", {"n > 0"}, "n >= 1", {}, 4, true).o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(ord("So $n >= 1$.\n", {"n > 0"}, "n >= 1").o.verdict,
+           std::string("wrong_answer"));
+
+  // Inequality milestones, matched up to rearranging: (a - b)^2 >= 0 states
+  // a^2 + b^2 >= 2ab.
+  std::vector<ProofMilestone> m = {{1, "a^2 + b^2 >= 2ab", 2}};
+  Run mi =
+      ord("Then $(a - b)^2 >= 0$.\n", {}, "a^2 + b^2 + c^2 >= ab + bc + ca", m);
+  CHECK_EQ(mi.o.verdict, std::string("partial"));
+  CHECK_EQ(mi.o.score, 2);
+
+  // The goal must be stated: a stronger fact elsewhere is not enough, and a
+  // strict goal needs a strict statement.
+  CHECK_EQ(ord("Then $x^2 + 1 >= 1$.\n", {}, "x^2 + 1 > 0").o.verdict,
+           std::string("unproven_goal"));
+
+  // Disjunctions of inequalities go to review.
+  Run dis = ord("Then $x > 0$ or $x <= 0$.\n", {}, "x^2 >= 0");
+  CHECK(dis.o.review);
+
+  // max_terms comes from the proof spec.
+  ProofSpec s;
+  std::string err;
+  CHECK(proof_spec_from_json("{\"goal\":\"x >= 0\",\"max_terms\":7}", s, err));
+  CHECK_EQ(s.max_terms, 7);
+  CHECK(
+      !proof_spec_from_json("{\"goal\":\"x >= 0\",\"max_terms\":-1}", s, err));
+}
+
 }  // namespace
 
 void test_check() {
+  test_poly_lp();
+  test_inequalities();
   test_number_theory();
   test_reviews();
   test_worked_example();

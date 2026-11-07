@@ -34,6 +34,8 @@ add_library(halmos_core STATIC
   src/solvers.cpp
   src/judge.cpp
   src/proof_parse.cpp
+  src/poly.cpp
+  src/lp.cpp
   src/proof_check.cpp
 )
 target_include_directories(halmos_core PUBLIC src)

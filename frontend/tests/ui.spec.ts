@@ -20,8 +20,8 @@ const GOOD_PROOF = [
   "Cazul 2: $x - 3 = 0$, deci $x = 3$.",
   "În ambele cazuri $x = 2$ sau $x = 3$.",
 ].join("\n");
-// Line 1 is an inequality, which only a reviewer can accept for now.
-const REVIEW_PROOF = "Then $x^2 >= 0$.\nDeci $x = 2$ sau $x = 3$.";
+// Line 1 claims A != B, which only a reviewer can accept for now.
+const REVIEW_PROOF = "Then $x != 0$.\nDeci $x = 2$ sau $x = 3$.";
 
 test.describe.configure({ mode: "serial" });
 
@@ -287,7 +287,7 @@ test("staff review proofs, rejudge and manage roles in the admin panel", async (
   page.on("dialog", (d) => d.accept());
   await signIn(page, ADMIN);
 
-  // The proof with an unchecked inequality waits in the review queue, after
+  // The proof with an unchecked step waits in the review queue, after
   // the photo-only proof.
   await page.goto("/admin/review");
   const rows = page.locator("tbody tr", { hasText: PLAYER });
@@ -297,7 +297,7 @@ test("staff review proofs, rejudge and manage roles in the admin panel", async (
   }).toPass();
   await rows.last().getByRole("link", { name: "Review" }).click();
   await expect(
-    page.getByText("inequalities are not checked automatically yet").first(),
+    page.getByText(/claims of the form A != B are not checked/).first(),
   ).toBeVisible();
   await page.getByRole("checkbox", { name: "Accept line 1" }).click();
   await page

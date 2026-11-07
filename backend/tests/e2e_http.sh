@@ -275,7 +275,7 @@ has .submission.score 3 "it keeps the milestone's 3 points"
 has '.submission.details.first_issue.line' 3 "the first wrong line is reported"
 has '.submission.details.steps[4].witness.x' 3 "with x = 3 as the counterexample"
 
-INEQ=$'Then $x^2 + 1 > 0$.'
+INEQ=$'Then $x != 0$.'
 submit dave "$(jq -nc --arg p "$PA" --arg t "$INEQ" '{problem: $p, kind: "proof", payload: $t}')"
 SI="$(field .submission.id)"
 for _ in $(seq 1 40); do
@@ -284,7 +284,7 @@ for _ in $(seq 1 40); do
   sleep 1
 done
 has .submission.status review "a step the engine cannot check sends the proof to review"
-has '.submission.details.steps[0].reason' "inequalities are not checked automatically yet" "the report says why"
+has '.submission.details.steps[0].reason' "claims of the form A != B are not checked automatically yet" "the report says why"
 
 echo "== number theory"
 PN="e2e-$RUN-cubes"
@@ -307,6 +307,29 @@ wait_judged dave "$SNB"
 has .submission.verdict partial "a false congruence after a milestone is partial"
 has .submission.score 2 "it keeps the congruence milestone's points"
 has '.submission.details.steps[1].witness.n' 0 "with n = 0 as the counterexample"
+
+echo "== inequalities"
+PI="e2e-$RUN-amgm"
+req alice POST /api/v1/admin/problems "{\"slug\":\"$PI\",\"title\":\"AM-GM\",\"statement_typst\":\"Prove that \$a^2 + b^2 + c^2 >= ab + bc + ca\$.\",\"kind\":\"proof\",\"is_public\":true,\"proof_spec\":{\"goal\":\"a^2 + b^2 + c^2 >= ab + bc + ca\",\"max_terms\":2}}"
+code 201 "admin creates an inequality proof problem with a step limit"
+req alice PUT "/api/v1/admin/problems/$PI/checkpoints/1" '{"label":"Two terms","prompt_typst":"x","master_expr":"a^2 + b^2 >= 2ab","points":2}'
+code 200 "admin adds an inequality milestone"
+req alice POST /api/v1/admin/problems "{\"slug\":\"e2e-$RUN-badterms\",\"title\":\"x\",\"statement_typst\":\"x\",\"kind\":\"proof\",\"proof_spec\":{\"goal\":\"x >= 0\",\"max_terms\":-3}}"
+code 400 "a negative step limit is rejected"
+IN_GOOD=$'Since $(a - b)^2 >= 0$, $a^2 + b^2 >= 2ab$.\nLikewise $b^2 + c^2 >= 2bc$ and $c^2 + a^2 >= 2ca$.\nAdding, $a^2 + b^2 + c^2 >= ab + bc + ca$.'
+submit bob "$(jq -nc --arg p "$PI" --arg t "$IN_GOOD" '{problem: $p, kind: "proof", payload: $t}')"
+SQ="$(field .submission.id)"
+wait_judged bob "$SQ"
+has .submission.verdict halmos "an inequality proof checked by certificates is a HALMOS"
+has '.submission.details.steps[0].cert' "a^2 - 2ab + b^2 = (a - b)^2" "the report shows the sum of squares"
+has '.submission.details.steps[4].tactic' sum "adding known inequalities is recognised"
+IN_BAD=$'Since $(a - b)^2 >= 0$, $a^2 + b^2 >= 2ab$.\nSo $a^2 >= a$.'
+submit dave "$(jq -nc --arg p "$PI" --arg t "$IN_BAD" '{problem: $p, kind: "proof", payload: $t}')"
+SQB="$(field .submission.id)"
+wait_judged dave "$SQB"
+has .submission.verdict partial "a false inequality after a milestone is partial"
+has .submission.score 2 "it keeps the inequality milestone's points"
+has '.submission.details.steps[2].witness.a' 1/2 "with a = 1/2 as the counterexample"
 
 echo "== admin panel"
 req alice GET /api/v1/admin/overview
