@@ -27,9 +27,25 @@ struct Poly {
   std::map<Mono, Rat> t;  // only nonzero coefficients
 };
 
+// What is known about an atom (a root, a power with a symbolic exponent):
+// eq = 0 when has_eq (sqrt(x)^2 - x), and its sign.
+struct PolySide {
+  int var = -1;
+  bool has_eq = false;
+  Poly eq;
+  bool nonneg = false;
+  bool positive = false;
+};
+
 // Variable names by index, shared by the polynomials of one context.
+// Roots, functions, sums and powers with symbolic exponents become atoms:
+// variables named after their (substituted) arguments, so that
+// sqrt(x) in two places is one variable and 2^(k+1) is 2 * 2^k.
 struct PolyVars {
   std::vector<std::string> names;
+  std::vector<PolySide> sides;
+  // Sums: the lower bound each summand is rebased to (expr_sum_lowers).
+  const std::map<uint64_t, int64_t>* lowers = nullptr;
   int id(const std::string& name);
 };
 

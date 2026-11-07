@@ -14,9 +14,13 @@ static const char kDivisionInExponent[] =
 static const char kNestedPowerInExponent[] =
     "nested powers inside an exponent need a non-negative integer literal "
     "exponent";
+static const char kCallInExponent[] =
+    "functions, roots and sums are not allowed inside a symbolic exponent";
 
-// T_FUNC: frac. Statement mode only: T_REL (text holds the operator),
-// T_OR, T_IN, T_SET (text holds the set name).
+// T_FUNC: frac, sqrt, root, gcd, lcm, abs, binom. T_BIG: sum_ or prod_ (the
+// index and the lower bound follow as tokens). T_DOTS: an ellipsis.
+// Statement mode only: T_REL (text holds the operator), T_OR, T_IN (text
+// "in" or "notin"), T_SET (text holds the set name).
 enum TKind {
   T_NUM,
   T_IDENT,
@@ -27,7 +31,9 @@ enum TKind {
   T_OR,
   T_IN,
   T_SET,
-  T_MOD
+  T_MOD,
+  T_BIG,
+  T_DOTS
 };
 
 struct Tok {
@@ -69,13 +75,67 @@ static size_t skip_space(const std::string& s, size_t i) {
   return i;
 }
 
+static std::string trim(const std::string& s) {
+  size_t a = 0, b = s.size();
+  while (a < b && is_space(s[a])) {
+    a++;
+  }
+  while (b > a && is_space(s[b - 1])) {
+    b--;
+  }
+  return s.substr(a, b - a);
+}
+
 static bool is_set_name(const std::string& w) {
   return w == "RR" || w == "ZZ" || w == "NN" || w == "QQ" || w == "CC";
 }
 
+static bool is_func_word(const std::string& w) {
+  return w == "frac" || w == "sqrt" || w == "root" || w == "gcd" ||
+         w == "lcm" || w == "abs" || w == "binom";
+}
+
+static bool declared(const ParseOpts* o, const std::string& name) {
+  if (!o) {
+    return false;
+  }
+  for (auto& f : o->funcs) {
+    if (f == name) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool is_name(const std::string& v) {
+  if (v.empty() || !is_alpha(v[0])) {
+    return false;
+  }
+  if (v.size() == 1) {
+    return true;
+  }
+  bool digits = true;
+  for (size_t i = 1; i < v.size(); i++) {
+    digits = digits && is_digit(v[i]);
+  }
+  if (digits) {
+    return true;
+  }
+  if (v[1] != '_' || v.size() < 3) {
+    return false;
+  }
+  for (size_t i = 2; i < v.size(); i++) {
+    if (!is_alpha(v[i]) && !is_digit(v[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // rel enables the statement tokens (relations, 'or', 'in SET', quotes).
+// Positions are offsets in s plus base (s may be a slice of the input).
 static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
-                bool rel) {
+                bool rel, const ParseOpts* opts, int base = 0) {
   size_t i = 0, n = s.size();
   while (i < n) {
     char c = s[i];
@@ -83,11 +143,61 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       i++;
       continue;
     }
-    int pos = (int)i;
+    int pos = (int)i + base;
     if (is_alpha(c)) {
+      // sum_(i = 1)^n ...: the subscript is lexed here, since '=' inside it
+      // is not a relation.
+      bool sum = s.compare(i, 4, "sum_") == 0;
+      if (sum || s.compare(i, 5, "prod_") == 0) {
+        size_t j = i + (sum ? 4 : 5);
+        if (j >= n || s[j] != '(') {
+          err = {pos, "write a sum as sum_(i=1)^n ..."};
+          return false;
+        }
+        int depth = 0;
+        size_t k = j;
+        for (; k < n; k++) {
+          if (s[k] == '(') {
+            depth++;
+          } else if (s[k] == ')' && --depth == 0) {
+            break;
+          }
+        }
+        if (k >= n) {
+          err = {(int)j + base, "unclosed '(' in the subscript"};
+          return false;
+        }
+        std::string sub = s.substr(j + 1, k - j - 1);
+        size_t eq = sub.find('=');
+        std::string var =
+            eq == std::string::npos ? "" : trim(sub.substr(0, eq));
+        if (!is_name(var)) {
+          err = {(int)j + base,
+                 "the subscript names the index: sum_(i=1)^n ..."};
+          return false;
+        }
+        out.push_back({T_BIG, sum ? "sum" : "prod", 0, pos});
+        out.push_back({T_IDENT, var, 0, (int)j + 1 + base});
+        out.push_back({T_OP, "", '(', (int)j + base});
+        std::vector<Tok> low;
+        if (!lex(sub.substr(eq + 1), low, err, false, opts,
+                 base + (int)(j + 2 + eq))) {
+          return false;
+        }
+        low.pop_back();  // T_END
+        if (low.empty()) {
+          err = {(int)k + base, "missing lower bound in the subscript"};
+          return false;
+        }
+        out.insert(out.end(), low.begin(), low.end());
+        out.push_back({T_OP, "", ')', (int)k + base});
+        i = k + 1;
+        continue;
+      }
       std::string w = word_at(s, i);
-      if (w == "frac" && skip_space(s, i + 4) < n &&
-          s[skip_space(s, i + 4)] == '(') {
+      size_t after = skip_space(s, i + w.size());
+      if (!w.empty() && is_func_word(w) &&
+          ((after < n && s[after] == '(') || w == "sqrt")) {
         out.push_back({T_FUNC, w, 0, pos});
         i += w.size();
         continue;
@@ -95,6 +205,15 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       if (w == "dot" || w == "times") {
         out.push_back({T_OP, "", '*', pos});
         i += w.size();
+        continue;
+      }
+      if (w == "dots" || w == "cdots" || w == "ldots") {
+        out.push_back({T_DOTS, "", 0, pos});
+        i += w.size();
+        // Typst's dots.c, dots.h
+        if (i + 1 < n && s[i] == '.' && is_alpha(s[i + 1])) {
+          i += 2;
+        }
         continue;
       }
       if (rel && (w == "equiv" || w == "divides")) {
@@ -112,11 +231,11 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
         i += w.size();
         continue;
       }
-      if (rel && w == "in") {
-        size_t j = skip_space(s, i + 2);
+      if (rel && (w == "in" || w == "notin")) {
+        size_t j = skip_space(s, i + w.size());
         if (j < n && is_set_name(word_at(s, j))) {
           out.push_back({T_IN, w, 0, pos});
-          out.push_back({T_SET, word_at(s, j), 0, (int)j});
+          out.push_back({T_SET, word_at(s, j), 0, (int)j + base});
           i = j + 2;
           continue;
         }
@@ -128,15 +247,7 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
         err = {pos, "unclosed quote"};
         return false;
       }
-      std::string w = s.substr(i + 1, j - i - 1);
-      size_t a = 0, b = w.size();
-      while (a < b && is_space(w[a])) {
-        a++;
-      }
-      while (b > a && is_space(w[b - 1])) {
-        b--;
-      }
-      w = w.substr(a, b - a);
+      std::string w = trim(s.substr(i + 1, j - i - 1));
       if (w != "or" && w != "sau") {
         err = {pos, "unexpected text \"" + w + "\" in math"};
         return false;
@@ -155,12 +266,13 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       i += 2;
       continue;
     }
+    if (c == '!' && !(i + 1 < n && s[i + 1] == '=')) {
+      out.push_back({T_OP, "", '!', pos});  // factorial
+      i++;
+      continue;
+    }
     if (rel && (c == '=' || c == '<' || c == '>' || c == '!')) {
       bool eq_next = i + 1 < n && s[i + 1] == '=';
-      if (c == '!' && !eq_next) {
-        err = {pos, "unexpected character '!'"};
-        return false;
-      }
       std::string op(1, c);
       if (c != '=' && eq_next) {
         op += '=';
@@ -169,14 +281,21 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       i += op.size();
       continue;
     }
+    if (c == '.' && s.compare(i, 3, "...") == 0) {
+      out.push_back({T_DOTS, "", 0, pos});
+      while (i < n && s[i] == '.') {
+        i++;
+      }
+      continue;
+    }
     if (is_digit(c)) {
       size_t j = i;
       while (j < n && is_digit(s[j])) {
         j++;
       }
-      if (j < n && s[j] == '.') {
+      if (j < n && s[j] == '.' && s.compare(j, 3, "...") != 0) {
         if (j + 1 >= n || !is_digit(s[j + 1])) {
-          err = {(int)j, "a decimal point must be followed by digits"};
+          err = {(int)j + base, "a decimal point must be followed by digits"};
           return false;
         }
         j++;
@@ -189,6 +308,13 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       continue;
     }
     if (is_alpha(c)) {
+      // A declared sequence: a_n, a_(n+1).
+      if (declared(opts, std::string(1, c)) && i + 1 < n && s[i + 1] == '_') {
+        out.push_back({T_IDENT, std::string(1, c), 0, pos});
+        out.push_back({T_OP, "", '_', pos + 1});
+        i += 2;
+        continue;
+      }
       size_t j = i + 1;
       if (j < n && is_digit(s[j])) {
         while (j < n && is_digit(s[j])) {
@@ -223,9 +349,33 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
     err = {pos, std::string("unexpected character '") + c + "'"};
     return false;
   }
-  out.push_back({T_END, "", 0, (int)n});
+  out.push_back({T_END, "", 0, (int)n + base});
   return true;
 }
+
+// ------------------------------------------------------------- hashing
+
+static uint64_t mix64(uint64_t x) {
+  x += 0x9e3779b97f4a7c15ULL;
+  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+  return x ^ (x >> 31);
+}
+
+static uint64_t hcomb(uint64_t h, uint64_t v) {
+  return mix64(h ^ mix64(v + 0x632be59bd9b4e019ULL));
+}
+
+static uint64_t hstr(const std::string& s) {
+  uint64_t h = 1469598103934665603ULL;
+  for (char c : s) {
+    h ^= (unsigned char)c;
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+// ------------------------------------------------------------- the parser
 
 struct PS {
   std::vector<Tok> t;
@@ -233,10 +383,15 @@ struct PS {
   Expr* e;
   ExprErr* err;
   int depth;
+  const ParseOpts* opts;
 };
 
 static const Tok& peek(PS& p) {
   return p.t[p.i];
+}
+
+static const Tok& peek_at(PS& p, size_t k) {
+  return p.t[std::min(p.i + k, p.t.size() - 1)];
 }
 
 static bool is_op(const Tok& t, char c) {
@@ -250,19 +405,145 @@ static int mk(PS& p, int k, const std::string& text, std::vector<int> kids) {
     }
     return -1;
   }
+  for (int x : kids) {
+    if (x < 0) {
+      return -1;
+    }
+  }
   p.e->n.push_back({k, text, std::move(kids)});
   return (int)p.e->n.size() - 1;
 }
 
-static bool perr(PS& p, const char* m) {
+static bool perr(PS& p, const std::string& m) {
   if (p.err->msg.empty()) {
     *p.err = {peek(p).pos, m};
   }
   return false;
 }
 
+// A copy of the subtree at id, inside the same expression.
+static int dup(PS& p, int id) {
+  Node x = p.e->n[id];
+  std::vector<int> kids;
+  for (int k : x.kids) {
+    int c = dup(p, k);
+    if (c < 0) {
+      return -1;
+    }
+    kids.push_back(c);
+  }
+  return mk(p, x.k, x.text, kids);
+}
+
+static int mk_int(PS& p, int64_t v) {
+  int x = mk(p, N_NUM, std::to_string(v < 0 ? -v : v), {});
+  return v < 0 ? mk(p, N_NEG, "", {x}) : x;
+}
+
+// n! = prod_(i=1)^n i.
+static int factorial(PS& p, int x) {
+  int one = mk(p, N_NUM, "1", {});
+  int idx = mk(p, N_VAR, "#f", {});
+  return mk(p, N_PROD, "#f", {one, x, idx});
+}
+
 static int p_expr(PS& p);
+static int p_term(PS& p);
 static int p_unary(PS& p);
+static int p_atom(PS& p);
+
+// '(' expr (',' expr)* ')'
+static bool p_args(PS& p, std::vector<int>& args) {
+  p.i++;  // '('
+  for (;;) {
+    int a = p_expr(p);
+    if (a < 0) {
+      return false;
+    }
+    args.push_back(a);
+    if (is_op(peek(p), ',')) {
+      p.i++;
+      continue;
+    }
+    break;
+  }
+  if (!is_op(peek(p), ')')) {
+    return perr(p, "expected ')'");
+  }
+  p.i++;
+  return true;
+}
+
+static int p_call(PS& p) {
+  std::string name = peek(p).text;
+  p.i++;
+  std::vector<int> args;
+  if (is_op(peek(p), '(')) {
+    if (!p_args(p, args)) {
+      return -1;
+    }
+  } else {
+    // sqrt 2: the root of the next atom.
+    int a = p_atom(p);
+    if (a < 0) {
+      return -1;
+    }
+    args.push_back(a);
+  }
+  size_t want = name == "sqrt" || name == "abs" ? 1 : 2;
+  bool many = name == "gcd" || name == "lcm";
+  if (many ? args.size() < 2 : args.size() != want) {
+    // Reported at the closing parenthesis.
+    if (p.i > 0 && is_op(p.t[p.i - 1], ')')) {
+      p.i--;
+    }
+    perr(p, name + (want == 1 ? " takes one argument"
+                              : (many ? " takes at least two arguments"
+                                      : " takes two arguments")));
+    return -1;
+  }
+  if (name == "frac") {
+    return mk(p, N_DIV, "", {args[0], args[1]});
+  }
+  if (name == "binom") {
+    // binom(n, k) = n! / (k! (n - k)!)
+    int n2 = dup(p, args[0]), k2 = dup(p, args[1]);
+    int diff = mk(p, N_SUB, "", {n2, k2});
+    int den = mk(p, N_MUL, "", {factorial(p, args[1]), factorial(p, diff)});
+    return mk(p, N_DIV, "", {factorial(p, args[0]), den});
+  }
+  return mk(p, N_CALL, name, args);
+}
+
+static int p_big(PS& p) {
+  bool sum = peek(p).text == "sum";
+  p.i++;
+  std::string var = peek(p).text;
+  p.i += 2;  // the index and '('
+  int lo = p_expr(p);
+  if (lo < 0) {
+    return -1;
+  }
+  if (!is_op(peek(p), ')')) {
+    perr(p, "expected ')'");
+    return -1;
+  }
+  p.i++;
+  if (!is_op(peek(p), '^')) {
+    perr(p, "a sum needs an upper bound: sum_(i=1)^n ...");
+    return -1;
+  }
+  p.i++;
+  int hi = p_atom(p);
+  if (hi < 0) {
+    return -1;
+  }
+  int body = p_term(p);
+  if (body < 0) {
+    return -1;
+  }
+  return mk(p, sum ? N_SUM : N_PROD, var, {lo, hi, body});
+}
 
 static int p_atom(PS& p) {
   const Tok& t = peek(p);
@@ -272,6 +553,20 @@ static int p_atom(PS& p) {
   }
   if (t.k == T_IDENT) {
     p.i++;
+    if (declared(p.opts, t.text)) {
+      if (is_op(peek(p), '(')) {
+        std::vector<int> args;
+        if (!p_args(p, args)) {
+          return -1;
+        }
+        return mk(p, N_CALL, t.text, args);
+      }
+      if (is_op(peek(p), '_')) {
+        p.i++;
+        int a = p_atom(p);
+        return a < 0 ? -1 : mk(p, N_CALL, t.text, {a});
+      }
+    }
     return mk(p, N_VAR, t.text, {});
   }
   if (is_op(t, '(')) {
@@ -288,32 +583,17 @@ static int p_atom(PS& p) {
     return x;
   }
   if (t.k == T_FUNC) {
-    // frac(a, b), the only function so far; the lexer guarantees the '('.
-    p.i += 2;
-    int a = p_expr(p);
-    if (a < 0) {
-      return -1;
-    }
-    if (!is_op(peek(p), ',')) {
-      perr(p, "frac takes two arguments: frac(a, b)");
-      return -1;
-    }
-    p.i++;
-    int b = p_expr(p);
-    if (b < 0) {
-      return -1;
-    }
-    if (!is_op(peek(p), ')')) {
-      perr(p, "frac takes two arguments: frac(a, b)");
-      return -1;
-    }
-    p.i++;
-    return mk(p, N_DIV, "", {a, b});
+    return p_call(p);
+  }
+  if (t.k == T_BIG) {
+    return p_big(p);
   }
   if (t.k == T_END) {
     perr(p, "unexpected end of expression");
   } else if (is_op(t, ')')) {
     perr(p, "unmatched ')'");
+  } else if (t.k == T_DOTS) {
+    perr(p, "an ellipsis goes between terms: 1 + 2 + ... + n");
   } else {
     perr(p, "expected a number, variable or '('");
   }
@@ -324,6 +604,13 @@ static int p_power(PS& p) {
   int b = p_atom(p);
   if (b < 0) {
     return -1;
+  }
+  while (is_op(peek(p), '!')) {
+    p.i++;
+    b = factorial(p, b);
+    if (b < 0) {
+      return -1;
+    }
   }
   if (is_op(peek(p), '^')) {
     p.i++;
@@ -357,7 +644,109 @@ static int p_unary(PS& p) {
 }
 
 static bool starts_atom(const Tok& t) {
-  return t.k == T_NUM || t.k == T_IDENT || t.k == T_FUNC || is_op(t, '(');
+  return t.k == T_NUM || t.k == T_IDENT || t.k == T_FUNC || t.k == T_BIG ||
+         is_op(t, '(');
+}
+
+// ----------------------------------------------------------- ellipses
+
+static bool ev_node(const Expr& e, int id, const std::vector<VarVal>& vals,
+                    uint64_t p, uint64_t& out, bool& deg);
+
+// Values of the free variables used to compare the terms of an ellipsis.
+static std::vector<VarVal> fixed_point(const std::set<std::string>& vars,
+                                       int which) {
+  std::vector<VarVal> v;
+  for (auto& name : vars) {
+    uint64_t h = hcomb(hstr(name), 0x7f4a7c15 + which);
+    v.push_back({name, h % P, h % (P - 1)});
+  }
+  return v;
+}
+
+static void set_val(std::vector<VarVal>& v, const std::string& name,
+                    int64_t x) {
+  for (auto& vv : v) {
+    if (vv.name == name) {
+      vv.f = mred(x, P);
+      vv.x = mred(x, P - 1);
+      return;
+    }
+  }
+  v.push_back({name, mred(x, P), mred(x, P - 1)});
+}
+
+// t1 + t2 + ... + L (or a product): the summand is L with one of its
+// variables replaced by the index, or the index itself running up to L.
+static int ellipsis(PS& p, const std::vector<int>& items, int L, bool prod) {
+  std::set<std::string> vars;
+  for (int it : items) {
+    expr_free_vars(*p.e, it, vars);
+  }
+  std::set<std::string> lv;
+  expr_free_vars(*p.e, L, lv);
+  vars.insert(lv.begin(), lv.end());
+  std::vector<std::string> cands(lv.begin(), lv.end());
+  cands.push_back("");  // the index itself, up to L
+  for (auto& u : cands) {
+    for (int64_t j0 = -2; j0 <= 20; j0++) {
+      bool ok = true;
+      for (int which = 0; which < 2 && ok; which++) {
+        std::vector<VarVal> v = fixed_point(vars, which);
+        for (size_t i = 0; i < items.size() && ok; i++) {
+          uint64_t a, b;
+          bool d1 = false, d2 = false;
+          if (!ev_node(*p.e, items[i], v, P, a, d1)) {
+            ok = false;
+            break;
+          }
+          if (u.empty()) {
+            b = mred(j0 + (int64_t)i, P);
+          } else {
+            std::vector<VarVal> w = v;
+            set_val(w, u, j0 + (int64_t)i);
+            if (!ev_node(*p.e, L, w, P, b, d2)) {
+              ok = false;
+              break;
+            }
+          }
+          ok = !d1 && !d2 && a == b;
+        }
+      }
+      if (!ok) {
+        continue;
+      }
+      int lo = mk_int(p, j0);
+      if (u.empty()) {
+        int idx = mk(p, N_VAR, "#k", {});
+        return mk(p, prod ? N_PROD : N_SUM, "#k", {lo, L, idx});
+      }
+      // L becomes the summand: u turns into the index.
+      std::vector<int> stack{L};
+      while (!stack.empty()) {
+        int id = stack.back();
+        stack.pop_back();
+        Node& x = p.e->n[id];
+        if (x.k == N_VAR && x.text == u) {
+          x.text = "#k";
+        }
+        if ((x.k == N_SUM || x.k == N_PROD) && x.text == u) {
+          stack.push_back(x.kids[0]);
+          stack.push_back(x.kids[1]);
+          continue;
+        }
+        for (int k : x.kids) {
+          stack.push_back(k);
+        }
+      }
+      int hi = mk(p, N_VAR, u, {});
+      return mk(p, prod ? N_PROD : N_SUM, "#k", {lo, hi, L});
+    }
+  }
+  perr(p,
+       "cannot tell the pattern of this ellipsis; write it as "
+       "sum_(i=1)^n ...");
+  return -1;
 }
 
 static int p_term(PS& p) {
@@ -369,6 +758,26 @@ static int p_term(PS& p) {
   for (;;) {
     const Tok& t = peek(p);
     char op;
+    if (is_op(t, '*') && peek_at(p, 1).k == T_DOTS) {
+      // a * b * ... * z
+      if (!is_op(peek_at(p, 2), '*')) {
+        perr(p, "write the ellipsis between factors: 1 * 2 * ... * n");
+        return -1;
+      }
+      p.i += 3;
+      int L = p_unary(p);
+      if (L < 0) {
+        return -1;
+      }
+      std::vector<int> items =
+          own_mul ? p.e->n[cur].kids : std::vector<int>{cur};
+      cur = ellipsis(p, items, L, true);
+      if (cur < 0) {
+        return -1;
+      }
+      own_mul = false;
+      continue;
+    }
     if (is_op(t, '*') || is_op(t, '/')) {
       op = t.op;
       p.i++;
@@ -414,6 +823,26 @@ static int p_expr(PS& p) {
     if (!is_op(t, '+') && !is_op(t, '-')) {
       break;
     }
+    if (is_op(t, '+') && peek_at(p, 1).k == T_DOTS) {
+      // 1 + 2 + ... + n
+      if (!is_op(peek_at(p, 2), '+')) {
+        perr(p, "write the ellipsis between terms: 1 + 2 + ... + n");
+        return -1;
+      }
+      p.i += 3;
+      int L = p_term(p);
+      if (L < 0) {
+        return -1;
+      }
+      std::vector<int> items =
+          own_add ? p.e->n[cur].kids : std::vector<int>{cur};
+      cur = ellipsis(p, items, L, false);
+      if (cur < 0) {
+        return -1;
+      }
+      own_add = false;
+      continue;
+    }
     char op = t.op;
     p.i++;
     int x = p_term(p);
@@ -440,7 +869,8 @@ static int p_expr(PS& p) {
 }
 
 // Parses a whole token list (ending in T_END) as one expression.
-static bool parse_tokens(std::vector<Tok> toks, Expr& e, ExprErr& err) {
+static bool parse_tokens(std::vector<Tok> toks, Expr& e, ExprErr& err,
+                         const ParseOpts* opts) {
   e = Expr();
   if (toks.size() == 1) {
     err = {toks[0].pos, "empty expression"};
@@ -452,8 +882,12 @@ static bool parse_tokens(std::vector<Tok> toks, Expr& e, ExprErr& err) {
   p.e = &e;
   p.err = &err;
   p.depth = 0;
+  p.opts = opts;
   int r = p_expr(p);
   if (r < 0) {
+    if (err.msg.empty()) {
+      err = {peek(p).pos, "expression is too large"};
+    }
     return false;
   }
   if (peek(p).k != T_END) {
@@ -461,6 +895,8 @@ static bool parse_tokens(std::vector<Tok> toks, Expr& e, ExprErr& err) {
       err = {peek(p).pos, "unmatched ')'"};
     } else if (is_op(peek(p), ',')) {
       err = {peek(p).pos, "unexpected ','"};
+    } else if (peek(p).k == T_DOTS) {
+      err = {peek(p).pos, "an ellipsis goes between terms: 1 + 2 + ... + n"};
     } else {
       err = {peek(p).pos, "unexpected token"};
     }
@@ -470,7 +906,8 @@ static bool parse_tokens(std::vector<Tok> toks, Expr& e, ExprErr& err) {
   return true;
 }
 
-bool expr_parse(const std::string& src, Expr& e, ExprErr& err) {
+bool expr_parse(const std::string& src, Expr& e, ExprErr& err,
+                const ParseOpts* opts) {
   e = Expr();
   err = ExprErr();
   if ((int)src.size() > EXPR_MAX_LEN) {
@@ -478,14 +915,30 @@ bool expr_parse(const std::string& src, Expr& e, ExprErr& err) {
     return false;
   }
   std::vector<Tok> toks;
-  if (!lex(src, toks, err, false)) {
+  if (!lex(src, toks, err, false, opts)) {
     return false;
   }
   if (toks.size() == 1) {
     err = {0, "empty expression"};
     return false;
   }
-  return parse_tokens(std::move(toks), e, err);
+  return parse_tokens(std::move(toks), e, err, opts);
+}
+
+// ------------------------------------------------------------ tree helpers
+
+static const char* kind_label(const Node& x) {
+  static const char* lab[] = {"", "", "+", "-", "*", "/", "neg", "^"};
+  if (x.k == N_SUM) {
+    return "sum";
+  }
+  if (x.k == N_PROD) {
+    return "prod";
+  }
+  if (x.k == N_CALL) {
+    return x.text.c_str();
+  }
+  return lab[x.k];
 }
 
 static void sexpr_rec(const Expr& e, int id, std::string& o) {
@@ -494,9 +947,12 @@ static void sexpr_rec(const Expr& e, int id, std::string& o) {
     o += x.text;
     return;
   }
-  static const char* lab[] = {"", "", "+", "-", "*", "/", "neg", "^"};
   o += '(';
-  o += lab[x.k];
+  o += kind_label(x);
+  if (x.k == N_SUM || x.k == N_PROD) {
+    o += ' ';
+    o += x.text;
+  }
   for (int c : x.kids) {
     o += ' ';
     sexpr_rec(e, c, o);
@@ -512,16 +968,100 @@ std::string expr_sexpr(const Expr& e) {
   return o;
 }
 
+void expr_free_vars(const Expr& e, int id, std::set<std::string>& out) {
+  const Node& x = e.n[id];
+  if (x.k == N_VAR) {
+    out.insert(x.text);
+    return;
+  }
+  if (x.k == N_SUM || x.k == N_PROD) {
+    expr_free_vars(e, x.kids[0], out);
+    expr_free_vars(e, x.kids[1], out);
+    std::set<std::string> body;
+    expr_free_vars(e, x.kids[2], body);
+    body.erase(x.text);
+    out.insert(body.begin(), body.end());
+    return;
+  }
+  for (int k : x.kids) {
+    expr_free_vars(e, k, out);
+  }
+}
+
 std::vector<std::string> expr_vars(const Expr& e) {
-  std::vector<std::string> v;
-  for (auto& x : e.n) {
-    if (x.k == N_VAR) {
-      v.push_back(x.text);
+  std::set<std::string> s;
+  if (e.root >= 0) {
+    expr_free_vars(e, e.root, s);
+  }
+  return std::vector<std::string>(s.begin(), s.end());
+}
+
+static int subst_rec(const Expr& e, int id,
+                     const std::map<std::string, const Expr*>& sub, Expr& out);
+
+static int copy_into(const Expr& src, int id, Expr& out) {
+  Node x = src.n[id];
+  std::vector<int> kids;
+  for (int k : x.kids) {
+    kids.push_back(copy_into(src, k, out));
+  }
+  x.kids = kids;
+  out.n.push_back(x);
+  return (int)out.n.size() - 1;
+}
+
+static int subst_rec(const Expr& e, int id,
+                     const std::map<std::string, const Expr*>& sub, Expr& out) {
+  const Node& x = e.n[id];
+  if (x.k == N_VAR) {
+    auto it = sub.find(x.text);
+    if (it != sub.end()) {
+      return copy_into(*it->second, it->second->root, out);
     }
   }
-  std::sort(v.begin(), v.end());
-  v.erase(std::unique(v.begin(), v.end()), v.end());
-  return v;
+  Node y = x;
+  std::vector<int> kids;
+  if ((x.k == N_SUM || x.k == N_PROD) && sub.count(x.text)) {
+    std::map<std::string, const Expr*> inner = sub;
+    inner.erase(x.text);
+    kids.push_back(subst_rec(e, x.kids[0], sub, out));
+    kids.push_back(subst_rec(e, x.kids[1], sub, out));
+    kids.push_back(subst_rec(e, x.kids[2], inner, out));
+  } else {
+    for (int k : x.kids) {
+      kids.push_back(subst_rec(e, k, sub, out));
+    }
+  }
+  y.kids = kids;
+  out.n.push_back(y);
+  return (int)out.n.size() - 1;
+}
+
+Expr expr_subst(const Expr& e, const std::map<std::string, const Expr*>& sub) {
+  Expr out;
+  if (e.root >= 0) {
+    out.root = subst_rec(e, e.root, sub, out);
+  }
+  return out;
+}
+
+Expr expr_sub(const Expr& e, int id) {
+  Expr out;
+  out.root = copy_into(e, id, out);
+  return out;
+}
+
+bool expr_has(const Expr& e, int id, int kind, const char* name) {
+  const Node& x = e.n[id];
+  if (x.k == kind && (!name || x.text == name)) {
+    return true;
+  }
+  for (int k : x.kids) {
+    if (expr_has(e, k, kind, name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Exact small integer literal (optionally negated), used for b^k with known k.
@@ -546,6 +1086,21 @@ static bool exact_int(const Expr& e, int id, int64_t& out) {
   return true;
 }
 
+// p/q with integer literals (or -(p/q)): a rational exponent.
+static bool literal_fraction(const Expr& e, int id, int64_t& num,
+                             int64_t& den) {
+  const Node& x = e.n[id];
+  if (x.k == N_NEG) {
+    if (!literal_fraction(e, x.kids[0], num, den)) {
+      return false;
+    }
+    num = -num;
+    return true;
+  }
+  return x.k == N_DIV && exact_int(e, x.kids[0], num) &&
+         exact_int(e, x.kids[1], den) && den >= 2 && den <= 64;
+}
+
 static bool check_exp_rec(const Expr& e, int id, std::string& err) {
   const Node& x = e.n[id];
   switch (x.k) {
@@ -559,6 +1114,11 @@ static bool check_exp_rec(const Expr& e, int id, std::string& err) {
       return true;
     case N_DIV:
       err = kDivisionInExponent;
+      return false;
+    case N_CALL:
+    case N_SUM:
+    case N_PROD:
+      err = kCallInExponent;
       return false;
     case N_POW: {
       int64_t k;
@@ -581,8 +1141,10 @@ static bool check_exp_rec(const Expr& e, int id, std::string& err) {
 static bool check_rec(const Expr& e, int id, std::string& err) {
   const Node& x = e.n[id];
   if (x.k == N_POW) {
-    int64_t k;
-    if (!exact_int(e, x.kids[1], k) && !check_exp_rec(e, x.kids[1], err)) {
+    int64_t k, num, den;
+    if (!exact_int(e, x.kids[1], k) &&
+        !literal_fraction(e, x.kids[1], num, den) &&
+        !check_exp_rec(e, x.kids[1], err)) {
       return false;
     }
   }
@@ -598,18 +1160,26 @@ bool expr_check_exponents(const Expr& e, std::string& err) {
   return e.root < 0 || check_rec(e, e.root, err);
 }
 
+// --------------------------------------------------------- F_p evaluation
+
 struct EC {
   const Expr* e;
   const std::vector<VarVal>* v;
   uint64_t p;  // modulus; exponents live in Z_(p-1)
   bool degenerate;
   std::string err;
+  const EvalCtx* ctx;
 };
 
+static uint64_t salt_of(const EC& c) {
+  return c.ctx ? c.ctx->salt : 0;
+}
+
 static const VarVal* lookup(EC& c, const std::string& name) {
-  for (auto& x : *c.v) {
-    if (x.name == name) {
-      return &x;
+  // The most recent binding wins: sum indices shadow outer names.
+  for (auto it = c.v->rbegin(); it != c.v->rend(); ++it) {
+    if (it->name == name) {
+      return &*it;
     }
   }
   c.err = "unbound variable '" + name + "'";
@@ -698,9 +1268,380 @@ static bool ev_exp(EC& c, int id, uint64_t& out) {
       out = mpow(b, (uint64_t)k, c.p - 1);
       return true;
     }
+    default:
+      c.err = kCallInExponent;
+      return false;
   }
-  c.err = "unknown node";
+}
+
+// A square root of a mod p (Tonelli-Shanks); false if a is not a square.
+static bool msqrt(uint64_t a, uint64_t p, uint64_t& r) {
+  a %= p;
+  if (a == 0) {
+    r = 0;
+    return true;
+  }
+  if (mpow(a, (p - 1) / 2, p) != 1) {
+    return false;
+  }
+  if (p % 4 == 3) {
+    r = mpow(a, (p + 1) / 4, p);
+    return true;
+  }
+  uint64_t q = p - 1;
+  uint64_t s = 0;
+  while ((q & 1) == 0) {
+    q >>= 1;
+    s++;
+  }
+  uint64_t z = 2;
+  while (mpow(z, (p - 1) / 2, p) != p - 1) {
+    z++;
+  }
+  uint64_t m = s, cc = mpow(z, q, p), t = mpow(a, q, p),
+           x = mpow(a, (q + 1) / 2, p);
+  while (t != 1) {
+    uint64_t i = 0, tt = t;
+    while (tt != 1) {
+      tt = mmul(tt, tt, p);
+      i++;
+    }
+    uint64_t b = cc;
+    for (uint64_t j = 0; j + i + 1 < m; j++) {
+      b = mmul(b, b, p);
+    }
+    x = mmul(x, b, p);
+    cc = mmul(b, b, p);
+    t = mmul(t, cc, p);
+    m = i;
+  }
+  r = x;
+  return true;
+}
+
+// Inverse of k modulo m, if gcd(k, m) = 1.
+static bool inv_mod(int64_t k, int64_t m, int64_t& out) {
+  int64_t a = k % m, b = m, x0 = 1, x1 = 0;
+  while (b != 0) {
+    int64_t q = a / b, t = a - q * b;
+    a = b;
+    b = t;
+    t = x0 - q * x1;
+    x0 = x1;
+    x1 = t;
+  }
+  if (a != 1) {
+    return false;
+  }
+  out = ((x0 % m) + m) % m;
+  return true;
+}
+
+// A k-th root of v (k >= 2): the unique one for odd k with gcd(k, p-1) = 1,
+// one of the square roots (picked by the salt) for each factor 2 of k.
+static bool root_val(EC& c, uint64_t v, int64_t k, uint64_t& out) {
+  if (k % 2 == 1) {
+    int64_t inv;
+    if (!inv_mod(k, (int64_t)c.p - 1, inv)) {
+      return false;
+    }
+    out = mpow(v, (uint64_t)inv, c.p);
+    return true;
+  }
+  uint64_t w;
+  if (!root_val(c, v, k / 2, w)) {
+    return false;
+  }
+  uint64_t r;
+  if (!msqrt(w, c.p, r)) {
+    return false;
+  }
+  uint64_t h = hcomb(hcomb(salt_of(c), hstr("sqrt") + (uint64_t)k), w);
+  out = (h & 1) && r != 0 ? c.p - r : r;
+  return true;
+}
+
+// sqrt of a constant q >= 0: sqrt(n) / d with n = q.n * q.d, split into
+// primes so that sqrt(6) = sqrt(2) sqrt(3). 1 ok, 0 no root mod p, -1 too
+// large to factor (use the generic root).
+static int sqrt_const(EC& c, Rat q, uint64_t& out) {
+  if (q.n == 0) {
+    out = 0;
+    return 1;
+  }
+  i128 big = (i128)q.n * q.d;
+  if (big >= ((i128)1 << 62)) {
+    return -1;
+  }
+  uint64_t n = (uint64_t)big;
+  uint64_t acc = 1;
+  auto prime_root = [&](uint64_t pr) {
+    uint64_t r;
+    if (pr % c.p == 0 || !msqrt(pr % c.p, c.p, r)) {
+      return false;
+    }
+    uint64_t h = hcomb(hcomb(salt_of(c), hstr("sqrtp")), pr);
+    acc = mmul(acc, (h & 1) ? c.p - r : r, c.p);
+    return true;
+  };
+  for (uint64_t d = 2; d * d <= n; d++) {
+    if (d > 1000000) {
+      return -1;
+    }
+    int e = 0;
+    while (n % d == 0) {
+      n /= d;
+      e++;
+    }
+    for (int i = 0; i < e / 2; i++) {
+      acc = mmul(acc, d % c.p, c.p);
+    }
+    if (e % 2 == 1 && !prime_root(d)) {
+      return 0;
+    }
+  }
+  if (n > 1 && !prime_root(n)) {
+    return 0;
+  }
+  out = mmul(acc, minv((uint64_t)q.d % c.p, c.p), c.p);
+  return 1;
+}
+
+static bool ev(EC& c, int id, uint64_t& out);
+
+// The k-th root of the subtree at id.
+static bool ev_root(EC& c, int id, int64_t k, uint64_t& out) {
+  uint64_t v;
+  if (!ev(c, id, v)) {
+    return false;
+  }
+  if (c.degenerate) {
+    out = 0;
+    return true;
+  }
+  std::set<std::string> fv;
+  expr_free_vars(*c.e, id, fv);
+  if (k == 2 && fv.empty()) {
+    Rat q;
+    int r = expr_rat_at(*c.e, id, {}, q);
+    if (r == 1) {
+      if (q.n < 0) {
+        c.degenerate = true;
+        out = 0;
+        return true;
+      }
+      int s = sqrt_const(c, q, out);
+      if (s == 1) {
+        return true;
+      }
+      if (s == 0) {
+        c.degenerate = true;
+        out = 0;
+        return true;
+      }
+    }
+  }
+  if (!root_val(c, v, k, out)) {
+    c.degenerate = true;
+    out = 0;
+  }
+  return true;
+}
+
+// The summand at index j, given in F_p and in Z_(p-1).
+static bool ev_at_index(EC& c, int body, const std::string& idx, uint64_t jf,
+                        uint64_t jx, uint64_t& out) {
+  std::vector<VarVal> w = *c.v;
+  w.push_back({idx, jf, jx});
+  const std::vector<VarVal>* old = c.v;
+  c.v = &w;
+  bool ok = ev(c, body, out);
+  c.v = old;
+  return ok;
+}
+
+static bool small_int(uint64_t v, uint64_t p, int64_t limit, int64_t& out) {
+  if (v <= (uint64_t)limit) {
+    out = (int64_t)v;
+    return true;
+  }
+  if (p - v <= (uint64_t)limit) {
+    out = -(int64_t)(p - v);
+    return true;
+  }
   return false;
+}
+
+static bool ev_big(EC& c, int id, uint64_t& out) {
+  const Node& x = c.e->n[id];
+  bool prod = x.k == N_PROD;
+  uint64_t lo, hi;
+  if (!ev(c, x.kids[0], lo) || !ev(c, x.kids[1], hi)) {
+    return false;
+  }
+  if (c.degenerate) {
+    out = 0;
+    return true;
+  }
+  uint64_t acc = prod ? 1 : 0;
+  bool bad = false;
+  auto fold = [&](uint64_t t, bool add) {
+    if (!prod) {
+      acc = add ? madd(acc, t, c.p) : msub(acc, t, c.p);
+    } else if (add) {
+      acc = mmul(acc, t, c.p);
+    } else if (t == 0) {
+      bad = true;
+    } else {
+      acc = mmul(acc, minv(t, c.p), c.p);
+    }
+  };
+  auto term_int = [&](int64_t j, bool add) {
+    uint64_t t;
+    if (!ev_at_index(c, x.kids[2], x.text, mred(j, c.p), mred(j, c.p - 1), t)) {
+      return false;
+    }
+    fold(t, add);
+    return true;
+  };
+  int64_t A = 0, U = 0;
+  bool sa = small_int(lo, c.p, 100000, A);
+  bool su = small_int(hi, c.p, 100000, U);
+  if (sa && su && U - A <= 20000) {
+    for (int64_t j = A; j <= U && !c.degenerate; j++) {
+      if (!term_int(j, true)) {
+        return false;
+      }
+    }
+    out = c.degenerate || bad ? 0 : acc;
+    c.degenerate = c.degenerate || bad;
+    return true;
+  }
+  uint64_t key = expr_sum_key(*c.e, id);
+  // Values of the summand's other variables: the sum depends on them too.
+  std::set<std::string> fv;
+  expr_free_vars(*c.e, x.kids[2], fv);
+  fv.erase(x.text);
+  uint64_t h = hcomb(hcomb(salt_of(c), prod ? 0x50524f44 : 0x53554d), key);
+  for (auto& name : fv) {
+    const VarVal* v = lookup(c, name);
+    if (!v) {
+      return false;
+    }
+    h = hcomb(h, v->f);
+  }
+  if (!sa) {
+    out = hcomb(hcomb(h, lo), hi) % c.p;
+    return true;
+  }
+  // u = base + off with off a small constant: S(base) is the free value,
+  // and the last off terms are added (or removed) explicitly.
+  int64_t off = 0;
+  {
+    std::set<std::string> uv;
+    expr_free_vars(*c.e, x.kids[1], uv);
+    std::vector<VarVal> zero;
+    for (auto& name : uv) {
+      zero.push_back({name, 0, 0});
+    }
+    EC z{c.e, &zero, c.p, false, "", c.ctx};
+    uint64_t u0;
+    int64_t s;
+    if (ev(z, x.kids[1], u0) && !z.degenerate && small_int(u0, c.p, 64, s)) {
+      off = s;
+    }
+  }
+  uint64_t hx = hi % (c.p - 1);
+  {
+    EC xe{c.e, c.v, c.p, false, "", c.ctx};
+    uint64_t t;
+    if (ev_exp(xe, x.kids[1], t)) {
+      hx = t;
+    }
+  }
+  uint64_t bf = msub(hi, mred(off, c.p), c.p);
+  uint64_t bx = msub(hx, mred(off, c.p - 1), c.p - 1);
+  int64_t base_lo = A;
+  if (c.ctx && c.ctx->lowers) {
+    auto it = c.ctx->lowers->find(key);
+    if (it != c.ctx->lowers->end() && it->second > A) {
+      base_lo = it->second;
+    }
+  }
+  uint64_t atom = hcomb(hcomb(h, mred(base_lo, c.p)), bf) % c.p;
+  if (prod && atom == 0) {
+    atom = 1;
+  }
+  acc = atom;
+  for (int64_t j = A; j < base_lo; j++) {
+    if (!term_int(j, true)) {
+      return false;
+    }
+  }
+  for (int64_t i = 1; i <= off; i++) {
+    uint64_t t;
+    if (!ev_at_index(c, x.kids[2], x.text, madd(bf, mred(i, c.p), c.p),
+                     madd(bx, mred(i, c.p - 1), c.p - 1), t)) {
+      return false;
+    }
+    fold(t, true);
+  }
+  for (int64_t i = 0; i < -off; i++) {
+    uint64_t t;
+    if (!ev_at_index(c, x.kids[2], x.text, msub(bf, mred(i, c.p), c.p),
+                     msub(bx, mred(i, c.p - 1), c.p - 1), t)) {
+      return false;
+    }
+    fold(t, false);
+  }
+  c.degenerate = c.degenerate || bad;
+  out = c.degenerate ? 0 : acc;
+  return true;
+}
+
+static bool ev_call(EC& c, int id, uint64_t& out) {
+  const Node& x = c.e->n[id];
+  if (x.text == "sqrt") {
+    return ev_root(c, x.kids[0], 2, out);
+  }
+  if (x.text == "root") {
+    int64_t k;
+    if (!exact_int(*c.e, x.kids[0], k) || k < 2 || k > 64) {
+      c.err = "root(k, x) needs an integer k from 2 to 64";
+      return false;
+    }
+    return ev_root(c, x.kids[1], k, out);
+  }
+  std::vector<uint64_t> args;
+  for (int k : x.kids) {
+    uint64_t a;
+    if (!ev(c, k, a)) {
+      return false;
+    }
+    args.push_back(a);
+  }
+  if (c.degenerate) {
+    out = 0;
+    return true;
+  }
+  uint64_t h = hcomb(salt_of(c), hstr(x.text));
+  if (x.text == "abs") {
+    uint64_t a = std::min(args[0], c.p - args[0]);
+    out = (hcomb(h, a) & 1) && a != 0 ? c.p - a : a;
+    return true;
+  }
+  if (x.text == "gcd" || x.text == "lcm") {
+    // Symmetric and blind to signs, like the integer functions.
+    for (auto& a : args) {
+      a = std::min(a, c.p - a);
+    }
+    std::sort(args.begin(), args.end());
+  }
+  for (auto a : args) {
+    h = hcomb(h, a);
+  }
+  out = h % c.p;
+  return true;
 }
 
 static bool ev(EC& c, int id, uint64_t& out) {
@@ -719,7 +1660,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
       if (!v) {
         return false;
       }
-      out = v->f;
+      out = v->f % c.p;
       return true;
     }
     case N_ADD: {
@@ -774,11 +1715,34 @@ static bool ev(EC& c, int id, uint64_t& out) {
       return true;
     }
     case N_POW: {
+      int64_t k, num, den;
+      if (!exact_int(*c.e, x.kids[1], k) &&
+          literal_fraction(*c.e, x.kids[1], num, den)) {
+        // b^(num/den) = root(den, b)^num
+        uint64_t r;
+        if (!ev_root(c, x.kids[0], den, r)) {
+          return false;
+        }
+        if (c.degenerate) {
+          out = 0;
+          return true;
+        }
+        if (num < 0) {
+          if (r == 0) {
+            c.degenerate = true;
+            out = 0;
+            return true;
+          }
+          r = minv(r, c.p);
+          num = -num;
+        }
+        out = mpow(r, (uint64_t)num, c.p);
+        return true;
+      }
       uint64_t b;
       if (!ev(c, x.kids[0], b)) {
         return false;
       }
-      int64_t k;
       if (exact_int(*c.e, x.kids[1], k)) {
         if (k >= 0) {
           out = mpow(b, (uint64_t)k, c.p);
@@ -806,14 +1770,71 @@ static bool ev(EC& c, int id, uint64_t& out) {
       out = mpow(b, ex, c.p);
       return true;
     }
+    case N_CALL:
+      return ev_call(c, id, out);
+    case N_SUM:
+    case N_PROD:
+      return ev_big(c, id, out);
   }
   c.err = "unknown node";
   return false;
 }
 
+static bool ev_node(const Expr& e, int id, const std::vector<VarVal>& vals,
+                    uint64_t p, uint64_t& out, bool& deg) {
+  EC c{&e, &vals, p, false, "", nullptr};
+  bool ok = ev(c, id, out);
+  deg = c.degenerate;
+  return ok;
+}
+
+uint64_t expr_sum_key(const Expr& e, int id) {
+  const Node& x = e.n[id];
+  std::set<std::string> fv;
+  expr_free_vars(e, x.kids[2], fv);
+  fv.erase(x.text);
+  uint64_t h = x.k == N_PROD ? 0x9d1 : 0x5e3;
+  for (int which = 0; which < 2; which++) {
+    std::vector<VarVal> v = fixed_point(fv, which);
+    for (int64_t j :
+         {(int64_t)0x51ed2701 + which, (int64_t)0x1b873593 + which}) {
+      std::vector<VarVal> w = v;
+      w.push_back({x.text, mred(j, P), mred(j, P - 1)});
+      uint64_t out = 0;
+      bool deg = false;
+      if (!ev_node(e, x.kids[2], w, P, out, deg) || deg) {
+        out = 0xdead;
+      }
+      h = hcomb(h, out);
+    }
+  }
+  return h;
+}
+
+void expr_sum_lowers(const Expr& e, std::map<uint64_t, int64_t>& lowers) {
+  for (size_t id = 0; id < e.n.size(); id++) {
+    const Node& x = e.n[id];
+    if (x.k != N_SUM && x.k != N_PROD) {
+      continue;
+    }
+    std::set<std::string> lv;
+    expr_free_vars(e, x.kids[0], lv);
+    Rat lo;
+    if (!lv.empty() || expr_rat_at(e, x.kids[0], {}, lo) != 1 || lo.d != 1) {
+      continue;
+    }
+    uint64_t key = expr_sum_key(e, (int)id);
+    auto it = lowers.find(key);
+    if (it == lowers.end() || it->second < lo.n) {
+      lowers[key] = lo.n;
+    }
+  }
+}
+
 bool expr_eval_mod(const Expr& e, const std::vector<VarVal>& vals, uint64_t p,
-                   uint64_t& out, bool& degenerate, std::string& err) {
-  EC c{&e, &vals, p, false, ""};
+                   uint64_t& out, bool& degenerate, std::string& err,
+                   const EvalCtx* ctx) {
+  EC c{&e, &vals, p, false, "", ctx};
   out = 0;
   bool ok = e.root >= 0 && ev(c, e.root, out);
   if (e.root < 0) {
@@ -827,6 +1848,290 @@ bool expr_eval_mod(const Expr& e, const std::vector<VarVal>& vals, uint64_t p,
 bool expr_eval(const Expr& e, const std::vector<VarVal>& vals, uint64_t& out,
                bool& degenerate, std::string& err) {
   return expr_eval_mod(e, vals, P, out, degenerate, err);
+}
+
+// ------------------------------------------------------ exact evaluation
+
+// Exact integer k-th root of v >= 0, if v is a perfect k-th power.
+static bool iroot(int64_t v, int64_t k, int64_t& out) {
+  if (v < 2) {
+    out = v;
+    return v >= 0;
+  }
+  int64_t lo = 1, hi = 1;
+  while (true) {
+    i128 pw = 1;
+    bool over = false;
+    for (int64_t i = 0; i < k && !over; i++) {
+      pw *= hi;
+      over = pw > v;
+    }
+    if (over) {
+      break;
+    }
+    lo = hi;
+    if (hi > (int64_t)1 << 31) {
+      return false;
+    }
+    hi *= 2;
+  }
+  while (lo < hi) {
+    int64_t mid = lo + (hi - lo + 1) / 2;
+    i128 pw = 1;
+    bool over = false;
+    for (int64_t i = 0; i < k && !over; i++) {
+      pw *= mid;
+      over = pw > v;
+    }
+    if (over) {
+      hi = mid - 1;
+    } else {
+      lo = mid;
+    }
+  }
+  i128 pw = 1;
+  for (int64_t i = 0; i < k; i++) {
+    pw *= lo;
+  }
+  out = lo;
+  return pw == v;
+}
+
+// k-th root of q: 1 exact, 0 undefined (even root of a negative), -1 not
+// rational.
+static int rat_root(Rat q, int64_t k, Rat& out) {
+  bool neg = q.n < 0;
+  if (neg && k % 2 == 0) {
+    return 0;
+  }
+  int64_t a, b;
+  if (!iroot(neg ? -q.n : q.n, k, a) || !iroot(q.d, k, b)) {
+    return -1;
+  }
+  out = Rat{neg ? -a : a, b};
+  return 1;
+}
+
+static int64_t igcd(int64_t a, int64_t b) {
+  a = a < 0 ? -a : a;
+  b = b < 0 ? -b : b;
+  while (b != 0) {
+    int64_t t = a % b;
+    a = b;
+    b = t;
+  }
+  return a;
+}
+
+int expr_rat_at(const Expr& e, int id, const RatVals& v, Rat& out) {
+  const Node& x = e.n[id];
+  switch (x.k) {
+    case N_NUM: {
+      if (x.text.size() > 18) {
+        return -1;
+      }
+      i128 n = 0, d = 1;
+      bool frac = false;
+      for (char c : x.text) {
+        if (c == '.') {
+          frac = true;
+          continue;
+        }
+        n = n * 10 + (c - '0');
+        if (frac) {
+          d *= 10;
+        }
+      }
+      return rat_make(n, d, out) ? 1 : -1;
+    }
+    case N_VAR:
+      for (auto it = v.rbegin(); it != v.rend(); ++it) {
+        if (it->first == x.text) {
+          out = it->second;
+          return 1;
+        }
+      }
+      return -1;
+    case N_ADD:
+    case N_MUL: {
+      Rat acc{x.k == N_ADD ? 0 : 1, 1};
+      for (int k : x.kids) {
+        Rat t;
+        int r = expr_rat_at(e, k, v, t);
+        if (r <= 0) {
+          return r;
+        }
+        bool ok = x.k == N_ADD ? rat_add(acc, t, acc) : rat_mul(acc, t, acc);
+        if (!ok) {
+          return -1;
+        }
+      }
+      out = acc;
+      return 1;
+    }
+    case N_SUB:
+    case N_DIV: {
+      Rat a, b;
+      int r = expr_rat_at(e, x.kids[0], v, a);
+      if (r <= 0) {
+        return r;
+      }
+      r = expr_rat_at(e, x.kids[1], v, b);
+      if (r <= 0) {
+        return r;
+      }
+      if (x.k == N_SUB) {
+        return rat_sub(a, b, out) ? 1 : -1;
+      }
+      if (b.n == 0) {
+        return 0;
+      }
+      return rat_mul(a, Rat{b.d, b.n}, out) ? 1 : -1;
+    }
+    case N_NEG: {
+      Rat a;
+      int r = expr_rat_at(e, x.kids[0], v, a);
+      if (r <= 0) {
+        return r;
+      }
+      out = Rat{-a.n, a.d};
+      return 1;
+    }
+    case N_POW: {
+      Rat b, k;
+      int r = expr_rat_at(e, x.kids[0], v, b);
+      if (r <= 0) {
+        return r;
+      }
+      int64_t num, den;
+      if (literal_fraction(e, x.kids[1], num, den)) {
+        r = rat_root(b, den, b);
+        if (r <= 0) {
+          return r;
+        }
+        k = Rat{num, 1};
+      } else {
+        r = expr_rat_at(e, x.kids[1], v, k);
+        if (r <= 0) {
+          return r;
+        }
+      }
+      if (k.d != 1 || k.n > 64 || k.n < -64) {
+        return -1;
+      }
+      if (b.n == 0 && k.n < 0) {
+        return 0;
+      }
+      Rat acc{1, 1};
+      for (int64_t i = 0; i < (k.n < 0 ? -k.n : k.n); i++) {
+        if (!rat_mul(acc, b, acc)) {
+          return -1;
+        }
+      }
+      if (k.n < 0) {
+        if (!rat_make(acc.d, acc.n, acc)) {
+          return -1;
+        }
+      }
+      out = acc;
+      return 1;
+    }
+    case N_CALL: {
+      if (x.text == "sqrt" || x.text == "root") {
+        Rat k{2, 1}, a;
+        int r;
+        if (x.text == "root") {
+          r = expr_rat_at(e, x.kids[0], v, k);
+          if (r <= 0) {
+            return r;
+          }
+          if (k.d != 1 || k.n < 2 || k.n > 64) {
+            return -1;
+          }
+        }
+        r = expr_rat_at(e, x.kids.back(), v, a);
+        if (r <= 0) {
+          return r;
+        }
+        return rat_root(a, k.n, out);
+      }
+      std::vector<Rat> args;
+      for (int k : x.kids) {
+        Rat a;
+        int r = expr_rat_at(e, k, v, a);
+        if (r <= 0) {
+          return r;
+        }
+        args.push_back(a);
+      }
+      if (x.text == "abs") {
+        out = Rat{args[0].n < 0 ? -args[0].n : args[0].n, args[0].d};
+        return 1;
+      }
+      if (x.text == "gcd" || x.text == "lcm") {
+        int64_t acc = x.text == "gcd" ? 0 : 1;
+        for (auto& a : args) {
+          if (a.d != 1) {
+            return -1;
+          }
+          if (x.text == "gcd") {
+            acc = igcd(acc, a.n);
+          } else {
+            int64_t g = igcd(acc, a.n);
+            if (g == 0) {
+              acc = 0;
+              continue;
+            }
+            i128 l = (i128)(acc / g) * (a.n < 0 ? -a.n : a.n);
+            if (l >= kRatLimit) {
+              return -1;
+            }
+            acc = (int64_t)l;
+          }
+        }
+        out = Rat{acc, 1};
+        return 1;
+      }
+      return -1;  // a declared function: no values known
+    }
+    case N_SUM:
+    case N_PROD: {
+      Rat lo, hi;
+      int r = expr_rat_at(e, x.kids[0], v, lo);
+      if (r <= 0) {
+        return r;
+      }
+      r = expr_rat_at(e, x.kids[1], v, hi);
+      if (r <= 0) {
+        return r;
+      }
+      if (lo.d != 1 || hi.d != 1 || hi.n - lo.n > 10000) {
+        return -1;
+      }
+      Rat acc{x.k == N_SUM ? 0 : 1, 1};
+      RatVals w = v;
+      w.push_back({x.text, Rat{0, 1}});
+      for (int64_t j = lo.n; j <= hi.n; j++) {
+        w.back().second = Rat{j, 1};
+        Rat t;
+        r = expr_rat_at(e, x.kids[2], w, t);
+        if (r <= 0) {
+          return r;
+        }
+        bool ok = x.k == N_SUM ? rat_add(acc, t, acc) : rat_mul(acc, t, acc);
+        if (!ok) {
+          return -1;
+        }
+      }
+      out = acc;
+      return 1;
+    }
+  }
+  return -1;
+}
+
+int expr_rat(const Expr& e, const RatVals& v, Rat& out) {
+  return e.root < 0 ? -1 : expr_rat_at(e, e.root, v, out);
 }
 
 // ------------------------------------------------------------- statements
@@ -867,10 +2172,11 @@ static int rel_op_of(const std::string& s) {
 
 // Tokens [b, e) as one expression; end_pos is reported for an empty range.
 static bool parse_range(const std::vector<Tok>& t, size_t b, size_t e,
-                        int end_pos, Expr& out, ExprErr& err) {
+                        int end_pos, Expr& out, ExprErr& err,
+                        const ParseOpts* opts) {
   std::vector<Tok> part(t.begin() + b, t.begin() + e);
   part.push_back({T_END, "", 0, end_pos});
-  return parse_tokens(std::move(part), out, err);
+  return parse_tokens(std::move(part), out, err, opts);
 }
 
 // x, y, z in RR: names separated by commas, optionally followed by a set.
@@ -902,15 +2208,39 @@ static bool parse_decl(const std::vector<Tok>& t, Statement& s, ExprErr& err) {
   return true;
 }
 
-bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
+// "f: RR -> RR" declares a function.
+static bool function_decl(const std::string& src, Statement& s) {
+  size_t colon = src.find(':');
+  if (colon == std::string::npos) {
+    return false;
+  }
+  std::string name = trim(src.substr(0, colon));
+  std::string rest = src.substr(colon + 1);
+  if (name.size() != 1 || !is_alpha(name[0]) ||
+      (rest.find("->") == std::string::npos &&
+       rest.find(" to ") == std::string::npos)) {
+    return false;
+  }
+  s = Statement();
+  s.kind = S_DECL;
+  s.vars = {name};
+  s.set = "->";
+  return true;
+}
+
+bool stmt_parse(const std::string& src, Statement& s, ExprErr& err,
+                const ParseOpts* opts) {
   s = Statement();
   err = ExprErr();
   if ((int)src.size() > EXPR_MAX_LEN) {
     err = {EXPR_MAX_LEN, "math is longer than 4096 characters"};
     return false;
   }
+  if (function_decl(src, s)) {
+    return true;
+  }
   std::vector<Tok> t;
-  if (!lex(src, t, err, true)) {
+  if (!lex(src, t, err, true, opts)) {
     return false;
   }
   if (t.size() == 1) {
@@ -934,7 +2264,7 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
     if (i > 0 && t[i - 1].k == T_OP && t[i - 1].op == '(' && end >= 1 &&
         t[end - 1].k == T_OP && t[end - 1].op == ')') {
       from = i - 1;
-      if (!parse_range(t, i + 1, end - 1, t[end - 1].pos, modulus, err)) {
+      if (!parse_range(t, i + 1, end - 1, t[end - 1].pos, modulus, err, opts)) {
         return false;
       }
     } else {
@@ -947,7 +2277,7 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
         err = {t[i].pos, "write the modulus at the end: a equiv b (mod m)"};
         return false;
       }
-      if (!parse_range(t, i + 1, end, t[end].pos, modulus, err)) {
+      if (!parse_range(t, i + 1, end, t[end].pos, modulus, err, opts)) {
         return false;
       }
     }
@@ -958,6 +2288,13 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
     t.erase(t.begin() + from, t.begin() + to);
     has_mod = true;
     break;
+  }
+  // A trailing "in QQ" / "notin QQ" is a membership of the last expression.
+  std::string mem_set;
+  bool mem_neg = false;
+  if (t.size() >= 3 && t[t.size() - 3].k == T_IN) {
+    mem_set = t[t.size() - 2].text;
+    mem_neg = t[t.size() - 3].text == "notin";
   }
   // Top-level structure: commas and 'in' make a declaration; 'or' and
   // relations make a chain. Parentheses hide both.
@@ -979,17 +2316,47 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
     err = {0, "(mod m) only follows a congruence (equiv)"};
     return false;
   }
-  if ((has_comma || has_in) && !has_rel && !has_or) {
-    return parse_decl(t, s, err);
+  if (!has_rel && !has_or && (has_comma || has_in)) {
+    bool names = true;
+    for (size_t i = 0; i < t.size() && t[i].k != T_IN && t[i].k != T_END; i++) {
+      names =
+          names && (t[i].k == T_IDENT || (t[i].k == T_OP && t[i].op == ','));
+    }
+    if (names && !mem_neg) {
+      return parse_decl(t, s, err);
+    }
+    if (mem_set.empty()) {
+      for (auto& k : t) {
+        if (k.k == T_IN) {
+          err = {k.pos, "write a membership at the end: x in QQ"};
+          return false;
+        }
+      }
+      return parse_decl(t, s, err);
+    }
+    s.kind = S_MEM;
+    s.set = mem_set;
+    s.negated = mem_neg;
+    return parse_range(t, 0, t.size() - 3, t[t.size() - 3].pos, s.expr, err,
+                       opts);
   }
   if (!has_rel && !has_or) {
     s.kind = S_EXPR;
-    return parse_tokens(std::move(t), s.expr, err);
+    return parse_tokens(std::move(t), s.expr, err, opts);
   }
   if (has_in) {
+    if (mem_set.empty()) {
+      for (auto& k : t) {
+        if (k.k == T_IN) {
+          err = {k.pos, "'in' cannot be combined with a relation"};
+          return false;
+        }
+      }
+    }
+    t.erase(t.end() - 3, t.end() - 1);
     for (auto& k : t) {
       if (k.k == T_IN) {
-        err = {k.pos, "'in' cannot be combined with a relation"};
+        err = {k.pos, "only one membership per statement, at the end"};
         return false;
       }
     }
@@ -1022,7 +2389,7 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
       }
       return false;
     }
-    if (!parse_range(t, start, i, k.pos, term, err)) {
+    if (!parse_range(t, start, i, k.pos, term, err, opts)) {
       return false;
     }
     c.terms.push_back(std::move(term));
@@ -1072,6 +2439,14 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
   if (has_mod) {
     s.any[0].has_mod = true;
     s.any[0].modulus = std::move(modulus);
+  }
+  if (!mem_set.empty()) {
+    if (s.any.size() > 1) {
+      err = {0, "a membership cannot be part of an \"or\""};
+      return false;
+    }
+    s.any[0].mem_set = mem_set;
+    s.any[0].mem_neg = mem_neg;
   }
   return true;
 }

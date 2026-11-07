@@ -46,7 +46,7 @@ const STATUS: Record<
   ok: { icon: Check, label: "Verified", tone: "text-ok", rank: 2 },
   case: {
     icon: GitBranch,
-    label: "Case",
+    label: "Assumed",
     tone: "text-muted-foreground",
     rank: 1,
   },
@@ -84,7 +84,7 @@ export function tacticText(s: ProofStep): string {
     case "cases":
       return "holds in every case";
     case "contradiction":
-      return "impossible case";
+      return s.reason ?? "impossible case";
     case "accepted":
       return "accepted by a reviewer";
     case "residues":
@@ -97,6 +97,16 @@ export function tacticText(s: ProofStep): string {
       return `multiplies ${src}`;
     case "squares":
       return src ? `squares, with ${src}` : "a sum of squares";
+    case "induction":
+      return `by induction: ${s.reason ?? ""}`;
+    case "instance":
+      return s.reason ?? "an instance of the hypothesis";
+    case "closure":
+      return "built from integers or rationals";
+    case "known":
+      return "a known irrational";
+    case "rational":
+      return s.reason ?? "a fraction of integers";
     default:
       return s.reason ?? "";
   }

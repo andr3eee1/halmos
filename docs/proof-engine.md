@@ -22,10 +22,13 @@ Decisions already made:
 | Step the engine cannot verify ("Step Too Large") | Sent to human review, with the line flagged |
 | Score when a proof breaks after reaching milestones | Per problem: `milestones` (keep the points) or `strict` (zero on any error) |
 
-Number theory (congruences and divisibility over the integers) and
-inequalities were added after v1; see sections 4b and 4c.
+Added after v1: number theory (congruences and divisibility over the
+integers, section 4b), inequalities (4c), roots, rationals and sums (4d),
+proofs by contradiction (4e), functional equations and recurrences (4f) and
+induction (4g).
 
-Still out of scope (each of these goes to human review): geometry, trigonometry, roots and logarithms, induction, OCR of photos,
+Still out of scope (each of these goes to human review): geometry,
+trigonometry, logarithms, combinatorics, existence claims, OCR of photos,
 hacking. Photo-only proofs wait for a reviewer.
 
 ---
@@ -287,6 +290,165 @@ written in polynomial form, such as `a^3 + b^3 + c^3 >= 3abc`), inequalities
 whose only certificates need higher-degree multipliers (Schur, for example),
 disjunctions of inequalities, and WLOG orderings ("assume a >= b >= c").
 
+## 4d. Roots, rationals and functions in the grammar
+
+The grammar knows more than polynomials:
+
+| Written | Meaning |
+|---|---|
+| `sqrt(2)`, `sqrt 2`, `√2`, `root(3, 2)`, `2^(1/3)` | Roots |
+| `gcd(a, b)`, `lcm(a, b)`, `abs(x)` | The usual functions |
+| `n!`, `binom(n, k)` | `prod_(i=1)^n i` and `n!/(k!(n-k)!)` |
+| `sum_(i=1)^n i^2`, `prod_(i=1)^n (1 + 1/i)` | Sums and products (Typst syntax; also `∑`, `∏`) |
+| `1 + 2 + ... + n`, `1 + 3 + ... + (2n - 1)` | An ellipsis (`...`, `…`, `dots`) |
+| `f(x + y)`, `a_n`, `a_(n+1)` | Declared functions and sequences |
+| `x in QQ`, `sqrt(2) notin QQ`, `A = B in QQ` | Membership (also `∉`) |
+| "$x$ is rational / irrational / an integer / even / odd" | The same, written in prose; even and odd become `2 \| x`, `2 ∤ x` |
+
+**Ellipses.** The summand is inferred from the terms: the last term with one
+of its variables replaced by the index, starting from the value that gives
+the first term (`1 + 3 + ... + (2n - 1)` is `sum_(i=1)^n (2i - 1)`), or the
+index itself running up to the last term (`1 + 2 + ... + n^2`). Terms after
+the last one are added as written (`1 + 2 + ... + k + (k + 1)`). An
+ellipsis whose pattern cannot be told is a parse error.
+
+**Declared functions** are single letters listed in `proof_spec.functions`
+or declared in the proof (`Let $f: RR -> RR$`). Elsewhere `f(x)` is still
+`f·x`.
+
+**Values at random points** (the tests of section 4):
+
+- A function, `gcd` and `lcm` take a pseudo-random value determined by the
+  point and their arguments: equal arguments, equal values. So a step that
+  holds for every function passes, and one that needs more fails.
+- `sqrt` takes one of the two square roots, chosen at random per point;
+  every test runs on 2^k times more points when k roots of variables are
+  involved, so a step true for only some choices of roots fails
+  (`sqrt(x^2) = x` is rejected). A constant radicand is split into primes
+  first, since `sqrt(6) = sqrt(2)·sqrt(3)` for positive numbers; any choice
+  of signs is then sound. If a radicand prime is not a square modulo the
+  usual primes, the check runs modulo two other primes (`p ≡ 1 (mod 8q)`)
+  where it is.
+- A sum with constant bounds is computed. One whose upper bound is
+  `base + c` (c a small integer) is a pseudo-random value of the summand and
+  `base`, plus the last `c` terms: so `S(n + 1) = S(n) + f(n + 1)` holds
+  exactly, while nothing else about `S` is assumed. Factorials and binomial
+  coefficients peel the same way, so Pascal's rule is an identity.
+
+**Rationals.** A claim `E in QQ` holds when `E` is built from integers,
+rational variables (`Let $r in QQ$`), parameters and facts `F in QQ` with
+`+ - · /` and integer powers (`closure`). `E in ZZ` likewise, without
+division. The k-th root of a rational constant that is not a perfect k-th
+power is irrational (`known`), except when that is the problem's goal. A
+claim `A != B` holds when one side is irrational and the other rational.
+
+**Rational forms.** On a line that writes a rational number as a fraction of
+two new letters, `$sqrt(2) = p/q$`, the engine introduces `p` and `q` as
+integers with `q != 0` (`rational`). On the same line, `q > 0`, `q >= 1` and
+`gcd(p, q) = 1` are accepted, since every rational has such a form; so is
+prose such as "in lowest terms", "coprime" or "prime între ele".
+
+**Coprimality in residues.** A fact `gcd(a, b) = 1` excludes the residue
+assignments where a prime of the working modulus divides both. With
+`2 | p` and `2 | q` known, no assignment is left: the branch is
+contradictory.
+
+**Residues, made exact.** Section 4b now enumerates finely enough for two
+cases that were unsound before: with constant denominators `D`
+(`n(n + 1)/2`), residues run modulo `w·D`; a variable in an exponent (`2^n`)
+runs over `0 … L + lcm(w, λ(w)) - 1`, which covers every pattern of
+`(n mod w, b^n mod w)` for `n >= 0`. Exponents are taken to be nonnegative
+integers. Facts that link the claim's variables to other integers
+(`p^2 = 2q^2` for a claim about `p`) join the search while it stays small.
+
+**`A != B`** is verified by a known `!=` fact, a nonzero constant
+difference, an irrational against a rational, a strict inequality (section
+4c), or different residues modulo 2, 3, 4, 5, 7, 8, 9 or a known modulus.
+It is wrong only at a point where `A = B` and every fact holds.
+
+## 4e. Contradiction
+
+"Suppose, for contradiction, that …" (also "to the contrary", "assume not",
+"prin absurd", "presupunem contrariul") opens a block. Its assumptions are
+the block's conditions, like a case; they may introduce new variables. The
+block ends on the line that says "contradiction", "contradicts",
+"impossible" or "absurd" (on the opening line, only after its last math),
+or at the end of the enclosing branch.
+
+When the block ends, the engine reports one more step on its last line:
+
+- **ok** (`contradiction`) when the block's facts cannot hold together
+  (section 3, now also `x in QQ` next to `x notin QQ`, and residues with
+  coprimality). Its conclusion, the negation of the assumption, becomes a
+  fact of the enclosing branch: `=` becomes `!=`, `<` becomes `>=`, `in`
+  becomes `notin`, `|` becomes `∤`. An assumption `sqrt(2) = p/q` with new
+  `p`, `q` concludes `sqrt(2) notin QQ`.
+- **review** when the facts do not visibly conflict ("the contradiction is
+  not shown"), or when the assumption has several parts. The conclusion is
+  still added, so the reviewer sees the rest of the proof checked.
+
+"Assume the contrary" with no math assumes the negation of the goal.
+
+## 4f. Functional equations and recurrences
+
+`proof_spec.forall` names the variables the hypotheses hold for every value
+of; `proof_spec.forall_where` adds conditions on them (`x != 0`). A
+hypothesis that mentions such a variable is universal:
+
+- **Substitution.** "Setting $x = y = 0$" (also taking, putting, plugging,
+  for, let) adds the instance of every universal hypothesis that uses those
+  variables; variables left out keep their names. A substitution must
+  satisfy the conditions, or it goes to review.
+- **Instances found automatically** (`instance`). A claim that is a linear
+  combination of recent facts and one instance passes. The substitution is
+  guessed from the function arguments: `f(2x)` against `f(x + y)` suggests
+  `x = y = x`, and `a_(k+1)` against `a_(m+1)` suggests `m = k`.
+- Without conditions, the hypothesis also holds at its own variables, so
+  `f(x + y) = f(x) + f(y)` is a fact about the proof's `x` and `y`.
+
+Use names for the universal variables that the rest of the problem does not
+use for something else: for a sequence, `a_(m+1) = 2a_m + 1` with
+`forall: ["m"]` next to the hypothesis `n >= 1`.
+
+## 4g. Induction
+
+```
+We prove $1 + 2 + ... + n = n(n+1)/2$ by induction on $n$.
+Base case: $n = 1$: $1 = 1 dot 2/2$.
+Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$ for some $k >= 1$.
+Then $1 + 2 + ... + k + (k+1) = k(k+1)/2 + (k+1) = (k+1)(k+2)/2$.
+By induction, $1 + 2 + ... + n = n(n+1)/2$.
+```
+
+- **Structure.** A line mentioning induction starts it; its math gives the
+  variable (`$n$`) and the statement P(n) (otherwise the goal). Lines
+  starting "Base case" / "Cazul de bază" / "Verificare" open base cases,
+  "Inductive step" / "Pasul inductiv" / "Etapa de demonstrație" the step;
+  "By induction" / "Prin inducție" ends it. Cases inside count from the
+  step.
+- **Base case.** `$n = 1$` fixes the value, and P(1) must hold there
+  (checked, as written or not).
+- **Step.** The hypothesis is P(k) with a new `k` (also "it holds for
+  $n = k$"), or several of P(k), …, P(k + i) for strong induction. The step
+  must reach P(k + d) in a line of its own, with d above every hypothesis;
+  `k >= c` may restrict it.
+- **Conclusion.** One more step on the last line (`induction`): ok when the
+  base cases cover n0 … n0 + d - 1, the step's range starts by n0, and the
+  problem's facts give n >= n0. P(n) then becomes a fact. Otherwise review,
+  with the reason.
+
+**Inequalities with powers, sums and roots.** Section 4c treats
+`2^(k+1)` as `2·[2^k]`, a sum's upper bound as in 4d, and `sqrt(x)` as a
+variable with `sqrt(x)^2 = x` and `sqrt(x) >= 0`. A power of a positive
+constant is positive. So `2^k >= k + 1` gives `2^(k+1) >= k + 2`, and
+Bernoulli's inequality follows from a product of facts. A fact whose
+denominator another fact shows positive also counts without it.
+
+**Still out of scope:** geometry, trigonometry, logarithms, combinatorics
+(pigeonhole, counting), existence claims, chained inequalities whose
+denominators differ, and products of roots of variables
+(`sqrt(a)·sqrt(b) = sqrt(ab)`).
+
 ## 5. Problem setup
 
 New fields on proof problems, set under **Checking** on the problem's admin
@@ -296,9 +458,12 @@ page (or through the admin API):
 |---|---|---|
 | `proof_spec.variables` | `["x"]` | Free variables the proof may use. Empty: those of the hypotheses and goal. Others need `Let …` |
 | `proof_spec.hypotheses` | `["x^2 - 5x + 6 = 0"]` | Facts given by the problem. May use instance parameters, which are constants everywhere |
-| `proof_spec.goal` | `"x = 2 or x = 3"` | An equation, a disjunction of equations, a congruence or divisibility claim (`"6 \| n^3 - n"`), or an inequality (`"a^2 + b^2 >= 2ab"`) |
+| `proof_spec.goal` | `"x = 2 or x = 3"` | An equation, a disjunction of equations, a congruence or divisibility claim (`"6 | n^3 - n"`), an inequality (`"a^2 + b^2 >= 2ab"`), `A != B`, or a membership (`"sqrt(2) notin QQ"`) || n^3 - n"`), or an inequality (`"a^2 + b^2 >= 2ab"`) |
 | `proof_spec.domain` | `"integer"` | `integer`: every problem variable is an integer (number theory). Default `real` |
 | `proof_spec.max_terms` | 4 | Inequalities: most products or squares in one step's certificate (section 4c). 0 = no limit |
+| `proof_spec.functions` | `["f"]` | Functions and sequences the problem uses, as single letters: `f(x)`, `a_n` (section 4d) |
+| `proof_spec.forall` | `["x", "y"]` | Variables the hypotheses hold for every value of (section 4f) |
+| `proof_spec.forall_where` | `["x != 0"]` | Conditions on those variables; a substitution must satisfy them |
 | `proof_scoring` | `milestones` / `strict` | See section 6 |
 | `proof_max_step` | 40 | Step-size limit (section 4) |
 
@@ -429,6 +594,8 @@ printf '%s\n' 'Atunci $(x - 2)(x - 3) = 0$.' 'Deci $x = 2$ sau $x = 3$.' \
 | Lexer and proof graph | `engine-cpp/src/proof_parse.{h,cpp}` |
 | Cascade, counterexamples, step size, scoring | `engine-cpp/src/proof_check.{h,cpp}`, reusing `equiv`, `field`, `ted` |
 | Inequalities: exact polynomials and LP | `engine-cpp/src/poly.{h,cpp}`, `lp.{h,cpp}`, `rat.h` |
+| Roots, functions, sums, ellipses, memberships | `engine-cpp/src/expr.{h,cpp}` (grammar, F_p values, exact values) |
+| Contradiction blocks, induction, universal hypotheses, rational forms | `engine-cpp/src/proof_parse.cpp` (blocks), `proof_check.cpp` (checks) |
 | Second prime | `field.h` (`P2`); `expr_eval_mod` evaluates in any prime field |
 | Judge dispatch | `judge.cpp`: `SUB_PROOF` → `judge_proof`; `db.cpp` loads the proof spec and milestones and records reviews |
 | Schema | migration `003_proof_engine.sql`: verdict codes `unproven_goal`, `domain_error`; status `review`; `problems.proof_spec`, `proof_scoring`, `proof_max_step`; table `proof_reports` |
