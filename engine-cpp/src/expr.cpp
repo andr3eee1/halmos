@@ -1020,6 +1020,8 @@ static int subst_rec(const Expr& e, int id,
     }
   }
   Node y = x;
+  y.cache.reset();
+  y.hint = -1;
   std::vector<int> kids;
   if ((x.k == N_SUM || x.k == N_PROD) && sub.count(x.text)) {
     std::map<std::string, const Expr*> inner = sub;
@@ -1169,7 +1171,32 @@ struct EC {
   bool degenerate;
   std::string err;
   const EvalCtx* ctx;
+  // Values before this index come from the caller, with distinct names;
+  // sum indices are appended after it.
+  size_t base = 0;
 };
+
+struct NodeCache {
+  // A square root of this node: -1 not looked at yet, 0 not a constant that
+  // factors, 1 a constant q.n/q.d >= 0 with q.n*q.d = square^2 * primes.
+  int8_t root_state = -1;
+  bool negative = false;
+  uint64_t square = 1;
+  int64_t den = 1;
+  std::vector<uint64_t> primes;
+  // A sum or product at this node.
+  bool has_key = false;
+  uint64_t key = 0;
+  std::vector<std::string> body_vars;  // the summand's, minus the index
+  std::vector<std::string> upper_vars;
+};
+
+static NodeCache& cache_of(const Node& x) {
+  if (!x.cache) {
+    x.cache = std::make_shared<NodeCache>();
+  }
+  return *x.cache;
+}
 
 static uint64_t salt_of(const EC& c) {
   return c.ctx ? c.ctx->salt : 0;
@@ -1183,6 +1210,30 @@ static const VarVal* lookup(EC& c, const std::string& name) {
     }
   }
   c.err = "unbound variable '" + name + "'";
+  return nullptr;
+}
+
+// The same for a variable node, trying first where it was found last time:
+// the values of one test have the same layout at every point.
+static const VarVal* lookup(EC& c, const Node& x) {
+  const std::vector<VarVal>& v = *c.v;
+  int h = x.hint;
+  if (h >= 0 && (size_t)h < v.size() && v[h].name == x.text) {
+    bool shadowed = false;
+    for (size_t i = std::max((size_t)h + 1, c.base); i < v.size(); i++) {
+      shadowed = shadowed || v[i].name == x.text;
+    }
+    if (!shadowed) {
+      return &v[h];
+    }
+  }
+  for (size_t i = v.size(); i-- > 0;) {
+    if (v[i].name == x.text) {
+      x.hint = (int)i;
+      return &v[i];
+    }
+  }
+  c.err = "unbound variable '" + x.text + "'";
   return nullptr;
 }
 
@@ -1207,7 +1258,7 @@ static bool ev_exp(EC& c, int id, uint64_t& out) {
       out = lit_mod(x.text, c.p - 1);
       return true;
     case N_VAR: {
-      const VarVal* v = lookup(c, x.text);
+      const VarVal* v = lookup(c, x);
       if (!v) {
         return false;
       }
@@ -1361,50 +1412,90 @@ static bool root_val(EC& c, uint64_t v, int64_t k, uint64_t& out) {
   return true;
 }
 
-// sqrt of a constant q >= 0: sqrt(n) / d with n = q.n * q.d, split into
-// primes so that sqrt(6) = sqrt(2) sqrt(3). 1 ok, 0 no root mod p, -1 too
-// large to factor (use the generic root).
-static int sqrt_const(EC& c, Rat q, uint64_t& out) {
+// A constant radicand q >= 0, factored once: sqrt(q) = square *
+// sqrt(primes) / den with q.n * q.d = square^2 * product of primes, so that
+// sqrt(6) = sqrt(2) sqrt(3). Too large to factor: left to the generic root.
+static void factor_radicand(const Expr& e, int id, NodeCache& nc) {
+  nc.root_state = 0;
+  std::set<std::string> fv;
+  expr_free_vars(e, id, fv);
+  Rat q;
+  if (!fv.empty() || expr_rat_at(e, id, {}, q) != 1) {
+    return;
+  }
+  if (q.n < 0) {
+    nc.negative = true;
+    nc.root_state = 1;
+    return;
+  }
   if (q.n == 0) {
-    out = 0;
-    return 1;
+    nc.square = 0;
+    nc.root_state = 1;
+    return;
   }
   i128 big = (i128)q.n * q.d;
   if (big >= ((i128)1 << 62)) {
-    return -1;
+    return;
   }
   uint64_t n = (uint64_t)big;
-  uint64_t acc = 1;
-  auto prime_root = [&](uint64_t pr) {
-    uint64_t r;
-    if (pr % c.p == 0 || !msqrt(pr % c.p, c.p, r)) {
-      return false;
-    }
-    uint64_t h = hcomb(hcomb(salt_of(c), hstr("sqrtp")), pr);
-    acc = mmul(acc, (h & 1) ? c.p - r : r, c.p);
-    return true;
-  };
+  uint64_t square = 1;
+  std::vector<uint64_t> primes;
   for (uint64_t d = 2; d * d <= n; d++) {
     if (d > 1000000) {
-      return -1;
+      return;
     }
-    int e = 0;
+    int k = 0;
     while (n % d == 0) {
       n /= d;
-      e++;
+      k++;
     }
-    for (int i = 0; i < e / 2; i++) {
-      acc = mmul(acc, d % c.p, c.p);
+    for (int i = 0; i < k / 2; i++) {
+      square *= d;
     }
-    if (e % 2 == 1 && !prime_root(d)) {
-      return 0;
+    if (k % 2 == 1) {
+      primes.push_back(d);
     }
   }
-  if (n > 1 && !prime_root(n)) {
-    return 0;
+  if (n > 1) {
+    primes.push_back(n);
   }
-  out = mmul(acc, minv((uint64_t)q.d % c.p, c.p), c.p);
-  return 1;
+  nc.square = square;
+  nc.den = q.d;
+  nc.primes = std::move(primes);
+  nc.root_state = 1;
+}
+
+// A square root of the prime pr mod p (the same one every time), or false.
+static bool prime_sqrt(uint64_t pr, uint64_t p, uint64_t& r) {
+  thread_local std::map<std::pair<uint64_t, uint64_t>, uint64_t> roots;
+  auto it = roots.find({pr, p});
+  if (it != roots.end()) {
+    r = it->second;
+    return r != UINT64_MAX;
+  }
+  bool ok = pr % p != 0 && msqrt(pr % p, p, r);
+  roots[{pr, p}] = ok ? r : UINT64_MAX;
+  return ok;
+}
+
+// sqrt of a factored constant; false when a prime has no root mod p.
+static bool sqrt_const(EC& c, const NodeCache& nc, uint64_t& out) {
+  if (nc.square == 0) {
+    out = 0;
+    return true;
+  }
+  static const uint64_t tag = hstr("sqrtp");
+  uint64_t acc = nc.square % c.p;
+  for (uint64_t pr : nc.primes) {
+    uint64_t r;
+    if (!prime_sqrt(pr, c.p, r)) {
+      return false;
+    }
+    uint64_t h = hcomb(hcomb(salt_of(c), tag), pr);
+    acc = mmul(acc, (h & 1) ? c.p - r : r, c.p);
+  }
+  out = mmul(acc, minv((uint64_t)nc.den % c.p, c.p), c.p);
+  return true;
 }
 
 static bool ev(EC& c, int id, uint64_t& out);
@@ -1419,26 +1510,17 @@ static bool ev_root(EC& c, int id, int64_t k, uint64_t& out) {
     out = 0;
     return true;
   }
-  std::set<std::string> fv;
-  expr_free_vars(*c.e, id, fv);
-  if (k == 2 && fv.empty()) {
-    Rat q;
-    int r = expr_rat_at(*c.e, id, {}, q);
-    if (r == 1) {
-      if (q.n < 0) {
+  if (k == 2) {
+    NodeCache& nc = cache_of(c.e->n[id]);
+    if (nc.root_state < 0) {
+      factor_radicand(*c.e, id, nc);
+    }
+    if (nc.root_state == 1) {
+      if (nc.negative || !sqrt_const(c, nc, out)) {
         c.degenerate = true;
         out = 0;
-        return true;
       }
-      int s = sqrt_const(c, q, out);
-      if (s == 1) {
-        return true;
-      }
-      if (s == 0) {
-        c.degenerate = true;
-        out = 0;
-        return true;
-      }
+      return true;
     }
   }
   if (!root_val(c, v, k, out)) {
@@ -1446,18 +1528,6 @@ static bool ev_root(EC& c, int id, int64_t k, uint64_t& out) {
     out = 0;
   }
   return true;
-}
-
-// The summand at index j, given in F_p and in Z_(p-1).
-static bool ev_at_index(EC& c, int body, const std::string& idx, uint64_t jf,
-                        uint64_t jx, uint64_t& out) {
-  std::vector<VarVal> w = *c.v;
-  w.push_back({idx, jf, jx});
-  const std::vector<VarVal>* old = c.v;
-  c.v = &w;
-  bool ok = ev(c, body, out);
-  c.v = old;
-  return ok;
 }
 
 static bool small_int(uint64_t v, uint64_t p, int64_t limit, int64_t& out) {
@@ -1496,9 +1566,23 @@ static bool ev_big(EC& c, int id, uint64_t& out) {
       acc = mmul(acc, minv(t, c.p), c.p);
     }
   };
+  NodeCache& nc = cache_of(x);
+  // The summand is evaluated with the index appended to one copy of the
+  // values, reused for every term.
+  std::vector<VarVal> w = *c.v;
+  w.push_back({x.text, 0, 0});
+  auto at = [&](uint64_t jf, uint64_t jx, uint64_t& t) {
+    w.back().f = jf;
+    w.back().x = jx;
+    const std::vector<VarVal>* old = c.v;
+    c.v = &w;
+    bool ok = ev(c, x.kids[2], t);
+    c.v = old;
+    return ok;
+  };
   auto term_int = [&](int64_t j, bool add) {
     uint64_t t;
-    if (!ev_at_index(c, x.kids[2], x.text, mred(j, c.p), mred(j, c.p - 1), t)) {
+    if (!at(mred(j, c.p), mred(j, c.p - 1), t)) {
       return false;
     }
     fold(t, add);
@@ -1517,13 +1601,20 @@ static bool ev_big(EC& c, int id, uint64_t& out) {
     c.degenerate = c.degenerate || bad;
     return true;
   }
-  uint64_t key = expr_sum_key(*c.e, id);
+  if (!nc.has_key) {
+    nc.key = expr_sum_key(*c.e, id);
+    std::set<std::string> fv, uv;
+    expr_free_vars(*c.e, x.kids[2], fv);
+    fv.erase(x.text);
+    nc.body_vars.assign(fv.begin(), fv.end());
+    expr_free_vars(*c.e, x.kids[1], uv);
+    nc.upper_vars.assign(uv.begin(), uv.end());
+    nc.has_key = true;
+  }
+  uint64_t key = nc.key;
   // Values of the summand's other variables: the sum depends on them too.
-  std::set<std::string> fv;
-  expr_free_vars(*c.e, x.kids[2], fv);
-  fv.erase(x.text);
   uint64_t h = hcomb(hcomb(salt_of(c), prod ? 0x50524f44 : 0x53554d), key);
-  for (auto& name : fv) {
+  for (auto& name : nc.body_vars) {
     const VarVal* v = lookup(c, name);
     if (!v) {
       return false;
@@ -1538,13 +1629,11 @@ static bool ev_big(EC& c, int id, uint64_t& out) {
   // and the last off terms are added (or removed) explicitly.
   int64_t off = 0;
   {
-    std::set<std::string> uv;
-    expr_free_vars(*c.e, x.kids[1], uv);
     std::vector<VarVal> zero;
-    for (auto& name : uv) {
+    for (auto& name : nc.upper_vars) {
       zero.push_back({name, 0, 0});
     }
-    EC z{c.e, &zero, c.p, false, "", c.ctx};
+    EC z{c.e, &zero, c.p, false, "", c.ctx, zero.size()};
     uint64_t u0;
     int64_t s;
     if (ev(z, x.kids[1], u0) && !z.degenerate && small_int(u0, c.p, 64, s)) {
@@ -1553,7 +1642,7 @@ static bool ev_big(EC& c, int id, uint64_t& out) {
   }
   uint64_t hx = hi % (c.p - 1);
   {
-    EC xe{c.e, c.v, c.p, false, "", c.ctx};
+    EC xe{c.e, c.v, c.p, false, "", c.ctx, c.base};
     uint64_t t;
     if (ev_exp(xe, x.kids[1], t)) {
       hx = t;
@@ -1580,16 +1669,16 @@ static bool ev_big(EC& c, int id, uint64_t& out) {
   }
   for (int64_t i = 1; i <= off; i++) {
     uint64_t t;
-    if (!ev_at_index(c, x.kids[2], x.text, madd(bf, mred(i, c.p), c.p),
-                     madd(bx, mred(i, c.p - 1), c.p - 1), t)) {
+    if (!at(madd(bf, mred(i, c.p), c.p), madd(bx, mred(i, c.p - 1), c.p - 1),
+            t)) {
       return false;
     }
     fold(t, true);
   }
   for (int64_t i = 0; i < -off; i++) {
     uint64_t t;
-    if (!ev_at_index(c, x.kids[2], x.text, msub(bf, mred(i, c.p), c.p),
-                     msub(bx, mred(i, c.p - 1), c.p - 1), t)) {
+    if (!at(msub(bf, mred(i, c.p), c.p), msub(bx, mred(i, c.p - 1), c.p - 1),
+            t)) {
       return false;
     }
     fold(t, false);
@@ -1656,7 +1745,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
       return true;
     }
     case N_VAR: {
-      const VarVal* v = lookup(c, x.text);
+      const VarVal* v = lookup(c, x);
       if (!v) {
         return false;
       }
@@ -1782,7 +1871,7 @@ static bool ev(EC& c, int id, uint64_t& out) {
 
 static bool ev_node(const Expr& e, int id, const std::vector<VarVal>& vals,
                     uint64_t p, uint64_t& out, bool& deg) {
-  EC c{&e, &vals, p, false, "", nullptr};
+  EC c{&e, &vals, p, false, "", nullptr, vals.size()};
   bool ok = ev(c, id, out);
   deg = c.degenerate;
   return ok;
@@ -1834,7 +1923,7 @@ void expr_sum_lowers(const Expr& e, std::map<uint64_t, int64_t>& lowers) {
 bool expr_eval_mod(const Expr& e, const std::vector<VarVal>& vals, uint64_t p,
                    uint64_t& out, bool& degenerate, std::string& err,
                    const EvalCtx* ctx) {
-  EC c{&e, &vals, p, false, "", ctx};
+  EC c{&e, &vals, p, false, "", ctx, vals.size()};
   out = 0;
   bool ok = e.root >= 0 && ev(c, e.root, out);
   if (e.root < 0) {

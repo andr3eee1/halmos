@@ -66,6 +66,7 @@
 #pragma once
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -90,10 +91,23 @@ enum NKind {
   N_PROD
 };
 
+// What evaluation learns about a node that does not depend on the point:
+// the factored constant under a square root, a sum's summand key. Filled on
+// first use; a node copied with new children (expr_subst) starts empty.
+struct NodeCache;
+
 struct Node {
-  int k;
+  Node() = default;
+
+  Node(int kind, std::string t, std::vector<int> children)
+      : k(kind), text(std::move(t)), kids(std::move(children)) {}
+
+  int k = N_NUM;
   std::string text;  // N_NUM literal, N_VAR name, N_CALL name, N_SUM index
   std::vector<int> kids;
+  // N_VAR: where the binding was found last time in the values, tried first.
+  mutable int hint = -1;
+  mutable std::shared_ptr<NodeCache> cache;
 };
 
 struct Expr {

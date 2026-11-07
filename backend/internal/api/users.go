@@ -179,7 +179,18 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request) error {
 	}
 	var p profile
 	var id int64
-	err := s.db.QueryRow(r.Context(), `
+	// One snapshot for the profile and its rating history, so a rating update
+	// committed between the two reads cannot show the new history next to
+	// the old rating.
+	tx, err := s.db.BeginTx(r.Context(), pgx.TxOptions{
+		IsoLevel:   pgx.RepeatableRead,
+		AccessMode: pgx.ReadOnly,
+	})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(r.Context())
+	err = tx.QueryRow(r.Context(), `
 		SELECT id, handle, display_name, country_code, rating, max_rating, rated_contests, created_at,
 		       (SELECT count(DISTINCT problem_id) FROM submissions
 		         WHERE user_id = u.id AND verdict = 'halmos' AND kind = 'answer')
@@ -192,7 +203,7 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := s.db.Query(r.Context(), `
+	rows, err := tx.Query(r.Context(), `
 		SELECT c.slug, c.title, rc.rank, rc.old_rating, rc.new_rating, rc.delta, rc.created_at
 		  FROM rating_changes rc JOIN contests c ON c.id = rc.contest_id
 		 WHERE rc.user_id = $1 ORDER BY rc.created_at`, id)
