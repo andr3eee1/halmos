@@ -1,4 +1,5 @@
 import { useSearchParams } from "react-router-dom";
+import { apiPath, LEADERBOARD_PAGE } from "@/paths";
 
 import type { LeaderboardEntry } from "@/api";
 import {
@@ -21,13 +22,13 @@ import {
 } from "@/components/ui/table";
 import { ratingTier } from "@/format";
 
-const PAGE = 50;
+const PAGE = LEADERBOARD_PAGE;
 
 export function LeaderboardPage() {
   const [params, setParams] = useSearchParams();
   const page = Math.max(0, Number(params.get("page") ?? 0) || 0);
   const loaded = useApi<{ users: LeaderboardEntry[] }>(
-    `/leaderboard?limit=${PAGE}&offset=${page * PAGE}`,
+    apiPath.leaderboard(page),
   );
   const users = loaded.data?.users ?? [];
 

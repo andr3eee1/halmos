@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { apiPath } from "@/paths";
 
 import type { Contest, LeaderboardEntry, User } from "@/api";
 import {
@@ -57,8 +58,8 @@ export function VerdictDemo() {
 // LivePanels lists running and upcoming contests next to the top of the
 // rating ladder; both the signed-in home and the landing page show it.
 export function LivePanels() {
-  const contests = useApi<{ contests: Contest[] }>("/contests");
-  const top = useApi<{ users: LeaderboardEntry[] }>("/leaderboard?limit=10");
+  const contests = useApi<{ contests: Contest[] }>(apiPath.contests());
+  const top = useApi<{ users: LeaderboardEntry[] }>(apiPath.topRated());
   const live = (contests.data?.contests ?? []).filter(
     (c) => c.status !== "ended",
   );

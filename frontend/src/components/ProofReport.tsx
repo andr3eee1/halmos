@@ -22,7 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { VERDICT_LABEL } from "@/format";
 import { cn } from "@/lib/utils";
-import { renderInline, typstMathToLatex } from "@/typst";
+import { renderInline, typstMathToLatex, useKatexReady } from "@/typst";
 
 const STATUS: Record<
   ProofStepStatus,
@@ -181,6 +181,7 @@ export function ProofReport({
   report: Report;
   accept?: { lines: Set<number>; toggle: (line: number) => void };
 }) {
+  useKatexReady(); // redraw the lines once KaTeX has loaded
   const byLine = useMemo(() => {
     const m = new Map<number, ProofStep[]>();
     for (const s of report.steps ?? []) {

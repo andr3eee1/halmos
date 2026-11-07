@@ -12,7 +12,35 @@
 // All text is HTML-escaped; KaTeX runs with trust disabled, so statements
 // cannot inject markup or scripts.
 
-import katex from "katex";
+import { useSyncExternalStore } from "react";
+
+// KaTeX is a third of the JavaScript, so it loads in its own chunk, in
+// parallel with the first render. Until it arrives math shows as source
+// text; components that typeset call useKatexReady() to redraw once it is
+// in.
+type Katex = Pick<typeof import("katex"), "renderToString">;
+let katex: Katex | null = null;
+const waiting = new Set<() => void>();
+
+export const katexLoaded: Promise<void> = import("katex").then((m) => {
+  katex = (m as { default?: Katex }).default ?? m;
+  waiting.forEach((f) => f());
+});
+
+function subscribeKatex(f: () => void) {
+  waiting.add(f);
+  return () => {
+    waiting.delete(f);
+  };
+}
+
+export function useKatexReady(): boolean {
+  return useSyncExternalStore(
+    subscribeKatex,
+    () => katex !== null,
+    () => false,
+  );
+}
 
 export function escapeHtml(s: string): string {
   return s
@@ -352,6 +380,9 @@ export function typstMathToLatex(math: string): string {
 }
 
 export function renderMath(latex: string, display: boolean): string {
+  if (!katex) {
+    return `<span class="katex-pending">${escapeHtml(latex)}</span>`;
+  }
   return katex.renderToString(latex, {
     displayMode: display,
     throwOnError: false,

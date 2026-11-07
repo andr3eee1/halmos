@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router-dom";
+import { apiPath } from "@/paths";
 
 import type { ProofReport as Report, Submission } from "@/api";
 import { isStaff, useAuth } from "@/auth";
@@ -59,7 +60,7 @@ function Details({ s }: { s: Submission }) {
 export function SubmissionPage() {
   const { id = "" } = useParams();
   const { user } = useAuth();
-  const loaded = useApi<{ submission: Submission }>(`/submissions/${id}`);
+  const loaded = useApi<{ submission: Submission }>(apiPath.submission(id));
   useLiveEvents((e) => {
     if (e.type === "verdict" && String(e.submission_id) === id) {
       loaded.reload();

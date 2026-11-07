@@ -41,6 +41,59 @@ async function request<T>(
   return data as T;
 }
 
+// --------------------------------------------------------------- cache
+//
+// GET responses are kept per path for the session. A page shows what is
+// cached at once and refreshes in the background (useApi), so going back
+// or following a hovered link never shows a spinner. Concurrent requests
+// for one path share a single fetch. The cache is cleared when the session
+// changes, since many responses depend on who is asking.
+
+const cache = new Map<string, unknown>();
+const inflight = new Map<string, Promise<unknown>>();
+let generation = 0;
+
+export function cached<T>(path: string): T | undefined {
+  return cache.get(path) as T | undefined;
+}
+
+// getFresh fetches path into the cache. A forced fetch (a reload after a
+// change) does not join a request that started before the change.
+export function getFresh<T>(path: string, force = false): Promise<T> {
+  const pending = inflight.get(path);
+  if (pending && !force) {
+    return pending as Promise<T>;
+  }
+  const gen = generation;
+  const p = request<T>("GET", path)
+    .then((d) => {
+      if (gen === generation) {
+        cache.set(path, d);
+      }
+      return d;
+    })
+    .finally(() => {
+      if (inflight.get(path) === p) {
+        inflight.delete(path);
+      }
+    });
+  inflight.set(path, p);
+  return p;
+}
+
+// prefetch warms the cache; failures are left for the page to report.
+export function prefetch(path: string): void {
+  if (!cache.has(path) && !inflight.has(path)) {
+    getFresh(path).catch(() => {});
+  }
+}
+
+export function clearCache(): void {
+  generation++;
+  cache.clear();
+  inflight.clear();
+}
+
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),

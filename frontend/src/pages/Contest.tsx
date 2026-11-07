@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { apiPath } from "@/paths";
 
 import { api, type Contest } from "@/api";
 import { useAuth } from "@/auth";
@@ -27,7 +28,7 @@ import { StatusBadge } from "@/pages/Contests";
 export function ContestPage() {
   const { slug = "" } = useParams();
   const { user } = useAuth();
-  const loaded = useApi<{ contest: Contest }>(`/contests/${slug}`);
+  const loaded = useApi<{ contest: Contest }>(apiPath.contest(slug));
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const c = loaded.data?.contest;
