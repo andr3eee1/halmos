@@ -28,24 +28,41 @@ struct ProofClaim {
   int role = PR_DERIVE;
   int branch = 0;
   bool via_arrow = false;  // introduced by =>, <=> or ==>
-  std::string math;        // the math as parsed (ASCII-normalised)
-  std::string cite;        // citation hint, e.g. "am-gm"; may be empty
+  // Part of the structure, not a claim to check: the variable or the
+  // statement of an induction ("We prove $P(n)$ by induction on $n$").
+  bool marker = false;
+  // The line calls two numbers coprime ("in lowest terms", "prime intre ele").
+  bool coprime = false;
+  std::string math;  // the math as parsed (ASCII-normalised)
+  std::string cite;  // citation hint, e.g. "am-gm"; may be empty
   Statement stmt;
 };
+
+// B_CONTRA: an assumption made for contradiction, up to the line that
+// states the contradiction. B_BASE, B_STEP: the base case and the inductive
+// step of an induction.
+enum BranchKind { B_CASE, B_CONTRA, B_BASE, B_STEP };
 
 struct ProofBranch {
   int parent = -1;  // -1 for the root
   int depth = 0;    // 0 for the root
   int group = -1;   // case split this branch belongs to; -1 for the root
   int line = 0;     // line that opened it; 0 for the root
+  int kind = B_CASE;
   std::string label;
 };
 
+enum GroupKind { G_CASES, G_CONTRA, G_INDUCTION };
+
 // A group of sibling cases, closed explicitly ("in both cases") or
-// implicitly (a shallower case or the end of the proof).
+// implicitly (a shallower case or the end of the proof). A contradiction
+// block is a group with one branch; an induction groups its base cases and
+// its step.
 struct ProofGroup {
   int parent = 0;      // branch the cases split
   int close_line = 0;  // line of the closing phrase; 0 if implicit
+  int kind = G_CASES;
+  int open_line = 0;  // line that started it
   std::vector<int> branches;
 };
 
@@ -70,7 +87,8 @@ const int PROOF_MAX_DEPTH = 6;
 
 // Returns false if any error was recorded. The graph is filled either way,
 // so the errors can be shown next to everything that did parse.
-bool proof_parse(const std::string& text, ProofGraph& g);
+bool proof_parse(const std::string& text, ProofGraph& g,
+                 const ParseOpts* opts = nullptr);
 const char* proof_role_text(int role);
 std::string proof_graph_json(const ProofGraph& g);
 

@@ -38,6 +38,13 @@ struct ProofSpec {
   // Inequalities: most nonlinear terms (products, squares) in the
   // certificate of one step; 0 = no limit. A cited inequality doubles it.
   int max_terms = 4;
+  // Functions and sequences the problem talks about, as single letters:
+  // f(x), a_n.
+  std::vector<std::string> functions;
+  // Variables the hypotheses hold for all values of (functional equations,
+  // recurrences), and conditions on them ("x > 0").
+  std::vector<std::string> forall;
+  std::vector<std::string> forall_where;
 };
 
 struct ProofMilestone {

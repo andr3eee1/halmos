@@ -275,7 +275,7 @@ has .submission.score 3 "it keeps the milestone's 3 points"
 has '.submission.details.first_issue.line' 3 "the first wrong line is reported"
 has '.submission.details.steps[4].witness.x' 3 "with x = 3 as the counterexample"
 
-INEQ=$'Then $x != 0$.'
+INEQ=$'Then $x < 1$ or $x > 0$.'
 submit dave "$(jq -nc --arg p "$PA" --arg t "$INEQ" '{problem: $p, kind: "proof", payload: $t}')"
 SI="$(field .submission.id)"
 for _ in $(seq 1 40); do
@@ -284,7 +284,7 @@ for _ in $(seq 1 40); do
   sleep 1
 done
 has .submission.status review "a step the engine cannot check sends the proof to review"
-has '.submission.details.steps[0].reason' "claims of the form A != B are not checked automatically yet" "the report says why"
+has '.submission.details.steps[0].reason' "a disjunction of inequalities is not checked automatically" "the report says why"
 
 echo "== number theory"
 PN="e2e-$RUN-cubes"
@@ -330,6 +330,37 @@ wait_judged dave "$SQB"
 has .submission.verdict partial "a false inequality after a milestone is partial"
 has .submission.score 2 "it keeps the inequality milestone's points"
 has '.submission.details.steps[2].witness.a' 1/2 "with a = 1/2 as the counterexample"
+
+echo "== beyond algebra"
+PR="e2e-$RUN-sqrt2"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PR" '{slug: $s, title: "Root two", statement_typst: "Prove that $sqrt(2)$ is irrational.", kind: "proof", is_public: true, proof_spec: {goal: "sqrt(2) notin QQ"}}')"
+code 201 "admin creates an irrationality proof problem"
+SQRT2=$'Suppose, for contradiction, that $sqrt(2)$ is rational.\nThen $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and $gcd(p, q) = 1$.\nSquaring, $p^2 = 2q^2$, so $2 | p$.\nLet $p = 2k$. Then $q^2 = 2k^2$, so $2 | q$.\nThis contradicts $gcd(p, q) = 1$.\nTherefore $sqrt(2)$ is irrational.'
+submit bob "$(jq -nc --arg p "$PR" --arg t "$SQRT2" '{problem: $p, kind: "proof", payload: $t}')"
+SR="$(field .submission.id)"
+wait_judged bob "$SR"
+has .submission.verdict halmos "a proof by contradiction that sqrt(2) is irrational is a HALMOS"
+has '[.submission.details.steps[].tactic] | index("contradiction") != null' true "the report shows the contradiction"
+PG="e2e-$RUN-gauss"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PG" '{slug: $s, title: "Gauss", statement_typst: "Prove that $1 + 2 + ... + n = n(n+1)/2$.", kind: "proof", is_public: true, proof_spec: {hypotheses: ["n >= 1"], goal: "1 + 2 + ... + n = n(n+1)/2", domain: "integer"}}')"
+code 201 "admin creates an induction proof problem"
+GAUSS=$'We prove it by induction on $n$.\nBase case: $n = 1$: $1 = 1 dot 2/2$.\nInductive step: assume $1 + 2 + ... + k = k(k+1)/2$ for some $k >= 1$.\nThen $1 + 2 + ... + k + (k+1) = k(k+1)/2 + (k+1) = (k+1)(k+2)/2$.'
+submit bob "$(jq -nc --arg p "$PG" --arg t "$GAUSS" '{problem: $p, kind: "proof", payload: $t}')"
+SG="$(field .submission.id)"
+wait_judged bob "$SG"
+has .submission.verdict halmos "a proof by induction is a HALMOS"
+has '[.submission.details.steps[].tactic] | index("induction") != null' true "the report shows the induction"
+PF="e2e-$RUN-cauchy"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PF" '{slug: $s, title: "Cauchy", statement_typst: "f(x + y) = f(x) + f(y). Prove f(0) = 0.", kind: "proof", is_public: true, proof_spec: {hypotheses: ["f(x + y) = f(x) + f(y)"], goal: "f(0) = 0", functions: ["f"], forall: ["x", "y"]}}')"
+code 201 "admin creates a functional equation problem"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "e2e-$RUN-badfn" '{slug: $s, title: "x", statement_typst: "x", kind: "proof", proof_spec: {goal: "f(0) = 0", functions: ["fg"]}}')"
+code 400 "a function name that is not a single letter is rejected"
+CAUCHY=$'Setting $x = y = 0$ gives $f(0) = 2 f(0)$, so $f(0) = 0$.'
+submit bob "$(jq -nc --arg p "$PF" --arg t "$CAUCHY" '{problem: $p, kind: "proof", payload: $t}')"
+SF="$(field .submission.id)"
+wait_judged bob "$SF"
+has .submission.verdict halmos "a substitution into a functional equation is a HALMOS"
+has '.submission.details.steps[0].reason' "substitutes x = 0, y = 0 into the hypothesis" "the report names the substitution"
 
 echo "== admin panel"
 req alice GET /api/v1/admin/overview

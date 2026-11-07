@@ -44,6 +44,9 @@ interface Form {
   scoring: "milestones" | "strict";
   max_step: string;
   max_terms: string;
+  functions: string;
+  forall: string;
+  forall_where: string;
 }
 
 const EMPTY: Form = {
@@ -66,6 +69,9 @@ const EMPTY: Form = {
   scoring: "milestones",
   max_step: "40",
   max_terms: "4",
+  functions: "",
+  forall: "",
+  forall_where: "",
 };
 
 function formOf(p: Problem): Form {
@@ -89,6 +95,9 @@ function formOf(p: Problem): Form {
     scoring: p.proof_scoring ?? "milestones",
     max_step: String(p.proof_max_step ?? 40),
     max_terms: String(p.proof_spec?.max_terms ?? 4),
+    functions: (p.proof_spec?.functions ?? []).join(", "),
+    forall: (p.proof_spec?.forall ?? []).join(", "),
+    forall_where: (p.proof_spec?.forall_where ?? []).join("\n"),
   };
 }
 
@@ -151,6 +160,13 @@ export function ProblemEditPage() {
                 ...(f.integers ? { domain: "integer" } : {}),
                 ...(f.max_terms !== "4"
                   ? { max_terms: Number(f.max_terms) }
+                  : {}),
+                ...(f.functions.trim()
+                  ? { functions: list(f.functions, /,/) }
+                  : {}),
+                ...(f.forall.trim() ? { forall: list(f.forall, /,/) } : {}),
+                ...(f.forall_where.trim()
+                  ? { forall_where: list(f.forall_where, /\n/) }
                   : {}),
               }
             : null,
@@ -412,8 +428,9 @@ function ProofSetup({
         <span>
           <span className="font-medium">Check typed proofs automatically</span>
           <span className="text-muted-foreground block text-xs">
-            Algebra only. Anything the judge cannot settle, and every photo-only
-            proof, goes to the review queue.
+            Algebra, number theory, inequalities, irrationality, induction and
+            functional equations. Anything the judge cannot settle, and every
+            photo-only proof, goes to the review queue.
           </span>
         </span>
       </label>
@@ -439,7 +456,7 @@ function ProofSetup({
             <div className="grid content-start gap-4">
               <Field
                 label="Goal"
-                hint='An equation, or several joined by "or".'
+                hint='An equation (several joined by "or"), a congruence, an inequality, A != B, or sqrt(2) notin QQ.'
               >
                 <Input
                   className="font-mono"
@@ -501,6 +518,42 @@ function ProofSetup({
               </span>
             </span>
           </label>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field
+              label="Functions"
+              hint="Single letters, comma separated: f(x), a_n."
+            >
+              <Input
+                className="font-mono"
+                value={f.functions}
+                onChange={(e) => set({ functions: e.target.value })}
+                placeholder="f"
+              />
+            </Field>
+            <Field
+              label="For all"
+              hint="Variables the hypotheses hold for every value of (functional equations, recurrences)."
+            >
+              <Input
+                className="font-mono"
+                value={f.forall}
+                onChange={(e) => set({ forall: e.target.value })}
+                placeholder="x, y"
+              />
+            </Field>
+            <Field
+              label="Conditions"
+              hint="On those variables, one per line. A substitution must satisfy them."
+            >
+              <Textarea
+                rows={2}
+                className="font-mono"
+                value={f.forall_where}
+                onChange={(e) => set({ forall_where: e.target.value })}
+                placeholder="x > 0"
+              />
+            </Field>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label="Scoring"

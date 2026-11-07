@@ -1,5 +1,6 @@
 #include "proof_parse.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "json.h"
@@ -64,6 +65,15 @@ static const Repl kMathRepl[] = {
     {"\xE2\x89\xA1", " equiv "},  // ≡
     {"\xE2\x88\xA3", "|"},        // ∣ divides
     {"\xE2\x88\xA4", "!|"},       // ∤ does not divide
+    {"\xE2\x88\x89", " notin "},  // ∉
+    {"\xE2\x88\x9A", " sqrt "},   // √
+    {"\xE2\x88\x91", "sum"},      // ∑
+    {"\xE2\x88\x8F", "prod"},     // ∏
+    {"\xE2\x80\xA6", "..."},      // … ellipsis
+    {"\xE2\x8B\xAF", "..."},      // ⋯ midline ellipsis
+    {"\xE2\x86\x92", "->"},       // →
+    {"{", "("},                   // LaTeX-style groups: a_{n+1}
+    {"}", ")"},
 };
 
 static Norm normalize_math(const std::string& line, size_t b, size_t e) {
@@ -214,9 +224,12 @@ static const char* const kDerive[] = {
     "avem",   "deducem", "adica",   "inseamna", "=>",        nullptr};
 
 static const char* const kAssume[] = {
-    "let",        "assume", "suppose", "given", "consider",   "for",
-    "denote",     "define", "set",     "fie",   "presupunem", "presupun",
-    "consideram", "pentru", "notam",   nullptr};
+    "let",        "assume",   "suppose",    "given",      "consider",
+    "for",        "denote",   "define",     "set",        "fie",
+    "presupunem", "presupun", "consideram", "pentru",     "notam",
+    "take",       "taking",   "setting",    "putting",    "substituting",
+    "plugging",   "letting",  "inlocuind",  "inlocuim",   "luand",
+    "luam",       "punand",   "punem",      "substitute", nullptr};
 
 static const char* const kCite[] = {"by",       "using",   "from", "via",
                                     "applying", "conform", "din",  "folosind",
@@ -344,12 +357,167 @@ static bool blank(const std::string& s) {
 
 // --------------------------------------------------------------- the parse
 
+// Consecutive words of ws, starting at index i, spell the phrase.
+static bool phrase_at(const std::vector<Word>& ws, size_t i,
+                      const char* phrase) {
+  std::string p = phrase;
+  size_t pos = 0;
+  while (pos < p.size()) {
+    size_t sp = p.find(' ', pos);
+    if (sp == std::string::npos) {
+      sp = p.size();
+    }
+    if (i >= ws.size() || ws[i].w != p.substr(pos, sp - pos)) {
+      return false;
+    }
+    i++;
+    pos = sp + 1;
+  }
+  return true;
+}
+
+// Number of words of the first phrase of the list found at index i, or 0.
+static size_t phrase_len(const std::vector<Word>& ws, size_t i,
+                         const char* const* list) {
+  for (; *list; list++) {
+    if (phrase_at(ws, i, *list)) {
+      size_t n = 1;
+      for (const char* c = *list; *c; c++) {
+        n += *c == ' ';
+      }
+      return n;
+    }
+  }
+  return 0;
+}
+
+static bool has_phrase(const std::vector<Word>& ws, const char* const* list) {
+  for (size_t i = 0; i < ws.size(); i++) {
+    if (phrase_len(ws, i, list) > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static const char* const kBase[] = {
+    "base case",    "base step",     "basis step",  "basis",
+    "base",         "cazul de baza", "caz de baza", "pasul de baza",
+    "pas de baza",  "verificare",    "verificarea", "etapa de verificare",
+    "initial case", "cazul initial", nullptr};
+
+static const char* const kStep[] = {
+    "inductive step",        "induction step",
+    "inductive case",        "pasul inductiv",
+    "pas inductiv",          "pasul de inductie",
+    "etapa de inductie",     "etapa inductiva",
+    "etapa de demonstratie", nullptr};
+
+static const char* const kInductionClose[] = {
+    "by induction",
+    "prin inductie",
+    "principle of induction",
+    "principle of mathematical induction",
+    "principiul inductiei",
+    "principiului inductiei",
+    "completes the induction",
+    "induction is complete",
+    "conform inductiei",
+    "inductia este completa",
+    nullptr};
+
+static const char* const kInductionWord[] = {"induction", "inductie", nullptr};
+
+static const char* const kInductionHyp[] = {
+    "induction hypothesis", "inductive hypothesis", "induction assumption",
+    "ipoteza de inductie",  "ipoteza inductiei",    nullptr};
+
+// "On the contrary" is ordinary prose, so "the contrary" needs a verb.
+static const char* const kContraOpen[] = {"for contradiction",
+                                          "for the sake of contradiction",
+                                          "for a contradiction",
+                                          "to the contrary",
+                                          "assume the contrary",
+                                          "suppose the contrary",
+                                          "suppose not",
+                                          "assume not",
+                                          "towards a contradiction",
+                                          "prin absurd",
+                                          "reducere la absurd",
+                                          "presupunem contrariul",
+                                          "presupun contrariul",
+                                          nullptr};
+
+static const char* const kContraClose[] = {
+    "contradiction", "contradicts", "contradicting", "contradictory",
+    "absurd",        "absurdity",   "impossible",    "contradictie",
+    "contradictia",  "contrazice",  "imposibil",     nullptr};
+
+static const char* const kCoprime[] = {"coprime",          "co prime",
+                                       "relatively prime", "lowest terms",
+                                       "irreducible",      "prime intre ele",
+                                       "prime intre ei",   "ireductibila",
+                                       "ireductibil",      nullptr};
+
+// "is rational", "este irationala", "is even": the math before such words
+// is turned into a membership or divisibility statement.
+static bool predicate(const std::vector<Word>& ws, std::string& pre,
+                      std::string& post) {
+  size_t i = 0;
+  if (i < ws.size() && (ws[i].w == "is" || ws[i].w == "este" ||
+                        ws[i].w == "e" || ws[i].w == "are")) {
+    i++;
+  } else {
+    return false;
+  }
+  bool neg = false;
+  if (i < ws.size() && (ws[i].w == "not" || ws[i].w == "nu")) {
+    neg = true;
+    i++;
+  }
+  while (i < ws.size() && (ws[i].w == "an" || ws[i].w == "a" ||
+                           ws[i].w == "un" || ws[i].w == "numar")) {
+    i++;
+  }
+  if (i >= ws.size()) {
+    return false;
+  }
+  const std::string& w = ws[i].w;
+  auto starts = [&](const char* s) {
+    return w.compare(0, strlen(s), s) == 0;
+  };
+  if (starts("irational") || starts("irrational")) {
+    pre = "(";
+    post = neg ? ") in QQ" : ") notin QQ";
+  } else if (starts("rational")) {
+    pre = "(";
+    post = neg ? ") notin QQ" : ") in QQ";
+  } else if (w == "integer" || starts("intreg")) {
+    pre = "(";
+    post = neg ? ") notin ZZ" : ") in ZZ";
+  } else if (w == "natural" || w == "naturala") {
+    pre = "(";
+    post = neg ? ") notin NN" : ") in NN";
+  } else if (w == "even" || w == "par" || w == "para") {
+    pre = neg ? "2 !| (" : "2 | (";
+    post = ")";
+  } else if (w == "odd" || w == "impar" || w == "impara") {
+    pre = neg ? "2 | (" : "2 !| (";
+    post = ")";
+  } else {
+    return false;
+  }
+  return true;
+}
+
 struct Parser {
   ProofGraph& g;
+  const ParseOpts* opts;
   std::vector<int> stack;       // open branches, root first
   std::vector<int> open_group;  // per branch: its open case group, or -1
+  std::vector<int> ind_stack;   // open induction groups, innermost last
 
-  explicit Parser(ProofGraph& graph) : g(graph) {
+  Parser(ProofGraph& graph, const ParseOpts* o) : g(graph), opts(o) {
     g = ProofGraph();
     g.branches.push_back(ProofBranch());
     stack.push_back(0);
@@ -364,6 +532,10 @@ struct Parser {
     return stack.back();
   }
 
+  bool on_stack(int b) const {
+    return std::find(stack.begin(), stack.end(), b) != stack.end();
+  }
+
   // Pops branches deeper than or as deep as d. Groups of branches deeper
   // than d close implicitly; a branch at exactly depth d is a sibling of
   // the case about to open, so its group stays open.
@@ -375,13 +547,53 @@ struct Parser {
       }
       stack.pop_back();
     }
+    while (!ind_stack.empty() && !on_stack(g.groups[ind_stack.back()].parent)) {
+      ind_stack.pop_back();
+    }
+  }
+
+  // Depth of the innermost branch that is not a case: case labels count
+  // from there ("Case 1" inside a contradiction block or an inductive step).
+  int case_base() const {
+    for (size_t i = stack.size(); i-- > 0;) {
+      if (g.branches[stack[i]].kind != B_CASE) {
+        return g.branches[stack[i]].depth;
+      }
+    }
+    return 0;
+  }
+
+  int new_group(int parent, int kind, int line) {
+    int gid = (int)g.groups.size();
+    g.groups.push_back(ProofGroup());
+    g.groups[gid].parent = parent;
+    g.groups[gid].kind = kind;
+    g.groups[gid].open_line = line;
+    return gid;
+  }
+
+  void new_branch(int parent, int gid, int kind, int line,
+                  const std::string& label) {
+    ProofBranch b;
+    b.parent = parent;
+    b.depth = g.branches[parent].depth + 1;
+    b.group = gid;
+    b.line = line;
+    b.kind = kind;
+    b.label = label;
+    int id = (int)g.branches.size();
+    g.branches.push_back(b);
+    open_group.push_back(-1);
+    g.groups[gid].branches.push_back(id);
+    stack.push_back(id);
   }
 
   void open_case(const std::string& label, int line) {
     int cur_depth = g.branches[top()].depth;
+    int base = case_base();
     int d;
     if (!label.empty()) {
-      d = 1;
+      d = base + 1;
       for (char c : label) {
         d += c == '.';
       }
@@ -392,7 +604,7 @@ struct Parser {
         d = cur_depth + 1;
       }
     } else {
-      d = cur_depth >= 1 ? cur_depth : 1;
+      d = cur_depth >= base + 1 ? cur_depth : base + 1;
     }
     if (d > PROOF_MAX_DEPTH) {
       error(line, 1,
@@ -404,26 +616,14 @@ struct Parser {
     int parent = top();
     int gid = open_group[parent];
     if (gid < 0) {
-      gid = (int)g.groups.size();
-      g.groups.push_back(ProofGroup());
-      g.groups[gid].parent = parent;
+      gid = new_group(parent, G_CASES, line);
       open_group[parent] = gid;
     }
-    ProofBranch b;
-    b.parent = parent;
-    b.depth = d;
-    b.group = gid;
-    b.line = line;
-    b.label = label;
-    int id = (int)g.branches.size();
-    g.branches.push_back(b);
-    open_group.push_back(-1);
-    g.groups[gid].branches.push_back(id);
-    stack.push_back(id);
+    new_branch(parent, gid, B_CASE, line, label);
   }
 
   void close_cases(int line) {
-    if (top() == 0) {
+    if (top() == 0 || g.branches[top()].kind != B_CASE) {
       error(line, 1, "nothing to close: no case is open");
       return;
     }
@@ -433,6 +633,51 @@ struct Parser {
     pop_to(g.branches[b].depth);
     g.groups[gid].close_line = line;
     open_group[parent] = -1;
+  }
+
+  // A contradiction block: one branch, under the current one.
+  void open_contra(int line) {
+    if (g.branches[top()].depth >= PROOF_MAX_DEPTH) {
+      error(line, 1,
+            "blocks are nested more than " + std::to_string(PROOF_MAX_DEPTH) +
+                " levels deep");
+      return;
+    }
+    int parent = top();
+    new_branch(parent, new_group(parent, G_CONTRA, line), B_CONTRA, line, "");
+  }
+
+  void close_contra(int line) {
+    int b = top();
+    g.groups[g.branches[b].group].close_line = line;
+    pop_to(g.branches[b].depth);
+  }
+
+  void open_induction(int line) {
+    ind_stack.push_back(new_group(top(), G_INDUCTION, line));
+  }
+
+  void open_ind_branch(int kind, int line) {
+    if (ind_stack.empty()) {
+      open_induction(line);
+    }
+    int gid = ind_stack.back();
+    int parent = g.groups[gid].parent;
+    if (g.branches[parent].depth >= PROOF_MAX_DEPTH) {
+      error(line, 1, "an induction is nested too deeply");
+      return;
+    }
+    pop_to(g.branches[parent].depth + 1);
+    new_branch(parent, gid, kind, line, "");
+  }
+
+  void close_induction(int line) {
+    int gid = ind_stack.back();
+    pop_to(g.branches[g.groups[gid].parent].depth + 1);
+    g.groups[gid].close_line = line;
+    if (!ind_stack.empty() && ind_stack.back() == gid) {
+      ind_stack.pop_back();
+    }
   }
 
   void add_claims(const std::string& line, int lno, const Norm& n, int role,
@@ -468,7 +713,7 @@ struct Parser {
       c.math = p.n.s.substr(first);
       c.cite = cite;
       ExprErr err;
-      if (!stmt_parse(p.n.s, c.stmt, err)) {
+      if (!stmt_parse(p.n.s, c.stmt, err, opts)) {
         error(lno, col_of(line, norm_src(p.n, err.pos)), err.msg);
         prev_role = c.role;
         continue;
@@ -509,11 +754,40 @@ struct Parser {
       prose.push_back({start, line.size()});
     }
 
-    std::string f0 = fold_prose(
-        line.substr(prose[0].first, prose[0].second - prose[0].first));
-    std::vector<Word> w0 = words_of(f0);
+    std::vector<std::vector<Word>> pw;  // words of each prose chunk
+    std::vector<std::string> pf;        // each prose chunk, folded
+    std::vector<Word> all;
+    for (auto& pr : prose) {
+      pf.push_back(fold_prose(line.substr(pr.first, pr.second - pr.first)));
+      pw.push_back(words_of(pf.back()));
+      all.insert(all.end(), pw.back().begin(), pw.back().end());
+    }
+    const std::string& f0 = pf[0];
+    const std::vector<Word>& w0 = pw[0];
     size_t skip = 0;
     bool case_line = false;
+    for (auto& w : all) {
+      if (in_list(w.w, kQed)) {
+        g.qed_line = lno;
+      }
+    }
+
+    // Induction structure: a conclusion closes the open induction first.
+    bool hyp = has_phrase(all, kInductionHyp);
+    bool ind_word = has_phrase(all, kInductionWord) && !hyp;
+    size_t base_len = phrase_len(w0, 0, kBase);
+    size_t step_len = phrase_len(w0, 0, kStep);
+    bool ind_marker = false;
+    if (!ind_stack.empty() && base_len == 0 && step_len == 0 && !hyp &&
+        !g.groups[ind_stack.back()].branches.empty() &&
+        has_phrase(all, kInductionClose)) {
+      close_induction(lno);
+    } else if (ind_word && base_len == 0 && step_len == 0 &&
+               ind_stack.empty()) {
+      // "We prove $P(n)$ by induction on $n$."
+      open_induction(lno);
+      ind_marker = true;
+    }
 
     // Line markers: closing phrases first, then case openers.
     size_t lead = 0;
@@ -531,7 +805,13 @@ struct Parser {
         break;
       }
     }
-    if (skip == 0 && !w0.empty()) {
+    if (skip == 0 && base_len > 0) {
+      open_ind_branch(B_BASE, lno);
+      skip = base_len;
+    } else if (skip == 0 && step_len > 0) {
+      open_ind_branch(B_STEP, lno);
+      skip = step_len;
+    } else if (skip == 0 && !w0.empty()) {
       const std::string& w = w0[0].w;
       if (w == "case" || w == "cazul" || w == "caz") {
         std::string label;
@@ -549,15 +829,19 @@ struct Parser {
         skip = 1;
       }
     }
-
-    for (auto& pr : prose) {
-      std::vector<Word> ws =
-          words_of(fold_prose(line.substr(pr.first, pr.second - pr.first)));
-      for (auto& w : ws) {
-        if (in_list(w.w, kQed)) {
-          g.qed_line = lno;
-        }
+    // "Suppose, for contradiction, that ...": the line's assumptions open a
+    // block that lasts until a line states the contradiction.
+    std::vector<Word> before_math;
+    for (size_t j = 0; j < pw.size(); j++) {
+      if (j < math.size() || math.empty()) {
+        before_math.insert(before_math.end(), pw[j].begin(), pw[j].end());
       }
+    }
+    bool contra_open = false;
+    if (!case_line && has_phrase(before_math, kContraOpen)) {
+      open_contra(lno);
+      contra_open = top() != 0 && g.branches[top()].kind == B_CONTRA &&
+                    g.branches[top()].line == lno;
     }
 
     // "$x = 2$ or $x = 3$": math joined only by "or"/"sau" in prose is one
@@ -570,34 +854,51 @@ struct Parser {
     std::vector<Seg> segs;
     for (size_t j = 0; j < math.size(); j++) {
       Norm n = normalize_math(line, math[j].first, math[j].second);
-      if (j > 0) {
-        std::string f = fold_prose(
-            line.substr(prose[j].first, prose[j].second - prose[j].first));
-        std::vector<Word> ws = words_of(f);
-        if (ws.size() == 1 && (ws[0].w == "or" || ws[0].w == "sau")) {
-          Norm& prev = segs.back().n;
-          for (char c : std::string(" or ")) {
-            prev.s += c;
-            prev.src.push_back(prose[j].first);
-          }
-          prev.s += n.s;
-          prev.src.insert(prev.src.end(), n.src.begin(), n.src.end());
-          prev.end = n.end;
-          continue;
+      // "$sqrt(2)$ is irrational", "$n$ is even"
+      std::string pre, post;
+      bool rel = n.s.find_first_of("=<>|") != std::string::npos ||
+                 n.s.find(" in ") != std::string::npos ||
+                 n.s.find(" notin ") != std::string::npos;
+      if (!rel && predicate(pw[j + 1], pre, post)) {
+        Norm m;
+        m.end = n.end;
+        size_t at = n.src.empty() ? math[j].first : n.src[0];
+        for (char c : pre) {
+          m.s += c;
+          m.src.push_back(at);
         }
+        m.s += n.s;
+        m.src.insert(m.src.end(), n.src.begin(), n.src.end());
+        for (char c : post) {
+          m.s += c;
+          m.src.push_back(n.end);
+        }
+        n = m;
+      }
+      if (j > 0 && pw[j].size() == 1 &&
+          (pw[j][0].w == "or" || pw[j][0].w == "sau")) {
+        Norm& prev = segs.back().n;
+        for (char c : std::string(" or ")) {
+          prev.s += c;
+          prev.src.push_back(prose[j].first);
+        }
+        prev.s += n.s;
+        prev.src.insert(prev.src.end(), n.src.begin(), n.src.end());
+        prev.end = n.end;
+        continue;
       }
       segs.push_back({n, j});
     }
 
+    size_t first_claim = g.claims.size();
     int prev_role = -1;
     for (size_t j = 0; j < segs.size(); j++) {
       Connector con;
       if (segs[j].prose_idx == 0) {
         con = read_connector(f0, w0, skip);
       } else {
-        const auto& pr = prose[segs[j].prose_idx];
-        std::string f = fold_prose(line.substr(pr.first, pr.second - pr.first));
-        con = read_connector(f, words_of(f), 0);
+        size_t k = segs[j].prose_idx;
+        con = read_connector(pf[k], pw[k], 0);
       }
       int role;
       if (con.role >= 0) {
@@ -609,7 +910,27 @@ struct Parser {
       } else {
         role = PR_DERIVE;
       }
+      // The assumptions of a contradiction block are its conditions.
+      if (contra_open && role == PR_ASSUME) {
+        role = PR_CASE;
+      }
       add_claims(line, lno, segs[j].n, role, con.cite, prev_role);
+    }
+    bool coprime = has_phrase(all, kCoprime);
+    for (size_t k = first_claim; k < g.claims.size(); k++) {
+      g.claims[k].coprime = coprime;
+      g.claims[k].marker = ind_marker;
+    }
+
+    // "..., a contradiction." ends the innermost contradiction block (on the
+    // line that opened it, only after its last math).
+    if (top() != 0 && g.branches[top()].kind == B_CONTRA) {
+      bool closes = contra_open
+                        ? !math.empty() && has_phrase(pw.back(), kContraClose)
+                        : has_phrase(all, kContraClose);
+      if (closes) {
+        close_contra(lno);
+      }
     }
   }
 
@@ -646,8 +967,9 @@ struct Parser {
   }
 };
 
-bool proof_parse(const std::string& text, ProofGraph& g) {
-  Parser p(g);
+bool proof_parse(const std::string& text, ProofGraph& g,
+                 const ParseOpts* opts) {
+  Parser p(g, opts);
   p.run(text);
   return g.errors.empty();
 }
@@ -659,6 +981,11 @@ static std::string stmt_json(const Statement& s) {
   if (s.kind == S_EXPR) {
     return "{\"kind\":\"expr\",\"expr\":" + json_quote(expr_sexpr(s.expr)) +
            "}";
+  }
+  if (s.kind == S_MEM) {
+    return "{\"kind\":\"mem\",\"expr\":" + json_quote(expr_sexpr(s.expr)) +
+           ",\"set\":" + json_quote(s.set) +
+           ",\"negated\":" + (s.negated ? "true" : "false") + "}";
   }
   if (s.kind == S_DECL) {
     o = "{\"kind\":\"decl\",\"vars\":[";
@@ -695,6 +1022,10 @@ static std::string stmt_json(const Statement& s) {
     if (c.has_mod) {
       o += ",\"modulus\":" + json_quote(expr_sexpr(c.modulus));
     }
+    if (!c.mem_set.empty()) {
+      o += ",\"member\":" +
+           json_quote((c.mem_neg ? "notin " : "in ") + c.mem_set);
+    }
     o += "}";
   }
   return o + "]}";
@@ -710,6 +1041,7 @@ std::string proof_graph_json(const ProofGraph& g) {
          ",\"depth\":" + std::to_string(b.depth) +
          ",\"group\":" + (b.group < 0 ? "null" : std::to_string(b.group)) +
          ",\"line\":" + std::to_string(b.line) +
+         ",\"kind\":" + std::to_string(b.kind) +
          ",\"label\":" + json_quote(b.label) + "}";
   }
   o += "],\"groups\":[";
@@ -717,6 +1049,7 @@ std::string proof_graph_json(const ProofGraph& g) {
     const ProofGroup& gr = g.groups[i];
     o += i ? "," : "";
     o += "{\"id\":" + std::to_string(i) +
+         ",\"kind\":" + std::to_string(gr.kind) +
          ",\"parent\":" + std::to_string(gr.parent) + ",\"branches\":[";
     for (size_t k = 0; k < gr.branches.size(); k++) {
       o += (k ? "," : "") + std::to_string(gr.branches[k]);
@@ -733,6 +1066,7 @@ std::string proof_graph_json(const ProofGraph& g) {
          ",\"role\":" + json_quote(proof_role_text(c.role)) +
          ",\"branch\":" + std::to_string(c.branch) +
          ",\"arrow\":" + (c.via_arrow ? "true" : "false") +
+         (c.marker ? ",\"marker\":true" : "") +
          ",\"math\":" + json_quote(c.math) +
          ",\"cite\":" + (c.cite.empty() ? "null" : json_quote(c.cite)) +
          ",\"statement\":" + stmt_json(c.stmt) + "}";

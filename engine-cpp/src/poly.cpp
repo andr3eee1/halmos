@@ -174,9 +174,239 @@ bool rf_inverse(const RatFun& a, RatFun& out) {
 }
 
 bool rf_of(const Expr& e, int id, PolyVars& vars,
+           const std::map<int, Poly>& sub, RatFun& out);
+
+// base^k for an integer k (negative: the inverse).
+bool rf_powi(const RatFun& b0, int64_t k, RatFun& out) {
+  if (k > POLY_MAX_DEGREE || k < -POLY_MAX_DEGREE) {
+    return false;
+  }
+  RatFun base = b0;
+  if (k < 0 && !rf_inverse(base, base)) {
+    return false;
+  }
+  int n = (int)(k < 0 ? -k : k);
+  RatFun r;
+  if (!poly_pow(base.num, n, r.num)) {
+    return false;
+  }
+  for (int i = 0; i < n; i++) {
+    r.den.insert(r.den.end(), base.den.begin(), base.den.end());
+  }
+  out = std::move(r);
+  return tidy(out);
+}
+
+std::string rf_text(const RatFun& f, const PolyVars& v) {
+  std::string s = "(" + poly_text(f.num, v) + ")";
+  for (auto& d : f.den) {
+    s += "/(" + poly_text(d, v) + ")";
+  }
+  return s;
+}
+
+// The constant term of p as a small integer, or 0.
+int64_t small_constant(const Poly& p) {
+  auto it = p.t.find(Mono{});
+  if (it == p.t.end() || it->second.d != 1 || it->second.n > 16 ||
+      it->second.n < -16) {
+    return 0;
+  }
+  return it->second.n;
+}
+
+// The variable for an atom; its side facts are recorded the first time.
+int atom(PolyVars& vars, const std::string& name, const PolySide& side) {
+  int v = vars.id(name);
+  for (auto& s : vars.sides) {
+    if (s.var == v) {
+      return v;
+    }
+  }
+  PolySide s = side;
+  s.var = v;
+  vars.sides.push_back(s);
+  return v;
+}
+
+bool rf_call(const Expr& e, int id, PolyVars& vars,
+             const std::map<int, Poly>& sub, RatFun& out) {
+  const Node& x = e.n[id];
+  std::vector<RatFun> args;
+  for (int k : x.kids) {
+    RatFun a;
+    if (!rf_of(e, k, vars, sub, a)) {
+      return false;
+    }
+    args.push_back(a);
+  }
+  std::string name = x.text + "(";
+  for (size_t i = 0; i < args.size(); i++) {
+    name += (i ? ", " : "") + rf_text(args[i], vars);
+  }
+  name += ")";
+  PolySide side;
+  Rat c;
+  const RatFun& arg = args.back();
+  if (x.text == "sqrt" || x.text == "root" || x.text == "abs") {
+    int64_t deg = 2;
+    if (x.text == "root") {
+      if (!args[0].den.empty() || !poly_constant(args[0].num, c) || c.d != 1 ||
+          c.n < 2 || c.n > 6) {
+        return false;
+      }
+      deg = c.n;
+    }
+    side.nonneg = x.text != "root" || deg % 2 == 0;
+    Rat ac;
+    side.positive = side.nonneg && arg.den.empty() &&
+                    poly_constant(arg.num, ac) && ac.n > 0;
+    int v = vars.id(name);
+    Poly pw, rhs;
+    if (arg.den.empty() && poly_pow(poly_var(v), (int)deg, pw)) {
+      rhs = arg.num;
+      if (x.text == "abs" && !poly_mul(arg.num, arg.num, rhs)) {
+        rhs = Poly();
+      }
+      if (!rhs.t.empty() || poly_is_zero(arg.num)) {
+        side.has_eq = poly_sub(pw, rhs, side.eq);
+      }
+    }
+    v = atom(vars, name, side);
+    out = RatFun{poly_var(v), {}};
+    return true;
+  }
+  out = RatFun{poly_var(atom(vars, name, side)), {}};
+  return true;
+}
+
+// A power with a symbolic exponent: b^(e + c) = b^c * [b^e].
+bool rf_symbolic_pow(const Expr& e, const Node& x, PolyVars& vars,
+                     const std::map<int, Poly>& sub, RatFun& out) {
+  RatFun base, ex;
+  if (!rf_of(e, x.kids[0], vars, sub, base) ||
+      !rf_of(e, x.kids[1], vars, sub, ex) || !ex.den.empty()) {
+    return false;
+  }
+  int64_t c = small_constant(ex.num);
+  Poly rest;
+  if (!poly_sub(ex.num, poly_const(Rat{c, 1}), rest)) {
+    return false;
+  }
+  RatFun scale;
+  if (!rf_powi(base, c, scale)) {
+    return false;
+  }
+  if (poly_is_zero(rest)) {
+    out = scale;
+    return true;
+  }
+  PolySide side;
+  Rat bc;
+  side.positive = base.den.empty() && poly_constant(base.num, bc) && bc.n > 0;
+  side.nonneg = side.positive;
+  int v = atom(vars, rf_text(base, vars) + "^(" + poly_text(rest, vars) + ")",
+               side);
+  return rf_mul(RatFun{poly_var(v), {}}, scale, out);
+}
+
+// A sum or product with a symbolic upper bound u = base + c: the free value
+// S(base) plus (or minus) the last c terms, as in the evaluator.
+bool rf_big(const Expr& e, int id, PolyVars& vars,
+            const std::map<int, Poly>& sub, RatFun& out) {
+  const Node& x = e.n[id];
+  bool prod = x.k == N_PROD;
+  RatFun lo, hi;
+  Rat a;
+  if (!rf_of(e, x.kids[0], vars, sub, lo) ||
+      !rf_of(e, x.kids[1], vars, sub, hi) || !lo.den.empty() ||
+      !hi.den.empty() || !poly_constant(lo.num, a) || a.d != 1) {
+    return false;
+  }
+  int index = vars.id(x.text);
+  auto term = [&](const Poly& at, RatFun& t) {
+    std::map<int, Poly> s2 = sub;
+    s2[index] = at;
+    return rf_of(e, x.kids[2], vars, s2, t);
+  };
+  RatFun acc{poly_const(Rat{prod ? 1 : 0, 1}), {}};
+  auto fold = [&](const RatFun& t, bool add) {
+    if (prod) {
+      RatFun inv;
+      return add ? rf_mul(acc, t, acc)
+                 : (rf_inverse(t, inv) && rf_mul(acc, inv, acc));
+    }
+    return rf_add(acc, t, !add, acc);
+  };
+  Rat u;
+  if (poly_constant(hi.num, u)) {
+    if (u.d != 1 || u.n - a.n > 200) {
+      return false;
+    }
+    for (int64_t j = a.n; j <= u.n; j++) {
+      RatFun t;
+      if (!term(poly_const(Rat{j, 1}), t) || !fold(t, true)) {
+        return false;
+      }
+    }
+    out = acc;
+    return true;
+  }
+  int64_t c = small_constant(hi.num);
+  Poly base;
+  if (!poly_sub(hi.num, poly_const(Rat{c, 1}), base)) {
+    return false;
+  }
+  uint64_t key = expr_sum_key(e, id);
+  int64_t start = a.n;
+  if (vars.lowers) {
+    auto it = vars.lowers->find(key);
+    if (it != vars.lowers->end() && it->second > start) {
+      start = it->second;
+    }
+  }
+  char hex[32];
+  snprintf(hex, sizeof hex, "%016llx", (unsigned long long)key);
+  int v = atom(vars,
+               std::string(prod ? "prod" : "sum") + "#" + hex + "[" +
+                   std::to_string(start) + "](" + poly_text(base, vars) + ")",
+               PolySide());
+  acc = RatFun{poly_var(v), {}};
+  for (int64_t j = a.n; j < start; j++) {
+    RatFun t;
+    if (!term(poly_const(Rat{j, 1}), t) || !fold(t, true)) {
+      return false;
+    }
+  }
+  for (int64_t i = 1; i <= c; i++) {
+    Poly at;
+    RatFun t;
+    if (!poly_add(base, poly_const(Rat{i, 1}), at) || !term(at, t) ||
+        !fold(t, true)) {
+      return false;
+    }
+  }
+  for (int64_t i = 0; i < -c; i++) {
+    Poly at;
+    RatFun t;
+    if (!poly_sub(base, poly_const(Rat{i, 1}), at) || !term(at, t) ||
+        !fold(t, false)) {
+      return false;
+    }
+  }
+  out = acc;
+  return true;
+}
+
+bool rf_of(const Expr& e, int id, PolyVars& vars,
            const std::map<int, Poly>& sub, RatFun& out) {
   const Node& x = e.n[id];
   switch (x.k) {
+    case N_CALL:
+      return rf_call(e, id, vars, sub, out);
+    case N_SUM:
+    case N_PROD:
+      return rf_big(e, id, vars, sub, out);
     case N_NUM: {
       Rat c;
       if (!number_of(x.text, c)) {
@@ -234,9 +464,32 @@ bool rf_of(const Expr& e, int id, PolyVars& vars,
       RatFun base, ex;
       Rat k;
       if (!rf_of(e, x.kids[0], vars, sub, base) ||
-          !rf_of(e, x.kids[1], vars, sub, ex) || !ex.den.empty() ||
-          !poly_constant(ex.num, k) || k.d != 1 || k.n > POLY_MAX_DEGREE ||
-          k.n < -POLY_MAX_DEGREE) {
+          !rf_of(e, x.kids[1], vars, sub, ex) || !ex.den.empty()) {
+        return false;
+      }
+      if (!poly_constant(ex.num, k)) {
+        return rf_symbolic_pow(e, x, vars, sub, out);
+      }
+      if (k.d != 1) {
+        // b^(p/q) = root(q, b)^p
+        std::string name =
+            "root(" + std::to_string(k.d) + ", " + rf_text(base, vars) + ")";
+        PolySide side;
+        side.nonneg = k.d % 2 == 0;
+        Rat bc;
+        side.positive =
+            base.den.empty() && poly_constant(base.num, bc) && bc.n > 0;
+        Poly pw;
+        if (base.den.empty() && k.d <= 6) {
+          int v0 = vars.id(name);
+          if (poly_pow(poly_var(v0), (int)k.d, pw)) {
+            side.has_eq = poly_sub(pw, base.num, side.eq);
+          }
+        }
+        int v = atom(vars, name, side);
+        return rf_powi(RatFun{poly_var(v), {}}, k.n, out);
+      }
+      if (k.n > POLY_MAX_DEGREE || k.n < -POLY_MAX_DEGREE) {
         return false;
       }
       if (k.n < 0 && !rf_inverse(base, base)) {

@@ -300,6 +300,11 @@ export interface ProofSpec {
   goal: string;
   domain?: "integer" | "real";
   max_terms?: number;
+  // Functions and sequences (single letters), the variables the hypotheses
+  // hold for all values of, and conditions on them.
+  functions?: string[];
+  forall?: string[];
+  forall_where?: string[];
 }
 
 // ------------------------------------------------------------ admin

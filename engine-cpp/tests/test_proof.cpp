@@ -90,7 +90,7 @@ static void test_statements() {
   CHECK_EQ(st("x = 2 or 3"),
            std::string("ERR@9:each side of 'or' must be a relation, such "
                        "as x = 2"));
-  CHECK_EQ(st("x ! 1"), std::string("ERR@2:unexpected character '!'"));
+  CHECK_EQ(st("x ? 1"), std::string("ERR@2:unexpected character '?'"));
   CHECK_EQ(st("x = \"and\" y"),
            std::string("ERR@4:unexpected text \"and\" in math"));
   CHECK_EQ(st("x in RR = 1"),
@@ -245,7 +245,7 @@ static void test_json() {
   ProofGraph g;
   proof_parse("Case 1: $x = 1$.\nIn all cases $x != 2$.\n", g);
   std::string j = proof_graph_json(g);
-  CHECK(j.find("\"groups\":[{\"id\":0,\"parent\":0,\"branches\":[1],"
+  CHECK(j.find("\"groups\":[{\"id\":0,\"kind\":0,\"parent\":0,\"branches\":[1],"
                "\"close_line\":2}]") != std::string::npos);
   CHECK(j.find("\"role\":\"case\"") != std::string::npos);
   CHECK(j.find("\"links\":[[0,1,\"!=\"]],\"closure\":null") !=
@@ -291,7 +291,56 @@ static void test_congruences() {
   CHECK(proof_graph_json(g).find("\"modulus\":\"8\"") != std::string::npos);
 }
 
+static void test_blocks() {
+  // Memberships and prose predicates.
+  Statement s;
+  ExprErr err;
+  CHECK(stmt_parse("sqrt(2) notin QQ", s, err));
+  CHECK_EQ(s.kind, (int)S_MEM);
+  CHECK(s.negated);
+  CHECK(stmt_parse("x = p/q in QQ", s, err));
+  CHECK_EQ(s.any[0].mem_set, std::string("QQ"));
+  CHECK(stmt_parse("f: RR -> RR", s, err));
+  CHECK_EQ(s.set, std::string("->"));
+  ProofGraph g;
+  CHECK(proof_parse("Then $sqrt(2)$ is irrational and $n$ is even.\n", g));
+  CHECK_EQ(g.claims[0].math, std::string("(sqrt(2)) notin QQ"));
+  CHECK_EQ(g.claims[1].math, std::string("2 | (n)"));
+  // A contradiction block runs to the line that states the contradiction.
+  CHECK(
+      proof_parse("Suppose, for contradiction, that $x = 1$.\n"
+                  "Then $x^2 = 1$, a contradiction.\n"
+                  "So $x != 1$.\n",
+                  g));
+  CHECK_EQ(g.groups.size(), (size_t)1);
+  CHECK_EQ(g.groups[0].kind, (int)G_CONTRA);
+  CHECK_EQ(g.groups[0].close_line, 2);
+  CHECK_EQ(g.claims[0].role, (int)PR_CASE);
+  CHECK_EQ(g.claims[1].branch, 1);
+  CHECK_EQ(g.claims[2].branch, 0);
+  // "On the contrary" is just prose.
+  CHECK(proof_parse("On the contrary, $x = 1$.\n", g));
+  CHECK(g.groups.empty());
+  // An induction: its statement, base case and step.
+  CHECK(
+      proof_parse("We prove $P = 1$ by induction on $n$.\n"
+                  "Base case: $n = 1$.\n"
+                  "Inductive step: assume $k = k$.\n"
+                  "Case 1: $k = 0$.\n"
+                  "By induction, $P = 1$.\n",
+                  g));
+  CHECK_EQ(g.groups[0].kind, (int)G_INDUCTION);
+  CHECK_EQ(g.groups[0].branches.size(), (size_t)2);
+  CHECK_EQ(g.branches[1].kind, (int)B_BASE);
+  CHECK_EQ(g.branches[2].kind, (int)B_STEP);
+  CHECK(g.claims[0].marker);
+  CHECK_EQ(g.claims[4].branch, 3);  // the case nests inside the step
+  CHECK_EQ(g.groups[0].close_line, 5);
+  CHECK_EQ(g.claims[5].branch, 0);
+}
+
 void test_proof() {
+  test_blocks();
   test_congruences();
   test_statements();
   test_romanian_proof();

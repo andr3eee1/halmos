@@ -63,6 +63,11 @@ type proofSpec struct {
 	Goal       *string  `json:"goal"`
 	Domain     string   `json:"domain,omitempty"`
 	MaxTerms   *int     `json:"max_terms,omitempty"`
+	// Functions and sequences (single letters), the variables the
+	// hypotheses hold for all values of, and conditions on them.
+	Functions   []string `json:"functions,omitempty"`
+	Forall      []string `json:"forall,omitempty"`
+	ForallWhere []string `json:"forall_where,omitempty"`
 }
 
 // specSet reports whether the body sets a proof spec (not absent, not null).
@@ -122,6 +127,19 @@ func (b *problemBody) validate() error {
 			if !varRe.MatchString(v) {
 				return errBadRequest("proof_spec variable %q is not a valid identifier", v)
 			}
+		}
+		for _, fn := range spec.Functions {
+			if len(fn) != 1 || !varRe.MatchString(fn) {
+				return errBadRequest("proof_spec function %q must be a single letter, such as f", fn)
+			}
+		}
+		for _, v := range spec.Forall {
+			if !varRe.MatchString(v) {
+				return errBadRequest("proof_spec forall variable %q is not a valid identifier", v)
+			}
+		}
+		if len(spec.ForallWhere) > 0 && len(spec.Forall) == 0 {
+			return errBadRequest("proof_spec forall_where needs forall variables")
 		}
 		if spec.Variables == nil {
 			spec.Variables = []string{}

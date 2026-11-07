@@ -196,10 +196,14 @@ void test_outcomes() {
   CHECK_EQ(u.o.verdict, std::string("unproven_goal"));
   CHECK_EQ(u.o.score, 0);
 
-  // Claims of the form A != B are not checked yet.
+  // A != B is wrong at a point where A = B.
   Run ne = check("Then $x != 1$.\n", {}, "x = x");
-  CHECK(ne.o.review);
-  CHECK(ne.has("claims of the form A != B are not checked"));
+  CHECK_EQ(ne.o.verdict, std::string("wrong_answer"));
+  CHECK(ne.has("\"witness\":{\"x\":\"1\"}"));
+  // A disjunction of inequalities goes to review.
+  Run dis = check("Then $x < 1$ or $x > 0$.\n", {}, "x = x");
+  CHECK(dis.o.review);
+  CHECK(dis.has("a disjunction of inequalities is not checked"));
 
   // An assumption the problem does not give.
   Run as = check("Presupunem că $x = 5$.\n", {"x^2 = 4"}, "x = 2 or x = -2");
@@ -215,7 +219,8 @@ void test_outcomes() {
   CHECK(bad.has("\"first_issue\":{\"line\":1,\"kind\":\"parse\""));
 
   // A review does not hide a later error from the reviewer.
-  Run later = check("Then $x != 0$.\nSo $x = 3$.\n", {"x = 2"}, "x = 2");
+  Run later =
+      check("Then $x < 1$ or $x > 0$.\nSo $x = 3$.\n", {"x = 2"}, "x = 2");
   CHECK(later.o.review);
   CHECK(later.has("\"status\":\"wrong\""));
 
@@ -228,7 +233,7 @@ void test_outcomes() {
   // Misconfigured problems are judge errors.
   CHECK_EQ(check("$x = 1$\n", {"x ="}, "x = 1").o.verdict,
            std::string("judge_error"));
-  CHECK_EQ(check("$x = 1$\n", {}, "x != 1").o.verdict,
+  CHECK_EQ(check("$x = 1$\n", {}, "x + 1").o.verdict,
            std::string("judge_error"));
 
   // Determinism: same input, same report.
@@ -265,10 +270,11 @@ void test_judge_proofs() {
 }
 
 void test_reviews() {
-  // A step the engine cannot check (A != B) blocks the verdict until
-  // a reviewer accepts its line; then the rest is judged as usual.
+  // A step the engine cannot check (a disjunction of inequalities) blocks
+  // the verdict until a reviewer accepts its line; then the rest is judged
+  // as usual.
   ProofCheckIn in;
-  in.text = "Then $x != 0$.\nDeci $x = 2$ sau $x = 3$.\n";
+  in.text = "Then $x < 1$ or $x > 0$.\nDeci $x = 2$ sau $x = 3$.\n";
   in.spec.hypotheses = {"x^2 - 5x + 6 = 0"};
   in.spec.goal = "x = 2 or x = 3";
   in.seed = 7;
@@ -280,7 +286,7 @@ void test_reviews() {
   CHECK(o.report.find("\"tactic\":\"accepted\"") != std::string::npos);
   CHECK(o.report.find("accepted by a reviewer") != std::string::npos);
   // Accepting a line does not hide a definite error elsewhere.
-  in.text = "Then $x != 0$.\nDeci $x = 4$.\n";
+  in.text = "Then $x < 1$ or $x > 0$.\nDeci $x = 4$.\n";
   CHECK_EQ(proof_check(in).verdict, std::string("wrong_answer"));
 
   // A reviewer's grade replaces the verdict but keeps the engine's report.
@@ -408,7 +414,8 @@ void test_poly_lp() {
   CHECK_EQ(f.den.size(), (size_t)2);
   CHECK_EQ(poly_text(f.num, v), std::string("a + b"));
   CHECK(expr_parse("x^n", e, pe));
-  CHECK(!ratfun_of(e, v, {}, f));
+  CHECK(ratfun_of(e, v, {}, f));  // x^n is an atom
+  CHECK_EQ(poly_text(f.num, v), std::string("(x)^(n)"));
 
   // x + y = 3, x - y = 1, x, y >= 0: x = 2, y = 1. Maximizing x alone.
   std::vector<std::vector<Rat>> a = {{{1, 1}, {1, 1}}, {{1, 1}, {-1, 1}}};
@@ -575,9 +582,312 @@ void test_inequalities() {
       !proof_spec_from_json("{\"goal\":\"x >= 0\",\"max_terms\":-1}", s, err));
 }
 
+Run spec_run(const std::string& text, const ProofSpec& spec,
+             std::vector<ProofMilestone> miles = {}) {
+  ProofCheckIn in;
+  in.text = text;
+  in.spec = spec;
+  in.milestones = std::move(miles);
+  in.seed = 3;
+  Run r;
+  r.o = proof_check(in);
+  r.report = r.o.report;
+  return r;
+}
+
+ProofSpec make_spec(std::vector<std::string> hyps, const std::string& goal,
+                    bool integers = false) {
+  ProofSpec s;
+  s.hypotheses = std::move(hyps);
+  s.goal = goal;
+  s.integers = integers;
+  return s;
+}
+
+void test_irrational() {
+  // The classic: sqrt(2) is irrational, by contradiction and parity.
+  const char* sqrt2 =
+      "Suppose, for contradiction, that $sqrt(2)$ is rational.\n"
+      "Then $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and $gcd(p, q) = 1$.\n"
+      "Squaring, $2 = p^2/q^2$, so $p^2 = 2q^2$.\n"
+      "Hence $2 | p^2$, so $2 | p$.\n"
+      "Let $p = 2k$. Then $4k^2 = 2q^2$, so $q^2 = 2k^2$.\n"
+      "Hence $2 | q^2$, so $2 | q$.\n"
+      "This contradicts $gcd(p, q) = 1$.\n"
+      "Therefore $sqrt(2)$ is irrational.\n";
+  Run r = spec_run(sqrt2, make_spec({}, "sqrt(2) notin QQ"));
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"rational\""));
+  CHECK(
+      r.has("\"math\":\"sqrt(2) notin QQ\",\"status\":\"ok\","
+            "\"tactic\":\"contradiction\""));
+  CHECK(r.has("assumed for contradiction"));
+  CHECK(r.has("\"goal\":{\"reached\":true}"));
+
+  // The same in Romanian, with the fraction in lowest terms in prose.
+  const char* ro =
+      "Presupunem prin absurd că $sqrt(2)$ este rațional.\n"
+      "Atunci $sqrt(2) = p/q$, cu $p, q$ numere întregi prime între ele.\n"
+      "Rezultă $p^2 = 2 q^2$, deci $2 | p$.\n"
+      "Fie $p = 2k$. Atunci $q^2 = 2k^2$, deci $2 | q$, contradicție.\n"
+      "Deci $sqrt(2)$ este irațional.\n";
+  Run ro_run = spec_run(ro, make_spec({}, "sqrt(2) notin QQ"));
+  CHECK_EQ(ro_run.o.verdict, std::string("halmos"));
+
+  // The goal itself is not taken as known.
+  Run lazy = spec_run("Then $sqrt(2)$ is irrational.\n",
+                      make_spec({}, "sqrt(2) notin QQ"));
+  CHECK(lazy.o.review);
+  CHECK(lazy.has("this is what the problem asks you to prove"));
+
+  // A block whose facts do not conflict proves nothing yet.
+  const char* weak =
+      "Suppose, for contradiction, that $sqrt(2)$ is rational.\n"
+      "Then $sqrt(2) = p/q$ with $p, q in ZZ$ and $q > 0$.\n"
+      "So $p^2 = 2q^2$, a contradiction.\n"
+      "Therefore $sqrt(2)$ is irrational.\n";
+  Run w = spec_run(weak, make_spec({}, "sqrt(2) notin QQ"));
+  CHECK(w.o.review);
+  CHECK(w.has("the contradiction is not shown"));
+
+  // sqrt(2) + sqrt(3), from the irrationality of sqrt(6), which is known.
+  const char* sum23 =
+      "Suppose, for contradiction, that $sqrt(2) + sqrt(3)$ is rational.\n"
+      "Let $r = sqrt(2) + sqrt(3)$.\n"
+      "Then $r^2 = 5 + 2 sqrt(6)$, so $sqrt(6) = (r^2 - 5)/2$.\n"
+      "Since $r$ is rational, $(r^2 - 5)/2$ is rational, so $sqrt(6)$ is "
+      "rational.\n"
+      "But $sqrt(6)$ is irrational, a contradiction.\n"
+      "Hence $sqrt(2) + sqrt(3)$ is irrational.\n";
+  Run s = spec_run(sum23, make_spec({}, "sqrt(2) + sqrt(3) notin QQ"));
+  CHECK_EQ(s.o.verdict, std::string("halmos"));
+  CHECK(s.has("\"tactic\":\"known\""));
+  CHECK(s.has("\"tactic\":\"closure\""));
+
+  // Roots behave: sqrt(8) = 2 sqrt(2), and a false root identity is wrong
+  // only with evidence (none exists for sqrt(2)), so it goes to review.
+  Run eight = spec_run("Then $sqrt(8) = 2 sqrt(2)$.\n",
+                       make_spec({}, "sqrt(8) = 2 sqrt(2)"));
+  CHECK_EQ(eight.o.verdict, std::string("halmos"));
+  Run bad = spec_run("Then $sqrt(8) = 3 sqrt(2)$.\n",
+                     make_spec({}, "sqrt(8) = 2 sqrt(2)"));
+  CHECK(bad.o.review);
+  // sqrt(x^2) is not x: the sign of the root is sampled.
+  Run sq = spec_run("Then $sqrt(x^2) = x$.\n", make_spec({}, "x = x"));
+  CHECK(!sq.has("\"status\":\"ok\""));
+}
+
+void test_not_equal() {
+  // != by a strict inequality, by residues, and by contradiction.
+  Run pos = spec_run("Then $x^2 + 1 > 0$, so $x^2 + 1 != 0$.\n",
+                     make_spec({}, "x^2 + 1 != 0"));
+  CHECK_EQ(pos.o.verdict, std::string("halmos"));
+  Run res = spec_run("Then $x^2 != 4 y + 3$.\n",
+                     make_spec({}, "x^2 != 4y + 3", true));
+  CHECK_EQ(res.o.verdict, std::string("halmos"));
+  CHECK(res.has("\"tactic\":\"residues\",\"mod\":4"));
+  const char* contra =
+      "Suppose, for contradiction, that $x^2 + 1 = 0$.\n"
+      "Then $x^2 = -1$, which is impossible since $x^2 >= 0$.\n";
+  Run c = spec_run(contra, make_spec({}, "x^2 + 1 != 0"));
+  CHECK_EQ(c.o.verdict, std::string("halmos"));
+  // "Assume the contrary" assumes the negation of the goal.
+  const char* contrary =
+      "Assume the contrary.\n"
+      "Then $x^2 = -1 < 0 <= x^2$, a contradiction.\n";
+  Run cc = spec_run(contrary, make_spec({}, "x^2 + 1 != 0"));
+  CHECK_EQ(cc.o.verdict, std::string("halmos"));
+}
+
+void test_induction() {
+  // Gauss's sum, with an ellipsis.
+  const char* gauss =
+      "We prove the statement by induction on $n$.\n"
+      "Base case: $n = 1$: $1 = 1 dot 2 / 2$.\n"
+      "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$ for some "
+      "$k >= 1$.\n"
+      "Then $1 + 2 + ... + k + (k+1) = k(k+1)/2 + (k+1) = (k+1)(k+2)/2$.\n"
+      "By induction, $1 + 2 + ... + n = n(n+1)/2$ for all $n >= 1$.\n";
+  ProofSpec gs = make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2", true);
+  Run g = spec_run(gauss, gs);
+  CHECK_EQ(g.o.verdict, std::string("halmos"));
+  CHECK(g.has("\"tactic\":\"induction\""));
+  CHECK(g.has("base case n = 1; step from k to k + 1"));
+  CHECK(g.has("induction hypothesis"));
+
+  // The step must reach P(k + 1) in a line of its own.
+  const char* short_step =
+      "Base case: $n = 1$: $1 = 1$.\n"
+      "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$.\n";
+  Run sh = spec_run(short_step, gs);
+  CHECK(sh.o.review);
+  CHECK(sh.has("the inductive step does not reach the statement"));
+
+  // A base case that does not hold is not verified.
+  Run wb = spec_run(
+      "Base case: $n = 1$.\n"
+      "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2 + 1$.\n"
+      "Then $1 + 2 + ... + (k+1) = (k+1)(k+2)/2 + 1$.\n",
+      make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2 + 1", true));
+  CHECK(wb.o.review);
+  CHECK(wb.has("the base case n = 1 is not verified"));
+
+  // Sum notation and odd numbers.
+  const char* odd =
+      "Induction on $n$.\n"
+      "Base case: $n = 1$.\n"
+      "Inductive step: suppose $sum_(i=1)^k (2i - 1) = k^2$.\n"
+      "Then $sum_(i=1)^(k+1) (2i - 1) = k^2 + 2k + 1 = (k+1)^2$.\n";
+  Run od =
+      spec_run(odd, make_spec({"n >= 1"}, "sum_(i=1)^n (2i-1) = n^2", true));
+  CHECK_EQ(od.o.verdict, std::string("halmos"));
+
+  // Divisibility with powers, from n = 0.
+  const char* pow4 =
+      "We use induction on $n$.\n"
+      "Base case: $n = 0$: $4^0 - 1 = 0$.\n"
+      "Inductive step: suppose $3 | 4^k - 1$.\n"
+      "Then $4^(k+1) - 1 = 4(4^k - 1) + 3$, so $3 | 4^(k+1) - 1$.\n";
+  Run p4 = spec_run(pow4, make_spec({"n >= 0"}, "3 | 4^n - 1", true));
+  CHECK_EQ(p4.o.verdict, std::string("halmos"));
+  // Starting at n = 1 leaves n = 0 out.
+  std::string from1 = pow4;
+  from1.replace(from1.find("$n = 0$: $4^0 - 1 = 0$"), 22,
+                "$n = 1$: $4^1 - 1 = 3$");
+  Run f1 = spec_run(from1, make_spec({"n >= 0"}, "3 | 4^n - 1", true));
+  CHECK(f1.o.review);
+  CHECK(f1.has("does not exclude smaller values"));
+
+  // A recurrence: a_(m+1) = 2 a_m + 1 for all m, a_1 = 1.
+  ProofSpec rs = make_spec({"a_1 = 1", "a_(m+1) = 2 a_m + 1", "n >= 1"},
+                           "a_n = 2^n - 1", true);
+  rs.functions = {"a"};
+  rs.forall = {"m"};
+  const char* rec =
+      "We prove $a_n = 2^n - 1$ by induction on $n$.\n"
+      "Base case: $n = 1$: $a_1 = 1 = 2^1 - 1$.\n"
+      "Inductive step: assume $a_k = 2^k - 1$.\n"
+      "Then $a_(k+1) = 2 a_k + 1 = 2(2^k - 1) + 1 = 2^(k+1) - 1$.\n";
+  Run rr = spec_run(rec, rs);
+  CHECK_EQ(rr.o.verdict, std::string("halmos"));
+  CHECK(rr.has("uses the hypothesis with m = k"));
+
+  // Inequalities by induction: powers with a symbolic exponent are atoms,
+  // 2^(k+1) = 2 * 2^k, and 2^k > 0.
+  const char* pow2 =
+      "We use induction on $n$.\n"
+      "Base case: $n = 0$: $2^0 = 1 >= 1$.\n"
+      "Inductive step: assume $2^k >= k + 1$ for some $k >= 0$.\n"
+      "Then $2^(k+1) = 2 dot 2^k >= 2(k + 1) >= k + 2$.\n";
+  Run p2 = spec_run(pow2, make_spec({"n >= 0"}, "2^n >= n + 1", true));
+  CHECK_EQ(p2.o.verdict, std::string("halmos"));
+  // Bernoulli: (1 + x)^n >= 1 + n x for x >= -1.
+  const char* bern =
+      "We use induction on $n$.\n"
+      "Base case: $n = 0$: $(1 + x)^0 = 1 >= 1$.\n"
+      "Inductive step: assume $(1 + x)^k >= 1 + k x$ for some $k >= 0$.\n"
+      "Then $(1 + x)^(k+1) = (1 + x)(1 + x)^k >= (1 + x)(1 + k x)$.\n"
+      "So $(1 + x)^(k+1) >= 1 + (k + 1)x + k x^2 >= 1 + (k + 1) x$.\n";
+  Run bn =
+      spec_run(bern, make_spec({"x >= -1", "n in NN"}, "(1 + x)^n >= 1 + n x"));
+  CHECK_EQ(bn.o.verdict, std::string("halmos"));
+  // A sum bounded by induction: 1 + 1/4 + ... + 1/n^2 <= 2 - 1/n.
+  const char* basel =
+      "We use induction on $n$.\n"
+      "Base case: $n = 1$: $1 <= 2 - 1$.\n"
+      "Inductive step: assume $sum_(i=1)^k 1/i^2 <= 2 - 1/k$ for some "
+      "$k >= 1$.\n"
+      "Then $sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/k + 1/(k+1)^2$.\n"
+      "And $2 - 1/k + 1/(k+1)^2 <= 2 - 1/(k+1)$, since "
+      "$1/k - 1/(k+1) - 1/(k+1)^2 = 1/(k (k+1)^2) > 0$.\n"
+      "So $sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/(k+1)$.\n";
+  Run bs = spec_run(
+      basel, make_spec({"n >= 1"}, "sum_(i=1)^n 1/i^2 <= 2 - 1/n", true));
+  // The peeled step is verified from the hypothesis; chaining two bounds
+  // with different denominators still goes to review.
+  CHECK(
+      bs.has("\"math\":\"sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/k + 1/(k+1)^2\","
+             "\"status\":\"ok\""));
+  CHECK(bs.o.review);
+
+  // Factorials and binomials peel like sums: Pascal's rule is an identity.
+  Run pascal = spec_run(
+      "Then $binom(n+1, k) = binom(n, k) + binom(n, k-1)$.\n",
+      make_spec({}, "binom(n+1, k) = binom(n, k) + binom(n, k-1)", true));
+  CHECK_EQ(pascal.o.verdict, std::string("halmos"));
+  Run fact = spec_run("Then $(n+1)! = (n+1) n!$.\n",
+                      make_spec({}, "(n+1)! = (n+1) n!", true));
+  CHECK_EQ(fact.o.verdict, std::string("halmos"));
+}
+
+void test_functional() {
+  // Cauchy's equation: f(0) = 0 and f(-x) = -f(x).
+  ProofSpec fe = make_spec({"f(x + y) = f(x) + f(y)"}, "f(-x) = -f(x)");
+  fe.functions = {"f"};
+  fe.forall = {"x", "y"};
+  const char* proof =
+      "Setting $x = y = 0$ gives $f(0) = 2 f(0)$, so $f(0) = 0$.\n"
+      "Then $f(0) = f(x) + f(-x)$, so $f(-x) = -f(x)$.\n";
+  Run r = spec_run(proof, fe);
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("substitutes x = 0, y = 0 into the hypothesis"));
+  CHECK(r.has("\"tactic\":\"instance\""));
+  // A claim that no instance gives goes to review, never wrong.
+  Run w = spec_run("Then $f(1) = 1$.\n", fe);
+  CHECK(w.o.review);
+  // Declared in the proof instead of the problem.
+  ProofSpec fe2 = fe;
+  fe2.functions.clear();
+  Run d = spec_run("Let $f: RR -> RR$.\n" + std::string(proof), fe2);
+  CHECK_EQ(d.o.verdict, std::string("halmos"));
+
+  // A condition on the variables must hold for the substitution.
+  ProofSpec g = make_spec({"x f(x) = 1"}, "f(1) = 1");
+  g.functions = {"f"};
+  g.forall = {"x"};
+  g.forall_where = {"x != 0"};
+  Run ok = spec_run("Setting $x = 1$ gives $f(1) = 1$.\n", g);
+  CHECK_EQ(ok.o.verdict, std::string("halmos"));
+  Run zero = spec_run("Setting $x = 0$ gives $0 = 1$.\n", g);
+  CHECK(zero.o.review);
+  CHECK(zero.has("does not meet the conditions"));
+
+  // Spec JSON: functions are single letters.
+  ProofSpec s;
+  std::string err;
+  CHECK(proof_spec_from_json(
+      "{\"goal\":\"f(0) = 0\",\"functions\":[\"f\"],\"forall\":[\"x\"],"
+      "\"forall_where\":[\"x > 0\"]}",
+      s, err));
+  CHECK_EQ(s.functions.size(), (size_t)1);
+  CHECK_EQ(s.forall_where[0], std::string("x > 0"));
+  CHECK(!proof_spec_from_json("{\"goal\":\"x = 0\",\"functions\":[\"fg\"]}", s,
+                              err));
+}
+
+void test_residue_soundness() {
+  // n(n+1)/2 mod 2 depends on n mod 4: this false claim is not verified.
+  Run half =
+      nt("Then $n(n+1)/2 equiv n (mod 2)$.\n", {}, "n(n+1)/2 equiv n (mod 2)");
+  CHECK(half.o.verdict != "halmos");
+  CHECK(half.has("\"status\":\"wrong\""));
+  // 2^n mod 3 alternates: 2^n equiv n + 1 (mod 3) fails at n = 2.
+  Run pw = nt("Then $2^n equiv n + 1 (mod 3)$.\n", {"n >= 0"},
+              "2^n equiv n + 1 (mod 3)");
+  CHECK(pw.o.verdict != "halmos");
+  // Coprimality: gcd(a, b) = 1 and 2 | a leave b odd.
+  Run cop = nt("Then $2 !| b$.\n", {"gcd(a, b) = 1", "2 | a"}, "2 !| b");
+  CHECK_EQ(cop.o.verdict, std::string("halmos"));
+}
+
 }  // namespace
 
 void test_check() {
+  test_irrational();
+  test_not_equal();
+  test_induction();
+  test_functional();
+  test_residue_soundness();
   test_poly_lp();
   test_inequalities();
   test_number_theory();

@@ -45,7 +45,53 @@ static int eq(const char* m, const char* c, std::vector<std::string> vars,
   return equiv_check(a, b, vars, params, 12345, 24, 0).status;
 }
 
+static void test_beyond_algebra() {
+  // Functions, roots and sums.
+  CHECK_EQ(sx("sqrt(2) + sqrt x"), std::string("(+ (sqrt 2) (sqrt x))"));
+  CHECK_EQ(sx("root(3, 2)"), std::string("(root 3 2)"));
+  CHECK_EQ(sx("gcd(a, b)"), std::string("(gcd a b)"));
+  CHECK_EQ(sx("sum_(i=1)^n i^2"), std::string("(sum i 1 n (^ i 2))"));
+  CHECK_EQ(sx("n!"), std::string("(prod #f 1 n #f)"));
+  // Ellipses: the summand is inferred from the terms.
+  CHECK_EQ(sx("1 + 2 + ... + n"), std::string("(sum #k 1 n #k)"));
+  CHECK_EQ(sx("1 + 3 + ... + (2n - 1)"),
+           std::string("(sum #k 1 n (- (* 2 #k) 1))"));
+  CHECK_EQ(sx("1 + 2 + ... + n^2"), std::string("(sum #k 1 (^ n 2) #k)"));
+  CHECK_EQ(sx("x + x^2 + dots + x^n"), std::string("(sum #k 1 n (^ x #k))"));
+  CHECK_EQ(sx("1 * 2 * ... * n"), std::string("(prod #k 1 n #k)"));
+  CHECK_EQ(sx("1 + 2 + ... + k + (k+1)"),
+           std::string("(+ (sum #k 1 k #k) (+ k 1))"));
+  CHECK(sx("1 + 5 + ... + n").find("cannot tell the pattern") !=
+        std::string::npos);
+  // Values: sums with known bounds are computed, roots are roots.
+  CHECK_EQ(val("1 + 2 + ... + 10"), (uint64_t)55);
+  CHECK_EQ(val("5!"), (uint64_t)120);
+  CHECK_EQ(val("binom(5, 2)"), (uint64_t)10);
+  CHECK_EQ(val("sqrt(4)"), (uint64_t)2);
+  CHECK_EQ(val("sqrt(2)^2"), (uint64_t)2);
+  CHECK_EQ(val("root(3, 8)"), (uint64_t)2);
+  CHECK_EQ(val("4^(1/2)"), (uint64_t)2);
+  Expr e;
+  ExprErr pe;
+  CHECK(expr_parse("sum_(i=1)^n i", e, pe));
+  CHECK_EQ(expr_vars(e).size(), (size_t)1);  // i is bound
+  Rat r;
+  CHECK(expr_parse("sqrt(9/4) + gcd(12, 18) + abs(-3)", e, pe));
+  CHECK_EQ(expr_rat(e, {}, r), 1);
+  CHECK_EQ(rat_text(r), std::string("21/2"));
+  CHECK(expr_parse("sqrt(2)", e, pe));
+  CHECK_EQ(expr_rat(e, {}, r), -1);  // not rational
+  // Declared functions and sequences.
+  ParseOpts o;
+  o.funcs = {"f", "a"};
+  CHECK(expr_parse("f(x + y) + a_(n+1) + a_n", e, pe, &o));
+  CHECK_EQ(expr_sexpr(e), std::string("(+ (f (+ x y)) (a (+ n 1)) (a n))"));
+  CHECK(expr_parse("f(x)", e, pe));
+  CHECK_EQ(expr_sexpr(e), std::string("(* f x)"));  // not declared
+}
+
 void test_expr() {
+  test_beyond_algebra();
   CHECK_EQ(sx("2n+1"), std::string("(+ (* 2 n) 1)"));
   CHECK_EQ(sx("a-b+c"), std::string("(+ (- a b) c)"));
   CHECK_EQ(sx("a+b+c+d"), std::string("(+ a b c d)"));
@@ -101,6 +147,8 @@ void test_expr() {
   CHECK(expr_parse("2^(2^n)", e, pe));
   CHECK(!expr_check_exponents(e, msg));
   CHECK(expr_parse("x^(1/2)", e, pe));
+  CHECK(expr_check_exponents(e, msg));  // a root: sqrt(x)
+  CHECK(expr_parse("x^(1/n)", e, pe));
   CHECK(!expr_check_exponents(e, msg));
   CHECK(expr_parse("(n^2+n)/2 + x*y", e, pe));
   std::vector<std::string> vs = expr_vars(e);
@@ -149,11 +197,11 @@ void test_expr() {
   CHECK_EQ(sx("2frac(1,2)"), std::string("(* 2 (/ 1 2))"));
   CHECK_EQ(sx("a dot b times c"), std::string("(* a b c)"));
   CHECK_EQ(eq("frac(n(n+1), 2)", "n(n+1)/2", {"n"}), (int)EQ_SAME);
-  // Only whole words: "fracx" is still f*r*a*c*x, "dots" is d*o*t*s.
+  // Only whole words: "fracx" is still f*r*a*c*x, "dotsx" is d*o*t*s*x.
   CHECK_EQ(sx("fracx"), std::string("(* f r a c x)"));
-  CHECK_EQ(sx("dots"), std::string("(* d o t s)"));
+  CHECK_EQ(sx("dotsx"), std::string("(* d o t s x)"));
   CHECK_EQ(err_pos("frac(1)"), 6);
-  CHECK_EQ(err_pos("frac(1, 2, 3)"), 9);
+  CHECK_EQ(err_pos("frac(1, 2, 3)"), 12);
   CHECK_EQ(err_pos("1, 2"), 1);
   // Relations belong to statements, not expressions.
   CHECK_EQ(err_pos("x = 1"), 2);

@@ -617,6 +617,26 @@ function ProofGuide() {
               bigger one.
             </li>
             <li>
+              Contradiction: “Suppose, for contradiction, that{" "}
+              <code className="font-mono">$sqrt(2)$</code> is rational.” Then
+              write <code className="font-mono">$sqrt(2) = p/q$</code> with{" "}
+              <code className="font-mono">$gcd(p, q) = 1$</code>, and end with a
+              line that says “contradiction”.
+            </li>
+            <li>
+              Induction: “Base case: <code className="font-mono">$n = 1$</code>
+              …”, then “Inductive step: assume …” for{" "}
+              <code className="font-mono">$k$</code> and reach the statement for{" "}
+              <code className="font-mono">$k + 1$</code>. Sums can be written{" "}
+              <code className="font-mono">$1 + 2 + ... + n$</code> or{" "}
+              <code className="font-mono">$sum_(i=1)^n i$</code>.
+            </li>
+            <li>
+              Functional equations: “Setting{" "}
+              <code className="font-mono">$x = y = 0$</code> gives …”
+              substitutes into the given equation.
+            </li>
+            <li>
               For cases, start lines with “Case 1:”, “Case 2:” and finish with
               “In both cases …”. Write the conclusion out: the proof must state
               the goal.
