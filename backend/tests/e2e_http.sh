@@ -286,6 +286,28 @@ done
 has .submission.status review "a step the engine cannot check sends the proof to review"
 has '.submission.details.steps[0].reason' "inequalities are not checked automatically yet" "the report says why"
 
+echo "== number theory"
+PN="e2e-$RUN-cubes"
+req alice POST /api/v1/admin/problems "{\"slug\":\"$PN\",\"title\":\"Cubes\",\"statement_typst\":\"Prove that \$6 | n^3 - n\$.\",\"kind\":\"proof\",\"is_public\":true,\"proof_spec\":{\"goal\":\"6 | n^3 - n\",\"domain\":\"integer\"}}"
+code 201 "admin creates a number theory proof problem"
+req alice PUT "/api/v1/admin/problems/$PN/checkpoints/1" '{"label":"Parity","prompt_typst":"x","master_expr":"n^3 equiv n (mod 2)","points":2}'
+code 200 "admin adds a congruence milestone"
+req alice POST /api/v1/admin/problems "{\"slug\":\"e2e-$RUN-baddomain\",\"title\":\"x\",\"statement_typst\":\"x\",\"kind\":\"proof\",\"proof_spec\":{\"goal\":\"x = 1\",\"domain\":\"complex\"}}"
+code 400 "an unknown proof domain is rejected"
+NT_GOOD=$'$n^3 - n = (n - 1) n (n + 1)$.\nSo $6 | n^3 - n$.'
+submit bob "$(jq -nc --arg p "$PN" --arg t "$NT_GOOD" '{problem: $p, kind: "proof", payload: $t}')"
+SN="$(field .submission.id)"
+wait_judged bob "$SN"
+has .submission.verdict halmos "a congruence proof is checked on every residue and is a HALMOS"
+has '.submission.details.steps[1].tactic' residues "the report names the residue check"
+NT_BAD=$'Then $n^3 ≡ n (mod 2)$.\nSo $n^3 ≡ n + 1 (mod 3)$.'
+submit dave "$(jq -nc --arg p "$PN" --arg t "$NT_BAD" '{problem: $p, kind: "proof", payload: $t}')"
+SNB="$(field .submission.id)"
+wait_judged dave "$SNB"
+has .submission.verdict partial "a false congruence after a milestone is partial"
+has .submission.score 2 "it keeps the congruence milestone's points"
+has '.submission.details.steps[1].witness.n' 0 "with n = 0 as the counterexample"
+
 echo "== admin panel"
 req alice GET /api/v1/admin/overview
 code 200 "admin opens the overview"

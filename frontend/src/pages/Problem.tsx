@@ -603,6 +603,13 @@ function ProofGuide() {
               Atunci, Deci, Rezultă.
             </li>
             <li>
+              Number theory: write{" "}
+              <code className="font-mono">$n^2 ≡ 1 (mod 8)$</code> and{" "}
+              <code className="font-mono">$3 | n^3 - n$</code>. Cases like “Case
+              1: <code className="font-mono">$n ≡ 0 (mod 3)$</code>” and “Let{" "}
+              <code className="font-mono">$n = 3k + 1$</code>” are fine.
+            </li>
+            <li>
               For cases, start lines with “Case 1:”, “Case 2:” and finish with
               “In both cases …”. Write the conclusion out: the proof must state
               the goal.

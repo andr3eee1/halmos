@@ -17,7 +17,9 @@
 // Statements (stmt_parse) add relations on top, for proofs:
 //   stmt   := chain ('or' chain)* | decl | expr
 //   chain  := expr (REL expr)+                     A = B = C, x != 0
-//   REL    := '=' | '!=' | '<' | '<=' | '>' | '>='
+//   REL    := '=' | '!=' | '<' | '<=' | '>' | '>=' | 'equiv' | '|' | '!|'
+//   a congruence chain ends with its modulus: A equiv B (mod m), or "mod m";
+//   'divides' is '|' (m | n: m divides n)
 //   decl   := IDENT (',' IDENT)* ('in' SET)?       x, y in RR
 //   SET    := 'RR' | 'ZZ' | 'NN' | 'QQ' | 'CC'
 // 'or' may also be written 'sau', or quoted as in Typst ("or").
@@ -78,13 +80,17 @@ bool expr_eval_mod(const Expr& e, const std::vector<VarVal>& vals, uint64_t p,
 
 // ------------------------------------------------------------- statements
 
-enum RelOp { R_EQ, R_NE, R_LT, R_LE, R_GT, R_GE };
+// R_CONG: A ≡ B (mod m), modulus in Chain::modulus. R_DIV: A | B (A divides
+// B). R_NDIV: A ∤ B.
+enum RelOp { R_EQ, R_NE, R_LT, R_LE, R_GT, R_GE, R_CONG, R_DIV, R_NDIV };
 
 // terms[0] ops[0] terms[1] ops[1] terms[2] ...
 struct Chain {
   std::vector<Expr> terms;
   std::vector<int> ops;
   std::vector<int> term_pos;  // source offset of each term
+  bool has_mod = false;       // congruence chains: the shared (mod m)
+  Expr modulus;
 };
 
 // One binary relation between two terms of a chain.

@@ -256,6 +256,7 @@ export interface ProofStep {
   tactic?: string;
   from?: number[];
   size?: number;
+  mod?: number;
   link?: string;
   witness?: Record<string, string>;
   lhs?: string;
@@ -295,6 +296,7 @@ export interface ProofSpec {
   variables: string[];
   hypotheses: string[];
   goal: string;
+  domain?: "integer" | "real";
 }
 
 // ------------------------------------------------------------ admin

@@ -17,7 +17,18 @@ static const char kNestedPowerInExponent[] =
 
 // T_FUNC: frac. Statement mode only: T_REL (text holds the operator),
 // T_OR, T_IN, T_SET (text holds the set name).
-enum TKind { T_NUM, T_IDENT, T_OP, T_END, T_FUNC, T_REL, T_OR, T_IN, T_SET };
+enum TKind {
+  T_NUM,
+  T_IDENT,
+  T_OP,
+  T_END,
+  T_FUNC,
+  T_REL,
+  T_OR,
+  T_IN,
+  T_SET,
+  T_MOD
+};
 
 struct Tok {
   int k;
@@ -86,6 +97,16 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
         i += w.size();
         continue;
       }
+      if (rel && (w == "equiv" || w == "divides")) {
+        out.push_back({T_REL, w == "equiv" ? "equiv" : "|", 0, pos});
+        i += w.size();
+        continue;
+      }
+      if (rel && w == "mod") {
+        out.push_back({T_MOD, w, 0, pos});
+        i += w.size();
+        continue;
+      }
       if (rel && (w == "or" || w == "sau")) {
         out.push_back({T_OR, w, 0, pos});
         i += w.size();
@@ -122,6 +143,16 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       }
       out.push_back({T_OR, w, 0, pos});
       i = j + 1;
+      continue;
+    }
+    if (rel && c == '|') {
+      out.push_back({T_REL, "|", 0, pos});
+      i++;
+      continue;
+    }
+    if (rel && c == '!' && i + 1 < n && s[i + 1] == '|') {
+      out.push_back({T_REL, "!|", 0, pos});
+      i += 2;
       continue;
     }
     if (rel && (c == '=' || c == '<' || c == '>' || c == '!')) {
@@ -801,11 +832,21 @@ bool expr_eval(const Expr& e, const std::vector<VarVal>& vals, uint64_t& out,
 // ------------------------------------------------------------- statements
 
 const char* rel_op_text(int op) {
-  static const char* t[] = {"=", "!=", "<", "<=", ">", ">="};
-  return op >= 0 && op <= R_GE ? t[op] : "?";
+  static const char* t[] = {"=",  "!=",    "<", "<=", ">",
+                            ">=", "equiv", "|", "!|"};
+  return op >= 0 && op <= R_NDIV ? t[op] : "?";
 }
 
 static int rel_op_of(const std::string& s) {
+  if (s == "equiv") {
+    return R_CONG;
+  }
+  if (s == "|") {
+    return R_DIV;
+  }
+  if (s == "!|") {
+    return R_NDIV;
+  }
   if (s == "=") {
     return R_EQ;
   }
@@ -876,6 +917,48 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
     err = {0, "empty math"};
     return false;
   }
+  // A congruence ends with its modulus, "(mod m)" or "mod m"; it is cut off
+  // here and attached to the congruence chain below.
+  Expr modulus;
+  bool has_mod = false;
+  for (size_t i = 0; i < t.size(); i++) {
+    if (t[i].k != T_MOD) {
+      continue;
+    }
+    if (has_mod) {
+      err = {t[i].pos, "only one (mod m) per statement"};
+      return false;
+    }
+    size_t end = t.size() - 1;  // T_END
+    size_t from = i, to = end;  // tokens [from, to) are removed
+    if (i > 0 && t[i - 1].k == T_OP && t[i - 1].op == '(' && end >= 1 &&
+        t[end - 1].k == T_OP && t[end - 1].op == ')') {
+      from = i - 1;
+      if (!parse_range(t, i + 1, end - 1, t[end - 1].pos, modulus, err)) {
+        return false;
+      }
+    } else {
+      int depth = 0;
+      for (size_t k = 0; k < i; k++) {
+        depth += t[k].k == T_OP && t[k].op == '(';
+        depth -= t[k].k == T_OP && t[k].op == ')';
+      }
+      if (depth != 0) {
+        err = {t[i].pos, "write the modulus at the end: a equiv b (mod m)"};
+        return false;
+      }
+      if (!parse_range(t, i + 1, end, t[end].pos, modulus, err)) {
+        return false;
+      }
+    }
+    if (from == 0) {
+      err = {t[i].pos, "missing congruence before 'mod'"};
+      return false;
+    }
+    t.erase(t.begin() + from, t.begin() + to);
+    has_mod = true;
+    break;
+  }
   // Top-level structure: commas and 'in' make a declaration; 'or' and
   // relations make a chain. Parentheses hide both.
   bool has_rel = false, has_or = false, has_comma = false, has_in = false;
@@ -891,6 +974,10 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
       has_comma |= k.k == T_OP && k.op == ',';
       has_in |= k.k == T_IN;
     }
+  }
+  if (has_mod && !has_rel) {
+    err = {0, "(mod m) only follows a congruence (equiv)"};
+    return false;
   }
   if ((has_comma || has_in) && !has_rel && !has_or) {
     return parse_decl(t, s, err);
@@ -955,6 +1042,37 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err) {
     }
     start = i + 1;
   }
+  // Congruences need their modulus, and only congruences take one.
+  // Divisibility relates exactly two expressions.
+  bool any_cong = false;
+  for (auto& c : s.any) {
+    for (int op : c.ops) {
+      any_cong |= op == R_CONG;
+      if ((op == R_DIV || op == R_NDIV) && c.ops.size() != 1) {
+        err = {
+            c.term_pos[0],
+            "a divisibility claim relates two expressions, such as 3 | n^3 - n"};
+        return false;
+      }
+    }
+  }
+  if (any_cong && !has_mod) {
+    err = {(int)src.size(),
+           "a congruence needs its modulus: a equiv b (mod m)"};
+    return false;
+  }
+  if (has_mod && !any_cong) {
+    err = {0, "(mod m) only follows a congruence (equiv)"};
+    return false;
+  }
+  if (has_mod && s.any.size() > 1) {
+    err = {0, "a congruence cannot be part of an \"or\""};
+    return false;
+  }
+  if (has_mod) {
+    s.any[0].has_mod = true;
+    s.any[0].modulus = std::move(modulus);
+  }
   return true;
 }
 
@@ -970,12 +1088,17 @@ bool chain_closure(const Chain& c, RelAtom& out) {
   if (c.terms.size() < 3) {
     return false;
   }
-  bool up = false, down = false, strict = false;
+  bool up = false, down = false, strict = false, cong = false;
   for (int op : c.ops) {
     switch (op) {
       case R_EQ:
         break;
+      case R_CONG:
+        cong = true;
+        break;
       case R_NE:
+      case R_DIV:
+      case R_NDIV:
         return false;
       case R_LT:
         up = true;
@@ -993,10 +1116,10 @@ bool chain_closure(const Chain& c, RelAtom& out) {
         break;
     }
   }
-  if (up && down) {
+  if ((up && down) || (cong && (up || down))) {
     return false;
   }
-  int op = R_EQ;
+  int op = cong ? R_CONG : R_EQ;
   if (up) {
     op = strict ? R_LT : R_LE;
   } else if (down) {

@@ -87,6 +87,10 @@ export function tacticText(s: ProofStep): string {
       return "impossible case";
     case "accepted":
       return "accepted by a reviewer";
+    case "residues":
+      return `checked on every residue mod ${s.mod}`;
+    case "write_as":
+      return s.reason ?? "writes it with a new integer";
     default:
       return s.reason ?? "";
   }

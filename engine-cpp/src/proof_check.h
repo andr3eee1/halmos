@@ -33,7 +33,8 @@ struct ProofSpec {
   std::vector<std::string> hypotheses;  // statements given by the problem
   std::string goal;                     // an equation or a disjunction of them
   bool strict = false;                  // scoring: strict or milestones
-  int max_step = 40;                    // largest step size; 0 = no limit
+  bool integers = false;  // domain: every problem variable is an integer
+  int max_step = 40;      // largest step size; 0 = no limit
 };
 
 struct ProofMilestone {
