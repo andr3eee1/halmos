@@ -299,7 +299,10 @@ export type ProofStepStatus =
   | "domain"
   | "review"
   | "parse"
-  | "unchecked";
+  | "unchecked"
+  | "invalid" // needs a wrong step, so it does not count
+  | "gap" // true, but used without its reason: a rule takes points
+  | "circular"; // assumes or uses what is to be proved
 
 export interface ProofStep {
   line: number;
@@ -317,6 +320,16 @@ export interface ProofStep {
   lhs?: string;
   rhs?: string;
   reason?: string;
+  needs?: number; // invalid: the wrong step it needs
+}
+
+// Points off under a built-in grading rule (docs/proof-engine.md, section 6;
+// engine-cpp/src/rules.cpp).
+export interface ProofDeduction {
+  line: number;
+  kind: string; // the rule's id, e.g. "lemma_gap"
+  title: string;
+  points: number;
 }
 
 // The engine's report on a proof (docs/proof-engine.md, section 6), found
@@ -333,6 +346,8 @@ export interface ProofReport {
   } | null;
   milestones?: { ordinal: number; line: number; points: number }[];
   goal?: { reached: boolean };
+  deductions?: ProofDeduction[];
+  rules?: string; // version of the grading rules, e.g. "olympiad/1"
   // The problem has no proof setup: the claim was read from its statement.
   spec_from_statement?: {
     goal: string;

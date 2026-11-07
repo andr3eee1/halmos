@@ -228,12 +228,15 @@ static const char* const kDerive[] = {
     "avem",   "deducem", "adica",   "inseamna", "=>",        nullptr};
 
 static const char* const kAssume[] = {
-    "let",        "assume",   "suppose",    "given",      "consider",
-    "for",        "denote",   "define",     "set",        "fie",
-    "presupunem", "presupun", "consideram", "pentru",     "notam",
-    "take",       "taking",   "setting",    "putting",    "substituting",
-    "plugging",   "letting",  "inlocuind",  "inlocuim",   "luand",
-    "luam",       "punand",   "punem",      "substitute", nullptr};
+    "let",           "assume",  "suppose",    "given",
+    "consider",      "for",     "denote",     "define",
+    "set",           "fie",     "presupunem", "presupun",
+    "consideram",    "pentru",  "notam",      "take",
+    "taking",        "setting", "putting",    "substituting",
+    "plugging",      "letting", "inlocuind",  "inlocuim",
+    "luand",         "luam",    "punand",     "punem",
+    "substitute",    "wlog",    "generality", "generalitatea",
+    "generalitatii", nullptr};
 
 static const char* const kCite[] = {"by",       "using",   "from", "via",
                                     "applying", "conform", "din",  "folosind",

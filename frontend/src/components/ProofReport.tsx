@@ -11,6 +11,7 @@ import {
   Eye,
   GitBranch,
   Minus,
+  Unlink,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -35,7 +36,25 @@ const STATUS: Record<
     tone: "text-bad",
     rank: 6,
   },
+  invalid: {
+    icon: Unlink,
+    label: "Needs a wrong step",
+    tone: "text-bad",
+    rank: 5.5,
+  },
   parse: { icon: CircleSlash, label: "Parse error", tone: "text-bad", rank: 5 },
+  gap: {
+    icon: AlertTriangle,
+    label: "Unjustified",
+    tone: "text-warn",
+    rank: 4.5,
+  },
+  circular: {
+    icon: Unlink,
+    label: "Circular",
+    tone: "text-bad",
+    rank: 6.5,
+  },
   review: { icon: Eye, label: "Needs review", tone: "text-warn", rank: 4 },
   unchecked: {
     icon: Circle,
@@ -133,7 +152,14 @@ function Witness({ s }: { s: ProofStep }) {
 }
 
 function StepNote({ s }: { s: ProofStep }) {
-  const flagged = ["wrong", "domain", "review", "parse"].includes(s.status);
+  const flagged = [
+    "wrong",
+    "domain",
+    "review",
+    "parse",
+    "invalid",
+    "gap",
+  ].includes(s.status);
   return (
     <div
       className={cn(
@@ -193,6 +219,20 @@ export function ProofReport({
   for (const m of report.milestones ?? []) {
     miles.set(m.line, (miles.get(m.line) ?? 0) + m.points);
   }
+  // Points off per line. A gap (a true step used without its reason) is
+  // amber like its status; a slip (a false step) is red.
+  const offs = new Map<
+    number,
+    { points: number; titles: string[]; gap: boolean }
+  >();
+  for (const d of report.deductions ?? []) {
+    const o = offs.get(d.line) ?? { points: 0, titles: [], gap: true };
+    o.points += d.points;
+    o.titles.push(`${d.title} (−${d.points})`);
+    o.gap = o.gap && d.kind !== "slip" && d.kind !== "division_slip";
+    offs.set(d.line, o);
+  }
+  const off = (report.deductions ?? []).reduce((a, d) => a + d.points, 0);
   const issue = report.first_issue ?? null;
   const points = (report.milestones ?? []).reduce((a, m) => a + m.points, 0);
   const text = source.replace(/\r\n?/g, "\n").split("\n");
@@ -237,6 +277,11 @@ export function ProofReport({
           <Badge variant="outline" className="font-normal">
             {report.milestones!.length} milestone
             {report.milestones!.length > 1 ? "s" : ""} · {points} pts
+          </Badge>
+        )}
+        {off > 0 && (
+          <Badge variant="outline" className="text-bad font-normal">
+            Grading rules · −{off} pts
           </Badge>
         )}
         <span className="text-muted-foreground">
@@ -284,9 +329,20 @@ export function ProofReport({
           const meta = worst ? STATUS[worst.status] : null;
           const Icon = meta?.icon;
           const flagged = steps.some((s) =>
-            ["wrong", "domain", "review", "parse"].includes(s.status),
+            [
+              "wrong",
+              "domain",
+              "review",
+              "parse",
+              "invalid",
+              "gap",
+              "circular",
+            ].includes(s.status),
           );
-          const reviewable = steps.some((s) => s.status === "review");
+          // Staff may accept a step to review, or waive a gap on appeal.
+          const reviewable = steps.some(
+            (s) => s.status === "review" || s.status === "gap",
+          );
           return (
             <li
               key={n}
@@ -324,6 +380,18 @@ export function ProofReport({
                 {miles.has(n) && (
                   <Badge variant="outline" className="text-ok font-normal">
                     +{miles.get(n)}
+                  </Badge>
+                )}
+                {offs.has(n) && (
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "font-normal",
+                      offs.get(n)!.gap ? "text-warn" : "text-bad",
+                    )}
+                    title={offs.get(n)!.titles.join("; ")}
+                  >
+                    −{offs.get(n)!.points}
                   </Badge>
                 )}
                 {accept && reviewable && (

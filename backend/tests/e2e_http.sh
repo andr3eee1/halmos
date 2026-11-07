@@ -374,13 +374,10 @@ has .submission.details.spec_from_statement.goal "(sqrt(2)) notin QQ" "the repor
 BARE="${SQRT2/, since \$2\$ is prime/}"
 submit carol "$(jq -nc --arg p "$PS" --arg t "$BARE" '{problem: $p, kind: "proof", payload: $t}')"
 SE="$(field .submission.id)"
-for _ in $(seq 1 40); do
-  req carol GET "/api/v1/submissions/$SE"
-  [[ "$(field .submission.status)" == review ]] && break
-  sleep 1
-done
-has .submission.status review "p^2 even, so p even, with no reason given is not a full score"
-has '.submission.details.first_issue.line' 3 "the report flags the step that uses Euclid's lemma"
+wait_judged carol "$SE"
+has .submission.verdict partial "p^2 even, so p even, with no reason given is not a full score"
+has .submission.score 5 "the rubric takes 2 points for Euclid's lemma used without its reason"
+has '.submission.details.deductions[0].line' 3 "the report names the step that uses it"
 
 echo "== admin panel"
 req alice GET /api/v1/admin/overview

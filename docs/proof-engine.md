@@ -224,7 +224,7 @@ the engine tries every residue assignment consistent with the known facts
 - **Euclid's lemma needs a reason.** "$2 | a^2$, so $2 | a$" and
   "$a^2 = 2b^2$, so $2 | a$" are true, and residues confirm them, but the
   step is the lemma that a prime dividing a power divides the base: often
-  the crux of the problem, and a rubric takes points for skipping it. The
+  the crux of the problem, and a jury takes points for skipping it. The
   engine spots such a step: a claim `m | x` about one variable that no
   longer follows once the facts where `x` occurs only squared or higher are
   set aside. It passes when:
@@ -234,9 +234,9 @@ the engine tries every residue assignment consistent with the known facts
     contradiction block concluding `m | x` ("if $p$ were odd, $p^2$ would
     be odd"). Later uses ("so $q$ is even too") then pass.
 
-  Otherwise the step goes to review ("concludes 2 | a from a power of a
-  without saying why"), and the proof with it: a person decides what the
-  gap costs. Forward steps need nothing: `a = 2k`, so `2 | a`; `2 | a`, so
+  Otherwise the step is a `gap` ("concludes 2 | a from a power of a
+  without saying why"), and the `lemma_gap` rule takes 2 points (section
+  6). Forward steps need nothing: `a = 2k`, so `2 | a`; `2 | a`, so
   `2 | a^2`.
 - **Naming the assumed number:** in "Suppose $p$ is odd, $p = 2m + 1$" the
   equation with the new `m` is a definition, not a second assumption.
@@ -554,25 +554,104 @@ The goal is **reached** when the proof itself states it: a verified step
 Alternatively, every branch of an exhaustive split states it. It is not
 enough that the engine could derive the goal from what was written.
 
+Grading follows the conventions of the Romanian national olympiad (ONM):
+points come from the marking scheme (barem, here the milestones), a step
+that rests on an error earns nothing, a part of the proof that does not
+rest on it keeps its credit, and a correct proof loses points only for
+what the grading rules name.
+
 | Outcome | Verdict code | Score under `milestones` | Score under `strict` |
 |---|---|---|---|
-| Every step verified, goal reached | `halmos` | 7 | 7 |
-| Every step verified, goal not reached | `unproven_goal` (new); `partial` if milestones were reached | milestones reached | milestones reached |
-| First problem is a wrong step | `wrong_answer`; `partial` if it keeps points | milestones before it | 0 |
-| First problem is a division by a possible zero | `domain_error` (new); `partial` if it keeps points | milestones before it | 0 |
-| First problem is a syntax error or unknown variable | `parse_error`; `partial` if it keeps points | milestones before it | 0 |
-| First problem is a step sent to review | no verdict: status `review` (new) | decided by the reviewer | decided by the reviewer |
+| Every step sound, goal reached | `halmos` | 7 | 7 |
+| Goal reached soundly, with deductions under the grading rules (below) | `partial` | 7 minus the deductions, at least the milestones | the same, but a wrong step scores 0 |
+| Every step sound, goal not reached | `unproven_goal`; `partial` if milestones were reached | milestones reached | milestones reached |
+| A wrong step, and the goal needs it (or is not reached) | `wrong_answer`; `partial` if it keeps points | sound milestones | 0 |
+| The same with a division by a possible zero | `domain_error`; `partial` if it keeps points | sound milestones | 0 |
+| A syntax error or unknown variable | `parse_error`; `partial` if it keeps points | milestones before it | 0 |
+| A step sent to review | no verdict: status `review` | decided by the reviewer | decided by the reviewer |
 
-The first problem in line order decides:
-- **After a review step**, the check continues and treats that step as
-  accepted, so the reviewer also sees later errors.
-- **After a definite failure**, the check stops; later lines are reported as
-  `unchecked`.
+### Cascade: what rests on a wrong step
 
-Milestone points are capped at 6, so only a complete proof scores 7. They
-count only from lines before the first problem, because later lines may rest
-on it. The existing rule (`halmos` = 7, `partial` = 1–6, everything else 0)
-is unchanged.
+A wrong step does not end the check. What it states becomes a **tainted**
+fact, and every later step is checked twice when tainted facts are in
+scope: once as usual, and once with them set aside. A step that passes only
+with them is `invalid` ("rests on line 3, which does not hold (wrong or
+circular), so it does not count"); its statements are tainted in turn, so
+the taint follows every chain of reasoning built on the error. A step that
+passes without them, within the same step-size limits, keeps its status and
+its credit. Identities and rational forms need no facts, so they never
+depend on anything.
+
+- A step that follows from the tainted facts alone carries the error over:
+  it is `invalid`, not a second error. A step that is false on its own (a
+  counterexample from the sound facts) and does not follow from the error
+  is `wrong` in its own right.
+- Independent means derivable from the sound facts the way a step of the
+  proof would be: within the step limits and without a gap. "$9 | n$
+  (false), hence $3 | n$" is invalid even though Euclid's lemma could give
+  $3 | n$ from $3 | n^2$: the proof never takes that route.
+- Only a statement the judge proves true can be a `gap`. A false one is
+  `wrong` (with a counterexample) and cascades like any error.
+
+- A contradiction found while tainted facts are in scope does not make
+  later claims hold vacuously once those facts are set aside.
+- A contradiction block or an induction with a tainted fact among its own
+  steps proves nothing: its conclusion is `invalid`.
+- The goal counts only when sound steps state it.
+- Milestones count from sound steps anywhere in the proof, not only before
+  the first problem.
+- After a step sent to review, the check goes on and treats it as accepted,
+  so the reviewer also sees later errors. A syntax error still stops it.
+
+### Grading rules
+
+The judge carries one set of grading rules, written after how olympiad
+juries mark a proof (the ONM barem conventions, and the IMO's practice of
+marking the argument, not the presentation). They apply to every problem;
+there is nothing to configure per problem beyond strict scoring. The rules
+live in `engine-cpp/src/rules.cpp`, `halmosd rules` prints them as JSON, and
+every report names the version it used (`"rules": "olympiad/1"`).
+
+| Rule (`id`) | Action | When it applies |
+|---|---|---|
+| `barem` | score | An incomplete proof scores the milestones its sound steps reach, at most 6 |
+| `complete` | score | A proof whose sound steps state the goal scores 7, less the deductions below, never less than its milestones |
+| `strict` | score | On a problem marked strict, any wrong step scores 0 |
+| `wrong_needed` | invalidate | A false step invalidates every later step that needs it (the cascade above) |
+| `independent` | accept | Steps that hold without the wrong one keep their status and points |
+| `circular` | invalidate | Assuming the goal, or using it as known: steps that need it do not count; an announcement nothing uses costs nothing |
+| `slip` | −1 each, at most 2 | A false step nothing on the way to the goal needs, in a proof that still reaches it |
+| `division_slip` | −1 each, at most 2 with slips | Dividing by a possible zero where the goal does not need the result |
+| `lemma_gap` | −2, once per lemma | "$a^2$ is even, so $a$ is even" with no reason: Euclid's lemma (section 4b) |
+| `missing_base_case` | −1 | The inductive step is right and the base case is true, but the proof never checks it |
+| `unexplained_inequality` | −1 each, at most 2 | A true inequality step whose certificate needs more products or squares than allowed, with no named inequality. The goal itself in one such step is not a proof and goes to review |
+| `wlog` | accept | Assuming an order of variables ($a >= b$, $a >= b >= c$) when swapping each adjacent pair maps the hypotheses and the goal to themselves; otherwise it is an assumption the problem does not give |
+| `named_result` | accept | "By AM-GM" allows a step twice as large; "since 2 is prime" or "by Euclid's lemma" justifies passing a divisibility to the base |
+| `irrelevant` | accept | Correct statements the proof does not need cost nothing |
+| `appeal` | accept | A reviewer may accept a flagged line: a step in review counts as verified, a gap loses its deduction |
+| `unverified` | review | A step no tactic verifies and no counterexample refutes |
+| `step_too_large` | review | A true identity that rewrites more than the problem's step limit at once |
+| `unsupported_assumption` | review | Assuming something that does not follow and is not a symmetric order |
+| `contradiction_not_shown` | review | A contradiction block whose facts do not visibly conflict |
+| `incomplete_cases` | review | A case split that leaves values out |
+
+A **gap** is not an **error**, as at the olympiad. A `gap` step states
+something true without its reason: the jury takes points for the missing
+reason, and the rest of the proof may build on it, so nothing after it is
+invalidated (its reason says so: "A gap, not an error: later steps may use
+it (-2 points)"). An error (`wrong`, `circular`) is false or unfounded, and
+the cascade removes everything that rests on it. In submission 141, lines
+12 and 17 are gaps; lines 14 to 21 build on them and stay verified.
+
+The report lists the deductions with the rule that made each:
+`"deductions": [{"line": 12, "kind": "lemma_gap", "title": "A known lemma used without its reason", "points": 2}]`.
+The score is 7 minus the deductions, never below the milestone points the
+proof shows, and never below 0. Submission 141 (√2 irrational, with "so $a$
+must also be even" and no reason) scores 5.
+
+Milestone points are capped at 6, so only a complete proof scores 7. The
+existing rule (`halmos` = 7, `partial` = 1–6, everything else 0) is
+unchanged.
 
 Judged proofs keep the report in `verdicts.details`; proofs in review keep it
 in the new `proof_reports` table. `GET /api/v1/submissions/{id}` returns
@@ -580,7 +659,7 @@ either as `details`:
 
 For the three-line proof "Atunci $(x - 2)(x - 3) = 0$. / Cazul 1: $x - 2 = 0$,
 deci $x = 2$. / Cazul 2: $x - 3 = 0$, deci $x = 4$." (verdict `partial`, 3
-points):
+points: the goal is never stated, so only the milestone counts):
 
 ```json
 {
@@ -598,6 +677,8 @@ points):
   ],
   "first_issue": {"line": 3, "kind": "wrong"},
   "milestones": [{"ordinal": 1, "line": 2, "points": 3}],
+  "deductions": [],
+  "rules": "olympiad/1",
   "goal": {"reached": false},
   "evaluations": 3758
 }

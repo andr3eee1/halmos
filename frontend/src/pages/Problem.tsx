@@ -641,6 +641,16 @@ function ProofGuide() {
               substitutes into the given equation.
             </li>
             <li>
+              Grading follows olympiad rules. A step that rests on a wrong one
+              does not count; parts that do not keep their points. A correct
+              proof loses 2 points for a lemma used without its reason (“
+              <code className="font-mono">$a^2$</code> even, so{" "}
+              <code className="font-mono">$a$</code> even”), 1 for a missing
+              base case or a large unexplained inequality step, and 1 for a slip
+              the conclusion does not need. “Without loss of generality” is fine
+              when the problem is symmetric.
+            </li>
+            <li>
               For cases, start lines with “Case 1:”, “Case 2:” and finish with
               “In both cases …”. Write the conclusion out: the proof must state
               the goal.

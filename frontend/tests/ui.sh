@@ -24,15 +24,26 @@ echo "== starting the full stack"
 # scripts/verify.sh starts the stack once for every suite (HALMOS_STACK_UP=1).
 [[ -n "${HALMOS_STACK_UP:-}" ]] || "${COMPOSE[@]}" up -d --build --wait
 
-RUN="$(date +%s)"
+RUN="$(date +%s)$RANDOM"  # unique even when suites start in the same second
 ADMIN="alice_$RUN"
 
 echo "== bootstrapping admin $ADMIN"
-MSYS_NO_PATHCONV=1 docker run --rm --network halmos_edge curlimages/curl:8.10.1 \
-  -sk --fail-with-body --connect-to "$DOMAIN:443:nginx:443" \
-  -H 'Content-Type: application/json' \
-  --data "{\"handle\":\"$ADMIN\",\"email\":\"$ADMIN@halmos.test\",\"password\":\"correct-horse-battery\"}" \
-  "https://$DOMAIN/api/v1/auth/register" >/dev/null
+# nginx allows 10 auth requests a minute; the API end-to-end suite, run at
+# the same time by scripts/verify.sh, may have used them up: wait and retry.
+for attempt in 1 2 3 4 5 6; do
+  REG="$(MSYS_NO_PATHCONV=1 docker run --rm --network halmos_edge curlimages/curl:8.10.1 \
+    -sk -w '\n%{http_code}' --connect-to "$DOMAIN:443:nginx:443" \
+    -H 'Content-Type: application/json' \
+    --data "{\"handle\":\"$ADMIN\",\"email\":\"$ADMIN@halmos.test\",\"password\":\"correct-horse-battery\"}" \
+    "https://$DOMAIN/api/v1/auth/register")"
+  CODE="${REG##*$'\n'}"
+  [[ "$CODE" == 2* ]] && break
+  if [[ "$CODE" != 429 || "$attempt" == 6 ]]; then
+    echo "registering $ADMIN failed: $REG" >&2
+    exit 1
+  fi
+  sleep 10
+done
 MSYS_NO_PATHCONV=1 "${COMPOSE[@]}" exec -T api /app/api promote "$ADMIN" admin
 
 echo "== running Playwright"
