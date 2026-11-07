@@ -37,7 +37,8 @@ expect(){
 }
 
 echo "== starting postgres, redis, judge-worker"
-"${COMPOSE[@]}" up -d --build --wait postgres redis judge-worker
+# scripts/verify.sh starts the stack once for every suite (HALMOS_STACK_UP=1).
+[[ -n "${HALMOS_STACK_UP:-}" ]] || "${COMPOSE[@]}" up -d --build --wait postgres redis judge-worker
 
 echo "== seeding fixtures (run $RUN)"
 declare -A id

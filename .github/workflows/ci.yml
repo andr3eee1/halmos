@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Lint shell scripts
-        run: shellcheck --severity=warning init_repo.sh docker/scripts/*.sh docker/postgres/roles.sh engine-cpp/tests/integration.sh backend/tests/*.sh frontend/tests/*.sh
+        run: shellcheck --severity=warning init_repo.sh docker/scripts/*.sh docker/postgres/roles.sh engine-cpp/tests/integration.sh backend/tests/*.sh frontend/tests/*.sh scripts/*.sh
 
   compose:
     name: compose config

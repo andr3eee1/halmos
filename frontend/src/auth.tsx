@@ -29,7 +29,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api
       .get<{ user: User | null }>("/me")
       .then((r) => setUser(r.user))
-      .catch((e) => console.error(e))
+      // A request cut short by a reload or navigation fails with a
+      // TypeError; that is not an error worth reporting.
+      .catch((e) => {
+        if (!(e instanceof TypeError)) {
+          console.error(e);
+        }
+      })
       .finally(() => setLoading(false));
   }, []);
 
