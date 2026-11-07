@@ -24,12 +24,12 @@ Decisions already made:
 
 Added after v1: number theory (congruences and divisibility over the
 integers, section 4b), inequalities (4c), roots, rationals and sums (4d),
-proofs by contradiction (4e), functional equations and recurrences (4f) and
-induction (4g).
+proofs by contradiction (4e), functional equations and recurrences (4f),
+induction (4g) and existence claims (4h).
 
 Still out of scope (each of these goes to human review): geometry,
-trigonometry, logarithms, combinatorics, existence claims, OCR of photos,
-hacking. Photo-only proofs wait for a reviewer.
+trigonometry, logarithms, combinatorics, OCR of photos, hacking. Photo-only
+proofs wait for a reviewer.
 
 ---
 
@@ -474,10 +474,48 @@ constant is positive. So `2^k >= k + 1` gives `2^(k+1) >= k + 2`, and
 Bernoulli's inequality follows from a product of facts. A fact whose
 denominator another fact shows positive also counts without it.
 
+**Combinations of facts.** An inequality that is a sum of known facts with
+constant weights, nonnegative on the inequalities, holds whatever the
+denominators: "S <= A and A <= B, so S <= B" chains the bounds of the Basel
+induction (`2 - 1/k + 1/(k+1)^2 <= 2 - 1/(k+1)`). The weights are found at
+random points modulo two primes and read as small fractions that must agree;
+the identity then holds as rational functions. A strict claim needs a strict
+fact with a positive weight. The certificate names the lines: "the claim is
+1 * (line 4) + 1 * (line 5)".
+
+**Roots of variables.** A variable under a square root that the problem
+makes nonnegative is sampled as a square, x = s², with s its root. So a root
+of a product of such variables splits: `sqrt(a)·sqrt(b) = sqrt(ab)`,
+`sqrt(4a) = 2·sqrt(a)`, `sqrt(a^2 b) = a·sqrt(b)`, and AM-GM for two numbers
+reads as written. Without the signs the rule is false (`sqrt(-1)·sqrt(-1)
+!= sqrt(1)`), and such a step goes to review.
+
+## 4h. Existence claims
+
+A goal `exists a, b in ZZ: a^2 + b^2 = 5` (also `NN`, `NN*` for positive
+integers, `QQ`, `RR` or no set for reals; `∃` works too) is proved by naming
+witnesses and showing the property:
+
+    Take $a = 1$ and $b = 2$.
+    Then $a^2 + b^2 = 5$.
+
+- The witnesses are the proof's: `a` and `b` are not problem variables, so
+  the proof must define them ("Take", "Let", "Choose").
+- The goal is reached when sound steps state the property and every witness
+  is named at the root with a value of the set's kind: an integer for `ZZ`
+  (a constant, or a polynomial in integer variables), also `>= 0` for `NN`
+  and `>= 1` for `NN*`, a rational for `QQ`. A witness may use the problem's
+  variables (`m = n + 1`).
+- The report lists the witnesses (`"goal": {"reached": true, "witnesses":
+  "a = 1, b = 2"}`) or says what is missing ("a = 1/2 is not shown to be in
+  ZZ").
+- Wrong witnesses make the property wrong, with the counterexample.
+- From a statement: "Prove that there exist integers $a, b$ such that
+  $a^2 + b^2 = 5$" and "Arătați că există numerele naturale $m, n$ astfel
+  încât $m^2 - n^2 = 7$" are read as existence goals (section 5).
+
 **Still out of scope:** geometry, trigonometry, logarithms, combinatorics
-(pigeonhole, counting), existence claims, chained inequalities whose
-denominators differ, and products of roots of variables
-(`sqrt(a)·sqrt(b) = sqrt(ab)`).
+(pigeonhole, counting), and existence proved without an explicit witness.
 
 ## 5. Problem setup
 
@@ -512,6 +550,7 @@ to a person, as before.
 | Prove that for every positive integer $n$, $1 + 2 + ... + n = n(n+1)/2$. | hypothesis `n >= 1`, integer domain |
 | Prove that if $x > 0$, then $x + 1/x >= 2$. | hypothesis `x > 0` |
 | Show that $n^3 - n$ is divisible by $6$ for every integer $n$. | goal `(6) \| (n^3 - n)`, integer domain |
+| Prove that there exist integers $a, b$ such that $a^2 + b^2 = 5$. | goal `exists a, b in ZZ: a^2 + b^2 = 5` (section 4h) |
 
 The rules:
 - The statement asks for exactly one claim, after one of "prove that",
@@ -526,8 +565,12 @@ The rules:
   when every variable is one, otherwise `n in ZZ` / `n in NN` hypotheses.
   A sentence that declares both integers and reals is not read. A claim
   about divisibility with no variable called real is over the integers.
+- "there exist(s)", "there is", "există" right after "prove that" make an
+  existence goal: the numbers named before "such that" (with their kind)
+  and the one property after it.
 - Not read, and so graded by a person: statements with several parts,
-  "find", "determine", "compute", existence, uniqueness, "infinitely many",
+  "find", "determine", "compute", other existence statements, uniqueness,
+  "infinitely many",
   primes, functions, sequences, polynomials, geometry, sets, limits,
   extrema, and math using sin, cos, log, exp, max, min, floor and the like.
 

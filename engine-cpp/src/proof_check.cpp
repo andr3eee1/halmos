@@ -385,7 +385,123 @@ struct Checker {
   // Rows per test are multiplied by this when roots are involved, so every
   // choice of square roots is sampled.
   int root_factor = 1;
-  EvalCtx ctx;                         // salt of the current point
+  EvalCtx ctx;  // salt of the current point
+  // Variables under a square root that the problem makes >= 0: sampled as
+  // squares, x = s^2, with s their root (EvalCtx::sqrts).
+  std::set<std::string> sq_vars;
+  std::map<std::string, uint64_t> sqrt_vals;
+
+  // ------------------------------------------------ existence claims
+  //
+  // "exists a, b in ZZ: a^2 + b^2 = 5": the proof names the witnesses
+  // ("Take a = 1 and b = 2") and states the property; each witness must be
+  // of the set's kind (docs/proof-engine.md, section 4h).
+  bool exists_goal = false;
+  std::vector<std::string> exist_vars;
+  std::string exist_set;  // "ZZ", "NN", "NN*", "QQ", "RR" or empty (RR)
+
+  static std::string trim_text(const std::string& s) {
+    size_t b = s.find_first_not_of(" \t");
+    if (b == std::string::npos) {
+      return "";
+    }
+    size_t e = s.find_last_not_of(" \t");
+    return s.substr(b, e - b + 1);
+  }
+
+  // Splits "exists a, b in ZZ: body"; false when src is not one.
+  bool parse_exists(const std::string& src, std::string& body,
+                    std::string& err) {
+    std::string s = trim_text(src);
+    size_t start = 0;
+    if (s.compare(0, 7, "exists ") == 0) {
+      start = 7;
+    } else if (s.compare(0, 3, "\xE2\x88\x83") == 0) {  // ∃
+      start = 3;
+    } else {
+      return false;
+    }
+    size_t colon = s.find(':', start);
+    if (colon == std::string::npos) {
+      err = "an existence goal reads \"exists a, b in ZZ: a^2 + b^2 = 5\"";
+      return false;
+    }
+    std::string head = trim_text(s.substr(start, colon - start));
+    body = trim_text(s.substr(colon + 1));
+    size_t in_at = head.find(" in ");
+    if (in_at != std::string::npos) {
+      exist_set = trim_text(head.substr(in_at + 4));
+      head = head.substr(0, in_at);
+      if (exist_set != "ZZ" && exist_set != "NN" && exist_set != "NN*" &&
+          exist_set != "QQ" && exist_set != "RR") {
+        err = "the witnesses' set must be ZZ, NN, NN*, QQ or RR";
+        return false;
+      }
+    }
+    size_t b = 0;
+    while (b <= head.size()) {
+      size_t e = head.find(',', b);
+      if (e == std::string::npos) {
+        e = head.size();
+      }
+      std::string v = trim_text(head.substr(b, e - b));
+      bool ok = !v.empty() && isalpha((unsigned char)v[0]);
+      for (char ch : v) {
+        ok = ok && (isalnum((unsigned char)ch) || ch == '_');
+      }
+      if (!ok) {
+        err = "\"" + v + "\" is not a variable name in the existence goal";
+        return false;
+      }
+      exist_vars.push_back(v);
+      b = e + 1;
+    }
+    if (body.empty() || exist_vars.empty()) {
+      err = "an existence goal reads \"exists a, b in ZZ: a^2 + b^2 = 5\"";
+      return false;
+    }
+    exists_goal = true;
+    return true;
+  }
+
+  // Every witness is named at the root, by sound steps, with a value of the
+  // set's kind. witnesses: "a = 1, b = 2"; why: what is missing.
+  bool witnesses_ok(std::string& witnesses, std::string& why) {
+    Scope s = scope(0);
+    for (auto& v : exist_vars) {
+      const Bind* bd = nullptr;
+      for (auto* x : s.binds) {
+        if (x->var == v) {
+          bd = x;
+        }
+      }
+      if (!bd) {
+        why = "the proof does not say which " + v + " works";
+        return false;
+      }
+      const Expr& d = *bd->def;
+      bool ok = true;
+      if (exist_set == "ZZ" || exist_set == "NN" || exist_set == "NN*") {
+        ok = rational_expr(s, d, d.root, true);
+        if (ok && exist_set != "ZZ") {
+          Fact lo;
+          lo.kind = F_ORD;
+          lo.op = R_GE;
+          lo.forms = {Form{&d, num_expr(exist_set == "NN" ? 0 : 1)}};
+          ok = prove_fact(0, lo);
+        }
+      } else if (exist_set == "QQ") {
+        ok = rational_expr(s, d, d.root, false);
+      }
+      if (!ok) {
+        why = v + " = " + infix(d) + " is not shown to be in " + exist_set;
+        return false;
+      }
+      witnesses += (witnesses.empty() ? "" : ", ") + v + " = " + infix(d);
+    }
+    return true;
+  }
+
   std::map<uint64_t, int64_t> lowers;  // sums: rebased lower bounds
   ParseOpts popts;                     // declared functions
 
@@ -478,10 +594,20 @@ struct Checker {
     for (auto& b : in.params) {
       vals.push_back({b.name, mred(b.v, p), mred(b.v, p - 1)});
     }
+    sqrt_vals.clear();
     for (auto& v : s.free) {
+      if (sq_vars.count(v)) {
+        // x = r^2 as an integer, so its exponent value agrees.
+        uint64_t r = 1 + splitmix64(rng) % ((1ULL << 31) - 1);
+        uint64_t x = r * r;
+        vals.push_back({v, x % p, x % (p - 1)});
+        sqrt_vals[v] = r % p;
+        continue;
+      }
       uint64_t x = splitmix64(rng) % (p - 1);
       vals.push_back({v, x, x});
     }
+    ctx.sqrts = sqrt_vals.empty() ? nullptr : &sqrt_vals;
     ctx.salt = splitmix64(rng);
     ctx.lowers = &lowers;
     for (auto* bd : s.binds) {
@@ -3761,6 +3887,153 @@ struct Checker {
   }
 
   // Verifies "claim" (an ordered fact) in branch b.
+  // u mod p as a fraction a/b with |a|, |b| < 2^15, or false.
+  static bool small_fraction(uint64_t u, uint64_t p, Rat& out) {
+    const int64_t bound = 1 << 15;
+    int64_t r0 = (int64_t)p, r1 = (int64_t)(u % p), t0 = 0, t1 = 1;
+    while (r1 >= bound) {
+      int64_t q = r0 / r1;
+      int64_t r2 = r0 - q * r1, t2 = t0 - q * t1;
+      r0 = r1;
+      r1 = r2;
+      t0 = t1;
+      t1 = t2;
+    }
+    if (t1 == 0 || t1 >= bound || t1 <= -bound) {
+      return false;
+    }
+    out = t1 < 0 ? Rat{-r1, -t1} : Rat{r1, t1};
+    return true;
+  }
+
+  // The coefficients c with target = sum c_j terms[j] at every point, mod p:
+  // Gauss-Jordan on the term columns, free columns set to 0. False when no
+  // combination fits.
+  bool solve_combination(const Scope& s, uint64_t p,
+                         const std::vector<Term>& terms, const Term& target,
+                         std::vector<uint64_t>& c) {
+    std::vector<Term> all = terms;
+    all.push_back(target);
+    size_t n = terms.size();
+    std::vector<std::vector<uint64_t>> a;
+    if (!table(s, p, all, std::max<int>(24, (int)n + 13), a)) {
+      return false;
+    }
+    std::vector<int> pivot_col;
+    size_t r = 0;
+    for (size_t col = 0; col < n && r < a.size(); col++) {
+      size_t piv = r;
+      while (piv < a.size() && a[piv][col] == 0) {
+        piv++;
+      }
+      if (piv == a.size()) {
+        continue;
+      }
+      std::swap(a[piv], a[r]);
+      uint64_t inv = minv(a[r][col], p);
+      for (auto& v : a[r]) {
+        v = mmul(v, inv, p);
+      }
+      for (size_t i = 0; i < a.size(); i++) {
+        if (i != r && a[i][col] != 0) {
+          uint64_t f = a[i][col];
+          for (size_t j = 0; j <= n; j++) {
+            a[i][j] = msub(a[i][j], mmul(f, a[r][j], p), p);
+          }
+        }
+      }
+      pivot_col.push_back((int)col);
+      r++;
+    }
+    for (size_t i = r; i < a.size(); i++) {
+      if (a[i][n] != 0) {
+        return false;
+      }
+    }
+    c.assign(n, 0);
+    for (size_t i = 0; i < pivot_col.size(); i++) {
+      c[pivot_col[i]] = a[i][n];
+    }
+    return true;
+  }
+
+  // "S <= A and A <= B, so S <= B", whatever the denominators: the claim in
+  // zero form is a combination of known facts with constant coefficients,
+  // nonnegative on the inequalities (and positive on a strict one, for a
+  // strict claim). Solved at random points modulo two primes, the
+  // coefficients read as small fractions and checked against each other.
+  bool fact_combination(const Scope& s, const Form& claim, bool strict,
+                        Cert& out) {
+    std::vector<const Fact*> facts;
+    std::vector<Term> terms;
+    std::vector<int> kind;  // 0 equation, 1 >= 0, 2 > 0
+    for (auto it = s.facts.rbegin(); it != s.facts.rend(); ++it) {
+      const Fact* f = *it;
+      if (facts.size() >= 30) {
+        break;
+      }
+      Form o;
+      bool st = false;
+      if (f->kind == F_EQ && f->forms.size() == 1) {
+        o = f->forms[0];
+      } else if (!oriented(*f, o, st)) {
+        continue;
+      }
+      std::vector<std::vector<uint64_t>> probe;
+      if (!table(s, p1, {Term{{o}, nullptr}}, 3, probe)) {
+        continue;
+      }
+      facts.push_back(f);
+      terms.push_back(Term{{o}, nullptr});
+      kind.push_back(f->kind == F_EQ ? 0 : (st ? 2 : 1));
+    }
+    if (facts.empty()) {
+      return false;
+    }
+    Term target{{claim}, nullptr};
+    std::vector<uint64_t> c1, c2;
+    if (!solve_combination(s, p1, terms, target, c1) ||
+        !solve_combination(s, p2, terms, target, c2)) {
+      return false;
+    }
+    bool strict_used = false, order_used = false;
+    std::vector<std::pair<int, std::string>> parts;  // (line, "c * (line n)")
+    std::vector<int> from;
+    for (size_t j = 0; j < facts.size(); j++) {
+      if (c1[j] == 0 && c2[j] == 0) {
+        continue;
+      }
+      Rat q;
+      if (!small_fraction(c1[j], p1, q)) {
+        return false;
+      }
+      uint64_t back = mmul(mred(q.n, p2), minv(mred(q.d, p2), p2), p2);
+      if (back != c2[j] || (kind[j] != 0 && q.n < 0)) {
+        return false;
+      }
+      order_used = order_used || kind[j] != 0;
+      strict_used = strict_used || kind[j] == 2;
+      from.push_back(facts[j]->line);
+      parts.push_back(
+          {facts[j]->line,
+           rat_text(q) + " * (line " + std::to_string(facts[j]->line) + ")"});
+    }
+    if (!order_used || (strict && !strict_used)) {
+      return false;
+    }
+    std::sort(from.begin(), from.end());
+    std::sort(parts.begin(), parts.end());
+    std::string text;
+    for (auto& pt : parts) {
+      text += (text.empty() ? "" : " + ") + pt.second;
+    }
+    out.tactic = T_SUM;
+    out.from = from;
+    out.terms = 0;
+    out.text = "the claim is " + text;
+    return true;
+  }
+
   Cert prove_order(int b, const Fact& claim, int line) {
     Cert out;
     if (vacuous(b)) {
@@ -3777,6 +4050,9 @@ struct Checker {
     add_sides(ps, facts, nullptr);
     Poly t;
     if (!claim_poly(f, s, ps, facts, t)) {
+      if (fact_combination(s, f, strict, out)) {
+        return out;
+      }
       out.why = "this inequality is too large to check automatically";
       return out;
     }
@@ -3792,6 +4068,9 @@ struct Checker {
     }
     if (over_budget) {
       return Cert{};
+    }
+    if (fact_combination(s, f, strict, out)) {
+      return out;
     }
     // By cases: every case of an exhaustive split under b proves it.
     for (int gid = (int)g.groups.size() - 1; gid >= 0; gid--) {
@@ -6217,7 +6496,13 @@ struct Checker {
     if (in.spec.goal.empty()) {
       return error("the problem has no goal");
     }
-    if (!parse_spec(in.spec.goal, "goal", goal, err)) {
+    std::string goal_src = in.spec.goal, body;
+    if (parse_exists(goal_src, body, err)) {
+      goal_src = body;
+    } else if (!err.empty()) {
+      return error(err);
+    }
+    if (!parse_spec(goal_src, "goal", goal, err)) {
       return error(err);
     }
     if (is_congruence(goal)) {
@@ -6303,6 +6588,10 @@ struct Checker {
     } else {
       allowed.insert(in.spec.variables.begin(), in.spec.variables.end());
     }
+    // The witnesses are the proof's to choose: it must name them.
+    for (auto& v : exist_vars) {
+      allowed.erase(v);
+    }
     if (in.spec.integers) {
       for (auto& v : allowed) {
         if (!params.count(v)) {
@@ -6377,6 +6666,58 @@ struct Checker {
           add_fact(0, f);  // the instance at the variables themselves
         }
         univ.push_back(u);
+      }
+    }
+
+    // sqrt(ab) = sqrt(a) sqrt(b) needs a, b >= 0: such variables are sampled
+    // as squares from here on.
+    {
+      std::set<std::string> under;
+      auto scan = [&](const Expr& e) {
+        for (size_t id = 0; id < e.n.size(); id++) {
+          const Node& x = e.n[id];
+          if (x.k == N_CALL && x.text == "sqrt" && !x.kids.empty()) {
+            expr_free_vars(e, x.kids.back(), under);
+          }
+        }
+      };
+      auto scan_stmt = [&](const Statement& st) {
+        if (st.kind == S_MEM || st.kind == S_EXPR) {
+          scan(st.expr);
+        }
+        for (auto& c : st.any) {
+          for (auto& t : c.terms) {
+            scan(t);
+          }
+        }
+      };
+      for (auto& cl : g.claims) {
+        scan_stmt(cl.stmt);
+      }
+      for (auto& f : state(0).facts) {
+        for (auto& fm : f.forms) {
+          scan(*fm.l);
+          scan(*fm.r);
+        }
+      }
+      Fact gf;
+      if (goal_as_fact(gf)) {
+        for (auto& fm : gf.forms) {
+          scan(*fm.l);
+          scan(*fm.r);
+        }
+      }
+      for (auto& v : under) {
+        if (params.count(v)) {
+          continue;
+        }
+        Fact nn;
+        nn.kind = F_ORD;
+        nn.op = R_GE;
+        nn.forms = {Form{var_expr(v), zero}};
+        if (prove_fact(0, nn)) {
+          sq_vars.insert(v);
+        }
       }
     }
 
@@ -6571,9 +6912,13 @@ struct Checker {
 
     // Goal: established at the root, directly or by cases, by sound steps.
     bool reached = false;
+    std::string witnesses, witness_why;
     if (!any_parse) {
       hide_tainted = true;
       reached = goal_stated(0, goal_eq);
+      if (reached && exists_goal) {
+        reached = witnesses_ok(witnesses, witness_why);
+      }
       hide_tainted = false;
     }
 
@@ -6782,6 +7127,12 @@ struct Checker {
     r += "],\"rules\":" + json_quote(RULES_VERSION);
     r += ",\"goal\":{\"reached\":";
     r += reached ? "true" : "false";
+    if (exists_goal && !witnesses.empty()) {
+      r += ",\"witnesses\":" + json_quote(witnesses);
+    }
+    if (exists_goal && !witness_why.empty()) {
+      r += ",\"reason\":" + json_quote(witness_why);
+    }
     r += "},\"evaluations\":" + std::to_string(evals);
     if (over_budget) {
       r += ",\"budget_exhausted\":true";

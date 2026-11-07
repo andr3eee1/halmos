@@ -379,6 +379,16 @@ has .submission.verdict partial "p^2 even, so p even, with no reason given is no
 has .submission.score 5 "the rubric takes 2 points for Euclid's lemma used without its reason"
 has '.submission.details.deductions[0].line' 3 "the report names the step that uses it"
 
+PX="e2e-$RUN-exists"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PX" '{slug: $s, title: "Two squares", statement_typst: "Prove that there exist integers $a, b$ such that $a^2 + b^2 = 5$.", kind: "proof", is_public: true}')"
+code 201 "admin creates an existence problem with no proof setup"
+EXISTS=$'Take $a = 1$ and $b = 2$.\nThen $a^2 + b^2 = 5$.'
+submit bob "$(jq -nc --arg p "$PX" --arg t "$EXISTS" '{problem: $p, kind: "proof", payload: $t}')"
+SX="$(field .submission.id)"
+wait_judged bob "$SX"
+has .submission.verdict halmos "an existence claim proved by witnesses is a HALMOS"
+has .submission.details.goal.witnesses "a = 1, b = 2" "the report names the witnesses"
+
 echo "== admin panel"
 req alice GET /api/v1/admin/overview
 code 200 "admin opens the overview"

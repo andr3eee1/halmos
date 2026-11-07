@@ -456,7 +456,7 @@ function ProofSetup({
             <div className="grid content-start gap-4">
               <Field
                 label="Goal"
-                hint='An equation (several joined by "or"), a congruence, an inequality, A != B, or sqrt(2) notin QQ.'
+                hint='An equation (several joined by "or"), a congruence, an inequality, A != B, sqrt(2) notin QQ, or "exists a, b in ZZ: a^2 + b^2 = 5".'
               >
                 <Input
                   className="font-mono"

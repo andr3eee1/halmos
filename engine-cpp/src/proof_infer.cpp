@@ -429,6 +429,105 @@ struct Reader {
   }
 };
 
+// "there exist integers $a, b$ such that $a^2 + b^2 = 5$": the goal
+// "exists a, b in ZZ: a^2 + b^2 = 5", or false with why.
+const char* const kExistOpen[] = {"there exist", "there exists", "there is",
+                                  "there are",   "exista",       "exist",
+                                  nullptr};
+const char* const kSuchThat[] = {
+    "such that",    "so that",   "for which",   "satisfying", "with",
+    "astfel incat", "astfel ca", "pentru care", "cu",         nullptr};
+
+std::string region_line(const std::vector<Tok>& t, size_t b, size_t e) {
+  std::string line;
+  for (size_t i = b; i < e; i++) {
+    if (t[i].kind == T_WORD) {
+      line += t[i].s + " ";
+    } else if (t[i].kind == T_MATH) {
+      line += "$" + t[i].s + "$ ";
+    }
+  }
+  return line;
+}
+
+bool read_exists(const std::vector<Tok>& t, size_t b, size_t e,
+                 std::string& goal, std::string& why) {
+  size_t cut = e, cut_len = 0;
+  for (size_t i = b; i < e && cut == e; i++) {
+    for (const char* const* p = kSuchThat; *p; p++) {
+      size_t n = phrase_at(t, i, *p);
+      if (n > 0) {
+        cut = i;
+        cut_len = n;
+        break;
+      }
+    }
+  }
+  if (cut == e) {
+    why = "the existence claim does not say what the numbers satisfy";
+    return false;
+  }
+  // The numbers: their names and kind.
+  std::vector<std::string> vars;
+  bool integer = false, natural = false, positive = false, rational = false;
+  for (size_t i = b; i < cut; i++) {
+    if (t[i].kind == T_WORD) {
+      integer = integer || in(kInt, t[i].s);
+      natural = natural || in(kNatural, t[i].s);
+      positive = positive || in(kPositive, t[i].s);
+      rational = rational || t[i].s == "rational" || t[i].s == "rationals" ||
+                 t[i].s == "rationale";
+      continue;
+    }
+    if (t[i].kind != T_MATH) {
+      continue;
+    }
+    Statement st;
+    ExprErr pe;
+    if (!stmt_parse(t[i].s, st, pe)) {
+      why = "the numbers of the existence claim do not parse";
+      return false;
+    }
+    if (st.kind == S_DECL) {
+      vars.insert(vars.end(), st.vars.begin(), st.vars.end());
+      integer = integer || st.set == "ZZ";
+      natural = natural || st.set == "NN";
+      rational = rational || st.set == "QQ";
+    } else if (st.kind == S_EXPR && st.expr.n[st.expr.root].k == N_VAR) {
+      vars.push_back(st.expr.n[st.expr.root].text);
+    } else {
+      why =
+          "the existence claim names its numbers in a way the judge cannot "
+          "read";
+      return false;
+    }
+  }
+  if (vars.empty()) {
+    why = "the existence claim does not name its numbers";
+    return false;
+  }
+  // What they satisfy: one claim.
+  ProofGraph g;
+  std::string line = region_line(t, cut + cut_len, e);
+  if (!proof_parse(line, g) || g.claims.size() != 1 ||
+      (g.claims[0].stmt.kind != S_CHAIN && g.claims[0].stmt.kind != S_MEM)) {
+    why = "the existence claim must ask for one property the judge can read";
+    return false;
+  }
+  std::string set;
+  if (integer || natural) {
+    set = positive ? "NN*" : (natural ? "NN" : "ZZ");
+  } else if (rational) {
+    set = "QQ";
+  }
+  goal = "exists ";
+  for (size_t i = 0; i < vars.size(); i++) {
+    goal += (i ? ", " : "") + vars[i];
+  }
+  goal += (set.empty() ? "" : " in " + set) + ": " + g.claims[0].math;
+  return true;
+}
+
 }  // namespace
 
 bool proof_spec_infer(const std::string& statement, ProofSpec& s,
@@ -438,17 +537,6 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
   if (!tokenize(statement, t)) {
     why = "the statement has an unclosed '$'";
     return false;
-  }
-  for (size_t i = 0; i < t.size(); i++) {
-    if (t[i].kind != T_WORD) {
-      continue;
-    }
-    if (in(kRefuse, t[i].s) || phrase_at(t, i, "there is") ||
-        phrase_at(t, i, "there are") || phrase_at(t, i, "how many") ||
-        phrase_at(t, i, "cel mai")) {
-      why = "the statement asks for more than proving one closed claim";
-      return false;
-    }
   }
   // Exactly one "prove that": several parts, a) and b), stay with a person.
   size_t at = 0, after = 0;
@@ -471,12 +559,36 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
     }
   }
   if (found == 0) {
-    why = "the statement does not say what to prove";
+    // "Find all functions ...": say why, not just that nothing is proved.
+    bool asks_more = false;
+    for (size_t i = 0; i < t.size() && !asks_more; i++) {
+      asks_more = t[i].kind == T_WORD && in(kRefuse, t[i].s);
+    }
+    why = asks_more ? "the statement asks for more than proving one closed "
+                      "claim"
+                    : "the statement does not say what to prove";
     return false;
   }
   if (found > 1) {
     why = "the statement asks to prove several things";
     return false;
+  }
+  // "Prove that there exist ...": an existence claim, proved by witnesses.
+  size_t open_len = 0;
+  for (const char* const* p = kExistOpen; *p && open_len == 0; p++) {
+    open_len = phrase_at(t, after, *p);
+  }
+  for (size_t i = 0; i < t.size(); i++) {
+    if (t[i].kind != T_WORD ||
+        (open_len > 0 && i >= after && i < after + open_len)) {
+      continue;
+    }
+    if (in(kRefuse, t[i].s) || phrase_at(t, i, "there is") ||
+        phrase_at(t, i, "there are") || phrase_at(t, i, "how many") ||
+        phrase_at(t, i, "cel mai")) {
+      why = "the statement asks for more than proving one closed claim";
+      return false;
+    }
   }
   Reader rd(s, why);
   std::string goal, none;
@@ -498,6 +610,13 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
         return false;
       }
       size_t from = after;
+      if (open_len > 0) {
+        if (!read_exists(t, after + open_len, i, goal, why)) {
+          return false;
+        }
+        b = i + 1;
+        continue;
+      }
       if (from < i && t[from].kind == T_WORD &&
           (t[from].s == "if" || t[from].s == "daca")) {
         size_t then = from;
@@ -531,7 +650,25 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
   std::set<std::string> vars;
   bool divides = false;
   std::vector<std::string> all = s.hypotheses;
-  all.push_back(goal);
+  std::set<std::string> witnesses;
+  std::string body = goal;
+  if (goal.compare(0, 7, "exists ") == 0) {
+    size_t colon = goal.find(':');
+    std::string head = goal.substr(7, colon - 7);
+    size_t in_at = head.find(" in ");
+    head = head.substr(0, in_at);
+    size_t p = 0;
+    while (p <= head.size()) {
+      size_t q = head.find(',', p);
+      if (q == std::string::npos) {
+        q = head.size();
+      }
+      witnesses.insert(trim(head.substr(p, q - p)));
+      p = q + 1;
+    }
+    body = trim(goal.substr(colon + 1));
+  }
+  all.push_back(body);
   for (auto& m : all) {
     ExprErr pe;
     Statement st;
@@ -541,7 +678,9 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
     }
     auto add = [&](const Expr& x) {
       for (auto& v : expr_vars(x)) {
-        vars.insert(v);
+        if (!witnesses.count(v)) {
+          vars.insert(v);
+        }
       }
     };
     if (st.kind == S_MEM || st.kind == S_EXPR) {
@@ -558,7 +697,8 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
   }
   // Divisibility is about integers: with no variable declared real, it
   // settles the domain ("Prove that $6 | n^3 - n$").
-  bool every = !rd.ints.empty() || (divides && rd.reals.empty());
+  bool every =
+      (!rd.ints.empty() || (divides && rd.reals.empty())) && !vars.empty();
   for (auto& v : vars) {
     every = every && (rd.ints.count(v) > 0 || (divides && rd.reals.empty()));
   }
