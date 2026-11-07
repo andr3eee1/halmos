@@ -33,6 +33,9 @@ struct ProofClaim {
   bool marker = false;
   // The line calls two numbers coprime ("in lowest terms", "prime intre ele").
   bool coprime = false;
+  // The line gives the reason for passing a divisibility from a power to its
+  // base: "since 2 is prime", "by Euclid's lemma".
+  bool euclid = false;
   std::string math;  // the math as parsed (ASCII-normalised)
   std::string cite;  // citation hint, e.g. "am-gm"; may be empty
   Statement stmt;

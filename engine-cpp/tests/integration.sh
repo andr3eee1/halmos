@@ -186,7 +186,7 @@ VALUES ('it-' || :'run' || '-sqrt2', 'Root two', 'Prove that $sqrt(2)$ is irrati
 RETURNING id AS pq \gset
 SELECT id AS ua FROM users WHERE handle = 'it' || :'run' || 'a' \gset
 INSERT INTO submissions (user_id, problem_id, kind, payload) VALUES
-  (:ua, :pq, 'proof', E'Assume by contradiction that $sqrt(2)$ is rational.\n$ sqrt(2) = a / b $\nwhere $a, b in ZZ$, $b != 0$, and $gcd(a, b) = 1$.\nThen $a^2 = 2b^2$, so $a$ must be even.\nLet $a = 2k$. Then $b^2 = 2k^2$, so $b$ is even too.\nBoth $a$ and $b$ are even, which contradicts $gcd(a, b) = 1$.\nTherefore $sqrt(2)$ is irrational. $square$')
+  (:ua, :pq, 'proof', E'Assume by contradiction that $sqrt(2)$ is rational.\n$ sqrt(2) = a / b $\nwhere $a, b in ZZ$, $b != 0$, and $gcd(a, b) = 1$.\nThen $a^2 = 2b^2$, so $a$ must be even, since $2$ is prime.\nLet $a = 2k$. Then $b^2 = 2k^2$, so $b$ is even too.\nBoth $a$ and $b$ are even, which contradicts $gcd(a, b) = 1$.\nTherefore $sqrt(2)$ is irrational. $square$')
 RETURNING 'q1=' || id;
 SQL
 )

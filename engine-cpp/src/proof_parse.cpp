@@ -482,6 +482,21 @@ static const char* const kAux[] = {"must", "also",        "has",  "have",
 static const char* const kCopula[] = {"is", "are",  "be",  "este",
                                       "e",  "sunt", "fie", nullptr};
 
+static const char* const kEuclid[] = {"euclid",
+                                      "is prime",
+                                      "is a prime",
+                                      "prime number",
+                                      "este prim",
+                                      "e prim",
+                                      "fiind prim",
+                                      "numar prim",
+                                      "fundamental theorem of arithmetic",
+                                      "teorema fundamentala a aritmeticii",
+                                      "unique factorization",
+                                      "factorizare unica",
+                                      "factorizarii unice",
+                                      nullptr};
+
 // "is rational", "must also be even", "este irationala": the math before
 // such words is turned into a membership or divisibility statement.
 static bool predicate(const std::vector<Word>& ws, std::string& pre,
@@ -1094,8 +1109,10 @@ struct Parser {
       add_claims(line, lno, segs[j].n, role, con.cite, prev_role);
     }
     bool coprime = has_phrase(all, kCoprime);
+    bool euclid = has_phrase(all, kEuclid);
     for (size_t k = first_claim; k < g.claims.size(); k++) {
       g.claims[k].coprime = coprime;
+      g.claims[k].euclid = euclid;
       g.claims[k].marker = ind_marker;
     }
 

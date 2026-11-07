@@ -611,7 +611,7 @@ void test_irrational() {
       "Suppose, for contradiction, that $sqrt(2)$ is rational.\n"
       "Then $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and $gcd(p, q) = 1$.\n"
       "Squaring, $2 = p^2/q^2$, so $p^2 = 2q^2$.\n"
-      "Hence $2 | p^2$, so $2 | p$.\n"
+      "Hence $2 | p^2$, so $2 | p$, since $2$ is prime.\n"
       "Let $p = 2k$. Then $4k^2 = 2q^2$, so $q^2 = 2k^2$.\n"
       "Hence $2 | q^2$, so $2 | q$.\n"
       "This contradicts $gcd(p, q) = 1$.\n"
@@ -629,7 +629,7 @@ void test_irrational() {
   const char* ro =
       "Presupunem prin absurd că $sqrt(2)$ este rațional.\n"
       "Atunci $sqrt(2) = p/q$, cu $p, q$ numere întregi prime între ele.\n"
-      "Rezultă $p^2 = 2 q^2$, deci $2 | p$.\n"
+      "Rezultă $p^2 = 2 q^2$, deci $2 | p$, deoarece $2$ este prim.\n"
       "Fie $p = 2k$. Atunci $q^2 = 2k^2$, deci $2 | q$, contradicție.\n"
       "Deci $sqrt(2)$ este irațional.\n";
   Run ro_run = spec_run(ro, make_spec({}, "sqrt(2) notin QQ"));
@@ -911,14 +911,52 @@ const char* kTypstSqrt2 =
     "\n"
     "Therefore, **$sqrt(2)$ is irrational**. #h(1fr) $square$\n";
 
+// The same proof with the reason for "a^2 even, so a even" given.
+std::string cited_sqrt2() {
+  std::string t = kTypstSqrt2;
+  std::string from = "so $a$ must also be even.";
+  t.replace(t.find(from), from.size(),
+            "so $a$ must also be even, since $2$ is prime.");
+  return t;
+}
+
 void test_written_proofs() {
+  // Every line reads, but "a^2 is even, so a is even" is Euclid's lemma
+  // with no reason given: not a full score, a person decides.
   Run r = check(kTypstSqrt2, {}, "sqrt(2) notin QQ");
-  CHECK(!r.o.review);
-  CHECK_EQ(r.o.verdict, std::string("halmos"));
-  CHECK(r.has("\"first_issue\":null"));
-  CHECK(r.has("\"math\":\"2 | (a)\",\"status\":\"ok\""));
+  CHECK(r.o.review);
+  CHECK(r.has("\"first_issue\":{\"line\":12,\"kind\":\"review\"}"));
+  CHECK(r.has("concludes 2 | a from a power of a without saying why"));
+  CHECK(r.has("concludes 2 | b from a power of b without saying why"));
   CHECK(r.has("the denominator of fraction a/b is not zero"));
   CHECK(!r.has("square"));
+  CHECK(!r.has("\"parse\""));
+
+  // Citing it once covers the second use.
+  r = check(cited_sqrt2(), {}, "sqrt(2) notin QQ");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"first_issue\":null"));
+  CHECK(r.has("\"math\":\"2 | (b)\",\"status\":\"ok\""));
+
+  // So does proving it: "if p were odd, p^2 would be odd".
+  r = check(
+      "Suppose, for contradiction, that $sqrt(2)$ is rational.\n"
+      "Then $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and $gcd(p, q) = 1$.\n"
+      "So $p^2 = 2q^2$.\n"
+      "Suppose, for contradiction, that $p$ is odd, $p = 2m + 1$.\n"
+      "Then $p^2 = 4m^2 + 4m + 1 = 2(2m^2 + 2m) + 1$, so $p^2$ is odd, "
+      "which contradicts $p^2 = 2q^2$.\n"
+      "So $p$ is even.\n"
+      "Let $p = 2k$. Then $q^2 = 2k^2$, so $q$ is even too.\n"
+      "This contradicts $gcd(p, q) = 1$.\n"
+      "Therefore $sqrt(2)$ is irrational.\n",
+      {}, "sqrt(2) notin QQ");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+
+  // Forward steps need no reason: a = 2k, so 2 | a; 2 | a, so 2 | a^2.
+  r = check("Then $2 | a$, so $2 | a^2$.\n", {"a = 2k", "a in ZZ", "k in ZZ"},
+            "2 | a^2");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
 
   // "We argue by contradiction." on its own line opens the block at the
   // next assumption; "by contradiction" in a conclusion opens nothing.
@@ -926,7 +964,7 @@ void test_written_proofs() {
       "We argue by contradiction.\n"
       "Suppose $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and "
       "$gcd(p, q) = 1$.\n"
-      "Then $p^2 = 2q^2$, so $2 | p^2$, so $2 | p$.\n"
+      "Then $p^2 = 2q^2$, so $2 | p^2$, so $2 | p$ by Euclid's lemma.\n"
       "Let $p = 2k$. Then $q^2 = 2k^2$, so $2 | q$.\n"
       "This contradicts $gcd(p, q) = 1$.\n"
       "So, by contradiction, $sqrt(2)$ is irrational.\n",
@@ -1011,7 +1049,8 @@ void test_statement_goals() {
   // The judge reads the statement when no spec is configured, and says so.
   JudgeIn in;
   in.kind = SUB_PROOF;
-  in.payload = kTypstSqrt2;
+  std::string cited = cited_sqrt2();
+  in.payload = cited;
   in.statement = "Prove that $sqrt(2)$ is irrational.";
   JudgeOut o = judge_run(in);
   CHECK(!o.review);

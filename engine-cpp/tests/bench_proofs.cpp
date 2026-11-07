@@ -54,7 +54,7 @@ std::vector<Case> cases() {
        "Suppose, for contradiction, that $sqrt(2)$ is rational.\n"
        "Then $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and $gcd(p, q) = 1$.\n"
        "Squaring, $2 = p^2/q^2$, so $p^2 = 2q^2$.\n"
-       "Hence $2 | p^2$, so $2 | p$.\n"
+       "Hence $2 | p^2$, so $2 | p$, since $2$ is prime.\n"
        "Let $p = 2k$. Then $4k^2 = 2q^2$, so $q^2 = 2k^2$.\n"
        "Hence $2 | q^2$, so $2 | q$.\n"
        "This contradicts $gcd(p, q) = 1$.\n"

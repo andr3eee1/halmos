@@ -622,7 +622,10 @@ function ProofGuide() {
               <code className="font-mono">$sqrt(2)$</code> is rational.” Then
               write <code className="font-mono">$sqrt(2) = p/q$</code> with{" "}
               <code className="font-mono">$gcd(p, q) = 1$</code>, and end with a
-              line that says “contradiction”.
+              line that says “contradiction”. Going from{" "}
+              <code className="font-mono">$2 | p^2$</code> to{" "}
+              <code className="font-mono">$2 | p$</code> needs a reason: write
+              “since 2 is prime” or prove it.
             </li>
             <li>
               Induction: “Base case: <code className="font-mono">$n = 1$</code>

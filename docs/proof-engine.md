@@ -221,6 +221,25 @@ the engine tries every residue assignment consistent with the known facts
   review, and `k` stays usable.
 - **Undecided:** a symbolic modulus (`mod m` with `m` a variable), a
   non-integer substitution, or too many residues go to review.
+- **Euclid's lemma needs a reason.** "$2 | a^2$, so $2 | a$" and
+  "$a^2 = 2b^2$, so $2 | a$" are true, and residues confirm them, but the
+  step is the lemma that a prime dividing a power divides the base: often
+  the crux of the problem, and a rubric takes points for skipping it. The
+  engine spots such a step: a claim `m | x` about one variable that no
+  longer follows once the facts where `x` occurs only squared or higher are
+  set aside. It passes when:
+  - the line gives the reason: "since 2 is prime", "by Euclid's lemma",
+    "fiind prim", "the fundamental theorem of arithmetic";
+  - or the proof already did, for the same modulus: a cited use, or a
+    contradiction block concluding `m | x` ("if $p$ were odd, $p^2$ would
+    be odd"). Later uses ("so $q$ is even too") then pass.
+
+  Otherwise the step goes to review ("concludes 2 | a from a power of a
+  without saying why"), and the proof with it: a person decides what the
+  gap costs. Forward steps need nothing: `a = 2k`, so `2 | a`; `2 | a`, so
+  `2 | a^2`.
+- **Naming the assumed number:** in "Suppose $p$ is odd, $p = 2m + 1$" the
+  equation with the new `m` is a definition, not a second assumption.
 
 Residue steps have no step-size limit: a single congruence over a few
 variables is decided outright. A problem whose whole goal is such a

@@ -335,7 +335,7 @@ echo "== beyond algebra"
 PR="e2e-$RUN-sqrt2"
 req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PR" '{slug: $s, title: "Root two", statement_typst: "Prove that $sqrt(2)$ is irrational.", kind: "proof", is_public: true, proof_spec: {goal: "sqrt(2) notin QQ"}}')"
 code 201 "admin creates an irrationality proof problem"
-SQRT2=$'Suppose, for contradiction, that $sqrt(2)$ is rational.\nThen $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and $gcd(p, q) = 1$.\nSquaring, $p^2 = 2q^2$, so $2 | p$.\nLet $p = 2k$. Then $q^2 = 2k^2$, so $2 | q$.\nThis contradicts $gcd(p, q) = 1$.\nTherefore $sqrt(2)$ is irrational.'
+SQRT2=$'Suppose, for contradiction, that $sqrt(2)$ is rational.\nThen $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and $gcd(p, q) = 1$.\nSquaring, $p^2 = 2q^2$, so $2 | p$, since $2$ is prime.\nLet $p = 2k$. Then $q^2 = 2k^2$, so $2 | q$.\nThis contradicts $gcd(p, q) = 1$.\nTherefore $sqrt(2)$ is irrational.'
 submit bob "$(jq -nc --arg p "$PR" --arg t "$SQRT2" '{problem: $p, kind: "proof", payload: $t}')"
 SR="$(field .submission.id)"
 wait_judged bob "$SR"
@@ -371,6 +371,16 @@ SS="$(field .submission.id)"
 wait_judged bob "$SS"
 has .submission.verdict halmos "with no setup, the proof is checked against the statement's claim"
 has .submission.details.spec_from_statement.goal "(sqrt(2)) notin QQ" "the report says what was read from the statement"
+BARE="${SQRT2/, since \$2\$ is prime/}"
+submit carol "$(jq -nc --arg p "$PS" --arg t "$BARE" '{problem: $p, kind: "proof", payload: $t}')"
+SE="$(field .submission.id)"
+for _ in $(seq 1 40); do
+  req carol GET "/api/v1/submissions/$SE"
+  [[ "$(field .submission.status)" == review ]] && break
+  sleep 1
+done
+has .submission.status review "p^2 even, so p even, with no reason given is not a full score"
+has '.submission.details.first_issue.line' 3 "the report flags the step that uses Euclid's lemma"
 
 echo "== admin panel"
 req alice GET /api/v1/admin/overview
