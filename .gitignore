@@ -33,3 +33,7 @@ Thumbs.db
 frontend/tests/test-results/
 frontend/test-results/
 frontend/playwright-report/
+
+# Local verification logs (scripts/verify.sh)
+.verify/
+frontend/tsconfig.tsbuildinfo

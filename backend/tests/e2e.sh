@@ -23,7 +23,8 @@ DOMAIN="$(sed -n 's/^HALMOS_DOMAIN=//p' "$ROOT/docker/.env" | tail -n 1)"
 bash "$ROOT/docker/scripts/gen-dev-certs.sh" "$DOMAIN" >/dev/null
 
 echo "== starting the full stack"
-"${COMPOSE[@]}" up -d --build --wait
+# scripts/verify.sh starts the stack once for every suite (HALMOS_STACK_UP=1).
+[[ -n "${HALMOS_STACK_UP:-}" ]] || "${COMPOSE[@]}" up -d --build --wait
 
 docker build -q -t halmos/e2e-client - >/dev/null <<'EOF'
 FROM alpine:3.20
