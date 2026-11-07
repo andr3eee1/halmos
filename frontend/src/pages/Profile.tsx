@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { apiPath } from "@/paths";
 
 import type { Profile, RatingChange } from "@/api";
 import {
@@ -43,7 +44,7 @@ function Stat({
 export function ProfilePage() {
   const { handle = "" } = useParams();
   const loaded = useApi<{ user: Profile; rating_history: RatingChange[] }>(
-    `/users/${handle}`,
+    apiPath.user(handle),
   );
   if (!loaded.data) {
     return <Status loaded={loaded} />;

@@ -6,6 +6,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import { apiPath } from "@/paths";
 
 import {
   api,
@@ -54,9 +55,9 @@ export function ProblemPage() {
   const { user } = useAuth();
   const location = useLocation();
 
-  const problem = useApi<{ problem: Problem }>(`/problems/${slug}`);
+  const problem = useApi<{ problem: Problem }>(apiPath.problem(slug));
   const contest = useApi<{ contest: Contest }>(
-    contestSlug ? `/contests/${contestSlug}` : null,
+    contestSlug ? apiPath.contest(contestSlug) : null,
   );
   const subsPath = user
     ? `/submissions?problem=${slug}` +

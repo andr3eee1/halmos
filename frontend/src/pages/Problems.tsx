@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from "react-router-dom";
+import { apiPath } from "@/paths";
 
 import type { ProblemSummary } from "@/api";
 import { Empty, Panel, Status, useApi } from "@/components/common";
@@ -16,9 +17,7 @@ import {
 export function ProblemsPage() {
   const [params, setParams] = useSearchParams();
   const tag = params.get("tag") ?? "";
-  const loaded = useApi<{ problems: ProblemSummary[] }>(
-    `/problems?limit=100${tag ? `&tag=${encodeURIComponent(tag)}` : ""}`,
-  );
+  const loaded = useApi<{ problems: ProblemSummary[] }>(apiPath.problems(tag));
   const problems = loaded.data?.problems ?? [];
 
   return (

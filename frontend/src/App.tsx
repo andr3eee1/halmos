@@ -1,5 +1,5 @@
 import { Moon, Sun } from "lucide-react";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Link, NavLink, Route, Routes, useNavigate } from "react-router-dom";
 
 import { isStaff, useAuth } from "@/auth";
@@ -7,28 +7,32 @@ import { Qed, UserLink } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/theme";
-import { AdminLayout } from "@/pages/admin/AdminLayout";
-import { ContestEditPage } from "@/pages/admin/ContestEdit";
-import { AdminContestsPage } from "@/pages/admin/Contests";
-import { AdminOverviewPage } from "@/pages/admin/Overview";
-import { PlagiarismPage } from "@/pages/admin/Plagiarism";
-import { ProblemEditPage } from "@/pages/admin/ProblemEdit";
-import { AdminProblemsPage } from "@/pages/admin/Problems";
-import { ReviewDetailPage, ReviewQueuePage } from "@/pages/admin/Review";
-import { AdminSubmissionsPage } from "@/pages/admin/Submissions";
-import { AdminUsersPage } from "@/pages/admin/Users";
-import { LoginPage, RegisterPage } from "@/pages/Auth";
-import { ContestPage } from "@/pages/Contest";
-import { ContestsPage } from "@/pages/Contests";
-import { HomePage } from "@/pages/Home";
-import { LandingPage } from "@/pages/Landing";
-import { LeaderboardPage } from "@/pages/Leaderboard";
 import { NotFoundPage } from "@/pages/NotFound";
-import { ProblemPage } from "@/pages/Problem";
-import { ProblemsPage } from "@/pages/Problems";
-import { ProfilePage } from "@/pages/Profile";
-import { StandingsPage } from "@/pages/Standings";
-import { SubmissionPage } from "@/pages/Submission";
+import {
+  AdminContestsPage,
+  AdminLayout,
+  AdminOverviewPage,
+  AdminProblemsPage,
+  AdminSubmissionsPage,
+  AdminUsersPage,
+  ContestEditPage,
+  ContestPage,
+  ContestsPage,
+  HomePage,
+  LandingPage,
+  LeaderboardPage,
+  LoginPage,
+  PlagiarismPage,
+  ProblemEditPage,
+  ProblemPage,
+  ProblemsPage,
+  ProfilePage,
+  RegisterPage,
+  ReviewDetailPage,
+  ReviewQueuePage,
+  StandingsPage,
+  SubmissionPage,
+} from "@/routes";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -175,34 +179,41 @@ export function App() {
     <>
       <Header />
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-6 py-8">
-        <Routes>
-          <Route path="/" element={<IndexPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/problems" element={<ProblemsPage />} />
-          <Route path="/problems/:slug" element={<ProblemPage />} />
-          <Route path="/contests" element={<ContestsPage />} />
-          <Route path="/contests/:slug" element={<ContestPage />} />
-          <Route path="/contests/:slug/standings" element={<StandingsPage />} />
-          <Route path="/leaderboard" element={<LeaderboardPage />} />
-          <Route path="/users/:handle" element={<ProfilePage />} />
-          <Route path="/submissions/:id" element={<SubmissionPage />} />
-          <Route path="/admin" element={<AdminLayout />}>
-            <Route index element={<AdminOverviewPage />} />
-            <Route path="problems" element={<AdminProblemsPage />} />
-            <Route path="problems/new" element={<ProblemEditPage />} />
-            <Route path="problems/:slug" element={<ProblemEditPage />} />
-            <Route path="contests" element={<AdminContestsPage />} />
-            <Route path="contests/new" element={<ContestEditPage />} />
-            <Route path="contests/:slug" element={<ContestEditPage />} />
-            <Route path="submissions" element={<AdminSubmissionsPage />} />
-            <Route path="review" element={<ReviewQueuePage />} />
-            <Route path="review/:id" element={<ReviewDetailPage />} />
-            <Route path="plagiarism" element={<PlagiarismPage />} />
-            <Route path="users" element={<AdminUsersPage />} />
-          </Route>
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        {/* Navigations run as transitions (main.tsx), so the previous page
+            stays on screen while a new chunk loads. */}
+        <Suspense fallback={null}>
+          <Routes>
+            <Route path="/" element={<IndexPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/problems" element={<ProblemsPage />} />
+            <Route path="/problems/:slug" element={<ProblemPage />} />
+            <Route path="/contests" element={<ContestsPage />} />
+            <Route path="/contests/:slug" element={<ContestPage />} />
+            <Route
+              path="/contests/:slug/standings"
+              element={<StandingsPage />}
+            />
+            <Route path="/leaderboard" element={<LeaderboardPage />} />
+            <Route path="/users/:handle" element={<ProfilePage />} />
+            <Route path="/submissions/:id" element={<SubmissionPage />} />
+            <Route path="/admin" element={<AdminLayout />}>
+              <Route index element={<AdminOverviewPage />} />
+              <Route path="problems" element={<AdminProblemsPage />} />
+              <Route path="problems/new" element={<ProblemEditPage />} />
+              <Route path="problems/:slug" element={<ProblemEditPage />} />
+              <Route path="contests" element={<AdminContestsPage />} />
+              <Route path="contests/new" element={<ContestEditPage />} />
+              <Route path="contests/:slug" element={<ContestEditPage />} />
+              <Route path="submissions" element={<AdminSubmissionsPage />} />
+              <Route path="review" element={<ReviewQueuePage />} />
+              <Route path="review/:id" element={<ReviewDetailPage />} />
+              <Route path="plagiarism" element={<PlagiarismPage />} />
+              <Route path="users" element={<AdminUsersPage />} />
+            </Route>
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
       </main>
       <Footer />
     </>

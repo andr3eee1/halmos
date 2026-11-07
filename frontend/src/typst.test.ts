@@ -1,6 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import { renderInline, renderTypst, typstMathToLatex } from "./typst";
+import {
+  katexLoaded,
+  renderInline,
+  renderTypst,
+  typstMathToLatex,
+} from "./typst";
+
+// KaTeX loads in its own chunk.
+beforeAll(() => katexLoaded);
 
 describe("typstMathToLatex", () => {
   const cases: [string, string][] = [

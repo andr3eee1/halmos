@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { apiPath } from "@/paths";
 
 import type { Cell, Contest, Standings } from "@/api";
 import { isStaff, useAuth } from "@/auth";
@@ -59,10 +60,8 @@ export function StandingsPage() {
   const { user } = useAuth();
   const [query, setQuery] = useSearchParams();
   const live = isStaff(user) && query.get("view") === "live";
-  const contest = useApi<{ contest: Contest }>(`/contests/${slug}`);
-  const board = useApi<Standings>(
-    `/contests/${slug}/standings${live ? "?view=live" : ""}`,
-  );
+  const contest = useApi<{ contest: Contest }>(apiPath.contest(slug));
+  const board = useApi<Standings>(apiPath.standings(slug, live));
 
   // Coalesce bursts of verdicts into one refresh per second.
   const timer = useRef<number | undefined>(undefined);

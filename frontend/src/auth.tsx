@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, type User } from "./api";
+import { api, clearCache, type User } from "./api";
 import { events } from "./events";
 
 interface AuthState {
@@ -21,27 +21,29 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+// Who is signed in is asked as soon as the app loads, in parallel with
+// React starting up, not after the first render.
+// A request cut short by a reload or navigation fails with a TypeError;
+// that is not an error worth reporting.
+const firstMe = api.get<{ user: User | null }>("/me").catch((e) => {
+  if (!(e instanceof TypeError)) {
+    console.error(e);
+  }
+  return { user: null };
+});
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api
-      .get<{ user: User | null }>("/me")
-      .then((r) => setUser(r.user))
-      // A request cut short by a reload or navigation fails with a
-      // TypeError; that is not an error worth reporting.
-      .catch((e) => {
-        if (!(e instanceof TypeError)) {
-          console.error(e);
-        }
-      })
-      .finally(() => setLoading(false));
+    firstMe.then((r) => setUser(r.user)).finally(() => setLoading(false));
   }, []);
 
   // The WebSocket identifies the viewer by cookie at connect time, so it is
   // reopened whenever the session changes.
   const signedIn = useCallback((u: User | null) => {
+    clearCache(); // cached answers belong to the previous session
     setUser(u);
     events.reconnect();
   }, []);

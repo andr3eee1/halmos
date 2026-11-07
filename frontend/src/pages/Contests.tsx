@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { apiPath } from "@/paths";
 
 import type { Contest } from "@/api";
 import { Countdown, Empty, Panel, Status, useApi } from "@/components/common";
@@ -105,7 +106,7 @@ function ContestTable({ contests }: { contests: Contest[] }) {
 }
 
 export function ContestsPage() {
-  const loaded = useApi<{ contests: Contest[] }>("/contests");
+  const loaded = useApi<{ contests: Contest[] }>(apiPath.contests());
   const all = loaded.data?.contests ?? [];
   const active = all
     .filter((c) => c.status !== "ended")

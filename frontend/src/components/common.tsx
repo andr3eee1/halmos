@@ -4,7 +4,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import { api, ApiError, type RatingChange, type Submission } from "@/api";
+import {
+  ApiError,
+  cached,
+  getFresh,
+  type RatingChange,
+  type Submission,
+} from "@/api";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -17,7 +23,7 @@ import {
 import { formatCountdown, ratingTier, TIERS, VERDICT_LABEL } from "@/format";
 import { cn } from "@/lib/utils";
 import { previewExpression } from "@/mathexpr";
-import { renderMath, renderTypst } from "@/typst";
+import { renderMath, renderTypst, useKatexReady } from "@/typst";
 
 // ----------------------------------------------------------- data hook
 
@@ -28,13 +34,25 @@ export interface Loaded<T> {
   reload: () => void;
 }
 
-// useApi GETs `path` (skipped when null). Reloads keep the previous data on
-// screen, so live refreshes do not flash a spinner.
+// useApi GETs `path` (skipped when null). What the cache already holds shows
+// at once and is refreshed in the background; reloads keep the current data
+// on screen, so live refreshes never flash a spinner.
 export function useApi<T>(path: string | null): Loaded<T> {
-  const [data, setData] = useState<T | null>(null);
+  const [state, setState] = useState<{ path: string | null; data: T | null }>(
+    () => ({
+      path,
+      data: path === null ? null : (cached<T>(path) ?? null),
+    }),
+  );
   const [error, setError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(path !== null);
   const [nonce, setNonce] = useState(0);
+  // A new path starts from its own cached data, never the previous page's.
+  let data = state.data;
+  if (state.path !== path) {
+    data = path === null ? null : (cached<T>(path) ?? null);
+    setState({ path, data });
+  }
 
   useEffect(() => {
     if (path === null) {
@@ -43,11 +61,10 @@ export function useApi<T>(path: string | null): Loaded<T> {
     }
     let live = true;
     setLoading(true);
-    api
-      .get<T>(path)
+    getFresh<T>(path, nonce > 0)
       .then((d) => {
         if (live) {
-          setData(d);
+          setState({ path, data: d });
           setError(null);
         }
       })
@@ -100,7 +117,8 @@ export function Empty({ children }: { children: ReactNode }) {
 // --------------------------------------------------------------- math
 
 export function Typst({ source }: { source: string }) {
-  const html = useMemo(() => renderTypst(source), [source]);
+  const ready = useKatexReady();
+  const html = useMemo(() => renderTypst(source), [source, ready]);
   return <div className="typst" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -111,7 +129,11 @@ export function Tex({
   latex: string;
   display?: boolean;
 }) {
-  const html = useMemo(() => renderMath(latex, display), [latex, display]);
+  const ready = useKatexReady();
+  const html = useMemo(
+    () => renderMath(latex, display),
+    [latex, display, ready],
+  );
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
