@@ -227,6 +227,42 @@ func (s *Server) adminListSubmissions(w http.ResponseWriter, r *http.Request) er
 	if v, err := strconv.ParseInt(q.Get("before"), 10, 64); err == nil {
 		before = v
 	}
+	// Only the filters in use go into the query, compared as enums, so each
+	// can use its index (status: submissions_pending_idx, verdict and kind:
+	// their (column, id) indexes) and the newest rows come first.
+	where := []string{"true"}
+	args := []any{}
+	filter := func(cond string, v any) {
+		args = append(args, v)
+		where = append(where, strings.ReplaceAll(cond, "$?", "$"+strconv.Itoa(len(args))))
+	}
+	for _, f := range []struct{ key, cond string }{
+		{"status", "s.status = $?::submission_status"},
+		{"verdict", "s.verdict = $?::verdict_code"},
+		{"kind", "s.kind = $?::submission_kind"},
+	} {
+		v := q.Get(f.key)
+		if v == "" {
+			continue
+		}
+		if !enumValues[f.key][v] {
+			return errBadRequest("unknown %s %q", f.key, v)
+		}
+		filter(f.cond, v)
+	}
+	if v := q.Get("problem"); v != "" {
+		filter("p.slug = $?", v)
+	}
+	if v := q.Get("user"); v != "" {
+		filter("u.handle = $?", v)
+	}
+	if v := q.Get("contest"); v != "" {
+		filter("c.slug = $?", v)
+	}
+	if before > 0 {
+		filter("s.id < $?", before)
+	}
+	args = append(args, limit)
 	rows, err := s.db.Query(r.Context(), `
 		SELECT s.id, u.handle, p.slug, p.title, c.slug, s.kind::text, s.status::text,
 		       s.verdict::text, s.score, s.latest_attempt, s.created_at, s.judged_at
@@ -234,16 +270,8 @@ func (s *Server) adminListSubmissions(w http.ResponseWriter, r *http.Request) er
 		  JOIN users u ON u.id = s.user_id
 		  JOIN problems p ON p.id = s.problem_id
 		  LEFT JOIN contests c ON c.id = s.contest_id
-		 WHERE ($1 = '' OR s.status::text = $1)
-		   AND ($2 = '' OR s.verdict::text = $2)
-		   AND ($3 = '' OR s.kind::text = $3)
-		   AND ($4 = '' OR p.slug = $4)
-		   AND ($5 = '' OR u.handle = $5)
-		   AND ($6 = '' OR c.slug = $6)
-		   AND ($7 = 0 OR s.id < $7)
-		 ORDER BY s.id DESC LIMIT $8`,
-		q.Get("status"), q.Get("verdict"), q.Get("kind"), q.Get("problem"),
-		q.Get("user"), q.Get("contest"), before, limit)
+		 WHERE `+strings.Join(where, " AND ")+`
+		 ORDER BY s.id DESC LIMIT $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		return err
 	}
@@ -463,13 +491,19 @@ func (s *Server) adminListUsers(w http.ResponseWriter, r *http.Request) error {
 	}
 	limit, offset := pageParams(r)
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	// Without a search the order matches users_admin_order_idx; a search
+	// uses the trigram indexes on handle and email.
+	where, args := "", []any{limit, offset}
+	if q != "" {
+		where = `WHERE u.handle::text ILIKE $3 OR u.email::text ILIKE $3`
+		args = append(args, "%"+likeEscaper.Replace(q)+"%")
+	}
 	rows, err := s.db.Query(r.Context(), `
 		SELECT u.handle, u.email, u.role::text, u.rating, u.banned_at IS NOT NULL,
 		       (SELECT count(*) FROM submissions s WHERE s.user_id = u.id), u.created_at
-		  FROM users u
-		 WHERE $1 = '' OR u.handle ILIKE '%' || $1 || '%' OR u.email ILIKE '%' || $1 || '%'
+		  FROM users u `+where+`
 		 ORDER BY (u.role <> 'member') DESC, u.created_at DESC
-		 LIMIT $2 OFFSET $3`, q, limit, offset)
+		 LIMIT $1 OFFSET $2`, args...)
 	if err != nil {
 		return err
 	}
@@ -523,3 +557,17 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, http.StatusOK, map[string]any{"user": map[string]any{"handle": handle}})
 	return nil
 }
+
+// Values of the enums the admin submission filters compare against.
+var enumValues = map[string]map[string]bool{
+	"status": {"queued": true, "judging": true, "judged": true, "review": true},
+	"verdict": {
+		"halmos": true, "partial": true, "wrong_answer": true, "parse_error": true,
+		"time_limit": true, "plagiarism": true, "judge_error": true,
+		"unproven_goal": true, "domain_error": true,
+	},
+	"kind": {"answer": true, "checkpoint": true, "proof": true},
+}
+
+// likeEscaper makes a search term literal inside an ILIKE pattern.
+var likeEscaper = strings.NewReplacer(`\`, `\`, `%`, `\%`, `_`, `\_`)

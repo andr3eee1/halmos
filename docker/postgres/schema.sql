@@ -19,6 +19,8 @@
 BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS citext;
+-- Trigram indexes for searching users by handle or email.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- -----------------------------------------------------------------------------
 -- Enumerations
@@ -107,6 +109,11 @@ CREATE TABLE users (
 
 CREATE INDEX users_leaderboard_idx ON users (rating DESC, id)
   WHERE banned_at IS NULL AND rated_contests > 0;
+-- Admin users: staff first, then newest; search by handle or email.
+CREATE INDEX users_admin_order_idx ON users ((role <> 'member') DESC, created_at DESC);
+CREATE INDEX users_handle_trgm_idx ON users USING gin ((handle::text) gin_trgm_ops);
+CREATE INDEX users_email_trgm_idx ON users USING gin ((email::text) gin_trgm_ops);
+CREATE INDEX users_created_idx ON users (created_at);
 
 CREATE TRIGGER users_touch BEFORE UPDATE ON users
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
@@ -151,6 +158,7 @@ CREATE TABLE problems (
 
 CREATE INDEX problems_tags_idx ON problems USING gin (tags);
 CREATE INDEX problems_public_difficulty_idx ON problems (difficulty, id) WHERE is_public;
+CREATE INDEX problems_updated_idx ON problems (updated_at DESC);
 
 CREATE TRIGGER problems_touch BEFORE UPDATE ON problems
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
@@ -298,6 +306,16 @@ CREATE INDEX submissions_problem_verdict_idx ON submissions (problem_id, verdict
 CREATE INDEX submissions_payload_idx ON submissions (problem_id, payload_sha256);
 -- Recovery sweep: re-enqueue anything not yet judged after a worker restart.
 CREATE INDEX submissions_pending_idx ON submissions (id) WHERE status <> 'judged';
+-- List pages at scale (scripts/bench/run.sh): solvers counted from the
+-- index alone, the last day for the admin overview, and the admin filters
+-- newest first.
+CREATE INDEX submissions_solved_idx ON submissions (problem_id, kind, user_id)
+  WHERE verdict = 'halmos';
+CREATE INDEX submissions_user_solved_idx ON submissions (user_id, problem_id)
+  WHERE verdict = 'halmos' AND kind = 'answer';
+CREATE INDEX submissions_created_idx ON submissions (created_at) INCLUDE (verdict);
+CREATE INDEX submissions_verdict_id_idx ON submissions (verdict, id);
+CREATE INDEX submissions_kind_id_idx ON submissions (kind, id);
 
 -- Photos attached to proof submissions (handwritten work from a phone). The
 -- image bytes live on the API's upload volume under storage_key; the API
