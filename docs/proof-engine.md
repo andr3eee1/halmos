@@ -234,9 +234,9 @@ the engine tries every residue assignment consistent with the known facts
     contradiction block concluding `m | x` ("if $p$ were odd, $p^2$ would
     be odd"). Later uses ("so $q$ is even too") then pass.
 
-  Otherwise the step goes to review ("concludes 2 | a from a power of a
-  without saying why"), and the proof with it: a person decides what the
-  gap costs. Forward steps need nothing: `a = 2k`, so `2 | a`; `2 | a`, so
+  Otherwise the step is a `gap` ("concludes 2 | a from a power of a
+  without saying why"), and the rubric takes points (section 6; 2 by
+  default), or sends the proof to a reviewer if the problem says so. Forward steps need nothing: `a = 2k`, so `2 | a`; `2 | a`, so
   `2 | a^2`.
 - **Naming the assumed number:** in "Suppose $p$ is odd, $p = 2m + 1$" the
   equation with the new `m` is a definition, not a second assumption.
@@ -494,6 +494,7 @@ page (or through the admin API):
 | `proof_spec.functions` | `["f"]` | Functions and sequences the problem uses, as single letters: `f(x)`, `a_n` (section 4d) |
 | `proof_spec.forall` | `["x", "y"]` | Variables the hypotheses hold for every value of (section 4f) |
 | `proof_spec.forall_where` | `["x != 0"]` | Conditions on those variables; a substitution must satisfy them |
+| `proof_spec.rubric` | `{"lemma_gap": 2, "slip": 1}` | Points off a proof that reaches the goal (section 6) |
 | `proof_scoring` | `milestones` / `strict` | See section 6 |
 | `proof_max_step` | 40 | Step-size limit (section 4) |
 
@@ -554,25 +555,64 @@ The goal is **reached** when the proof itself states it: a verified step
 Alternatively, every branch of an exhaustive split states it. It is not
 enough that the engine could derive the goal from what was written.
 
+Grading follows the conventions of the Romanian national olympiad (ONM):
+points come from the marking scheme (barem, here the milestones), a step
+that rests on an error earns nothing, a part of the proof that does not
+rest on it keeps its credit, and a correct proof loses points only for
+what the rubric names.
+
 | Outcome | Verdict code | Score under `milestones` | Score under `strict` |
 |---|---|---|---|
-| Every step verified, goal reached | `halmos` | 7 | 7 |
-| Every step verified, goal not reached | `unproven_goal` (new); `partial` if milestones were reached | milestones reached | milestones reached |
-| First problem is a wrong step | `wrong_answer`; `partial` if it keeps points | milestones before it | 0 |
-| First problem is a division by a possible zero | `domain_error` (new); `partial` if it keeps points | milestones before it | 0 |
-| First problem is a syntax error or unknown variable | `parse_error`; `partial` if it keeps points | milestones before it | 0 |
-| First problem is a step sent to review | no verdict: status `review` (new) | decided by the reviewer | decided by the reviewer |
+| Every step sound, goal reached | `halmos` | 7 | 7 |
+| Goal reached soundly, with rubric deductions (below) | `partial` | 7 minus the deductions, at least the milestones | the same, but a wrong step scores 0 |
+| Every step sound, goal not reached | `unproven_goal`; `partial` if milestones were reached | milestones reached | milestones reached |
+| A wrong step, and the goal needs it (or is not reached) | `wrong_answer`; `partial` if it keeps points | sound milestones | 0 |
+| The same with a division by a possible zero | `domain_error`; `partial` if it keeps points | sound milestones | 0 |
+| A syntax error or unknown variable | `parse_error`; `partial` if it keeps points | milestones before it | 0 |
+| A step sent to review | no verdict: status `review` | decided by the reviewer | decided by the reviewer |
 
-The first problem in line order decides:
-- **After a review step**, the check continues and treats that step as
-  accepted, so the reviewer also sees later errors.
-- **After a definite failure**, the check stops; later lines are reported as
-  `unchecked`.
+### Cascade: what rests on a wrong step
 
-Milestone points are capped at 6, so only a complete proof scores 7. They
-count only from lines before the first problem, because later lines may rest
-on it. The existing rule (`halmos` = 7, `partial` = 1–6, everything else 0)
-is unchanged.
+A wrong step does not end the check. What it states becomes a **tainted**
+fact, and every later step is checked twice when tainted facts are in
+scope: once as usual, and once with them set aside. A step that passes only
+with them is `invalid` ("needs the wrong step on line 3, so it does not
+count"); its statements are tainted in turn, so the taint follows every
+chain of reasoning built on the error. A step that passes without them
+keeps its status and its credit. Identities and rational forms need no
+facts, so they never depend on anything.
+
+- A contradiction found while tainted facts are in scope does not make
+  later claims hold vacuously once those facts are set aside.
+- A contradiction block or an induction with a tainted fact among its own
+  steps proves nothing: its conclusion is `invalid`.
+- The goal counts only when sound steps state it.
+- Milestones count from sound steps anywhere in the proof, not only before
+  the first problem.
+- After a step sent to review, the check goes on and treats it as accepted,
+  so the reviewer also sees later errors. A syntax error still stops it.
+
+### Rubric: points off a correct proof
+
+| Rule | `rubric` key | Default | Other settings |
+|---|---|---|---|
+| A known lemma used without its reason: "$a^2$ is even, so $a$ is even" (Euclid's lemma, section 4b). Counted once per lemma, however often it is used | `lemma_gap` | 2 points | 0–7 points, or `"review"` to send the proof to a reviewer |
+| A wrong step the goal does not need (a slip in a side computation), when the goal is still reached soundly. Each | `slip` | 1 point | 0–7 points, or `"fail"`: any wrong step fails the proof, keeping only milestone points |
+
+Such a step shows as `gap` (true, used without its reason) or `wrong`, and
+the report lists the deductions:
+`"deductions": [{"line": 12, "kind": "lemma_gap", "points": 2}]` with the
+rubric used (`"rubric": {"lemma_gap": 2, "slip": 1}`). The score is 7 minus
+the deductions, never below the milestone points the proof shows, and never
+below 0. Submission 141 (√2 irrational, with "so $a$ must also be even" and
+no reason) scores 5.
+
+On appeal, a reviewer can accept a `gap` line like a line in review: it then
+counts as justified and its deduction goes.
+
+Milestone points are capped at 6, so only a complete proof scores 7. The
+existing rule (`halmos` = 7, `partial` = 1–6, everything else 0) is
+unchanged.
 
 Judged proofs keep the report in `verdicts.details`; proofs in review keep it
 in the new `proof_reports` table. `GET /api/v1/submissions/{id}` returns
@@ -580,7 +620,7 @@ either as `details`:
 
 For the three-line proof "Atunci $(x - 2)(x - 3) = 0$. / Cazul 1: $x - 2 = 0$,
 deci $x = 2$. / Cazul 2: $x - 3 = 0$, deci $x = 4$." (verdict `partial`, 3
-points):
+points: the goal is never stated, so only the milestone counts):
 
 ```json
 {
@@ -598,6 +638,8 @@ points):
   ],
   "first_issue": {"line": 3, "kind": "wrong"},
   "milestones": [{"ordinal": 1, "line": 2, "points": 3}],
+  "deductions": [],
+  "rubric": {"lemma_gap": 2, "slip": 1},
   "goal": {"reached": false},
   "evaluations": 3758
 }

@@ -38,6 +38,28 @@ Run check(const std::string& text, std::vector<std::string> hyps,
   return r;
 }
 
+Run spec_run(const std::string& text, const ProofSpec& spec,
+             std::vector<ProofMilestone> miles = {}) {
+  ProofCheckIn in;
+  in.text = text;
+  in.spec = spec;
+  in.milestones = std::move(miles);
+  in.seed = 3;
+  Run r;
+  r.o = proof_check(in);
+  r.report = r.o.report;
+  return r;
+}
+
+ProofSpec make_spec(std::vector<std::string> hyps, const std::string& goal,
+                    bool integers = false) {
+  ProofSpec s;
+  s.hypotheses = std::move(hyps);
+  s.goal = goal;
+  s.integers = integers;
+  return s;
+}
+
 const char* kQuadratic =
     "Fie $x$ cu $x^2 - 5x + 6 = 0$.\n"
     "Atunci $(x - 2)(x - 3) = 0$.\n"
@@ -58,11 +80,14 @@ void test_worked_example() {
   CHECK(r.has("\"first_issue\":null"));
 
   // A wrong value in case 2: x = 3 satisfies the case and breaks "x = 4".
+  // The conclusion does not need it (it follows from line 2), so it is a
+  // slip: one point off.
   std::string bad = kQuadratic;
   bad.replace(bad.find("deci $x = 3$"), 12, "deci $x = 4$");
   Run w = check(bad, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3", m);
   CHECK_EQ(w.o.verdict, std::string("partial"));
-  CHECK_EQ(w.o.score, 3);
+  CHECK_EQ(w.o.score, 6);
+  CHECK(w.has("\"deductions\":[{\"line\":4,\"kind\":\"slip\",\"points\":1}]"));
   CHECK(w.has("\"status\":\"wrong\""));
   CHECK(w.has("\"witness\":{\"x\":\"3\"},\"lhs\":\"3\",\"rhs\":\"4\""));
   CHECK(w.has("\"first_issue\":{\"line\":4,\"kind\":\"wrong\"}"));
@@ -70,9 +95,62 @@ void test_worked_example() {
   Run s = check(bad, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3", m, true);
   CHECK_EQ(s.o.verdict, std::string("wrong_answer"));
   CHECK_EQ(s.o.score, 0);
-  // Without milestones a broken proof scores zero either way.
-  Run z = check(bad, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
+  // A rubric that fails any wrong step keeps only the barem points.
+  ProofSpec fail = make_spec({"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
+  fail.slip = -1;
+  Run f = spec_run(bad, fail, m);
+  CHECK_EQ(f.o.verdict, std::string("partial"));
+  CHECK_EQ(f.o.score, 3);
+  Run z = spec_run(bad, make_spec({"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3"));
+  CHECK_EQ(z.o.score, 6);
+  fail.slip = -1;
+  z = spec_run(bad, fail);
   CHECK_EQ(z.o.verdict, std::string("wrong_answer"));
+}
+
+void test_cascade() {
+  // A wrong step taints what needs it; the rest keeps its credit.
+  const char* slip =
+      "Fie $x$ cu $x^2 - 5x + 6 = 0$.\n"
+      "Atunci $(x - 2)(x - 3) = 0$.\n"
+      "Atunci $x^2 = 5x + 7$.\n"
+      "Deci $x^3 = 5x^2 + 7x$.\n"
+      "Cazul 1: $x - 2 = 0$, deci $x = 2$.\n"
+      "Cazul 2: $x - 3 = 0$, deci $x = 3$.\n"
+      "În ambele cazuri $x = 2$ sau $x = 3$.\n";
+  Run r = check(slip, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
+  CHECK(
+      r.has("\"line\":3,\"col\":9,\"math\":\"x^2 = 5x + 7\",\"status\":"
+            "\"wrong\""));
+  CHECK(
+      r.has("\"math\":\"x^3 = 5x^2 + 7x\",\"status\":\"invalid\",\"needs\":3"));
+  CHECK(r.has("\"math\":\"x = 3\",\"status\":\"ok\""));
+  CHECK_EQ(r.o.score, 6);
+
+  // When the goal needs the wrong step, the proof fails, and a milestone
+  // stated only through it earns nothing.
+  const char* chain =
+      "Atunci $x^2 = 5x - 7$.\n"
+      "Deci $x^3 = 5x^2 - 7x = 18x - 35$.\n"
+      "Deci $x^3 - 18x + 35 = 0$.\n";
+  std::vector<ProofMilestone> m = {{1, "x^3 = 5x^2 - 7x", 2},
+                                   {2, "x^2 = 5x - 7", 2}};
+  r = check(chain, {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30", m);
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  CHECK_EQ(r.o.score, 0);
+  CHECK(r.has("\"status\":\"invalid\",\"needs\":1"));
+  CHECK(!r.has("\"status\":\"unchecked\""));
+  CHECK(r.has("\"milestones\":[]"));
+
+  // A contradiction reached through a wrong step proves nothing.
+  const char* contra =
+      "Suppose, for contradiction, that $x != 2$.\n"
+      "Then $x = 3$.\n"
+      "So $x^2 = 10$, a contradiction.\n"
+      "Hence $x = 2$.\n";
+  r = check(contra, {"x^2 - 5x + 6 = 0"}, "x = 2");
+  CHECK(r.o.review || r.o.verdict != "halmos");
+  CHECK(!r.has("\"tactic\":\"contradiction\",\"from\""));
 }
 
 void test_identities() {
@@ -583,28 +661,6 @@ void test_inequalities() {
       !proof_spec_from_json("{\"goal\":\"x >= 0\",\"max_terms\":-1}", s, err));
 }
 
-Run spec_run(const std::string& text, const ProofSpec& spec,
-             std::vector<ProofMilestone> miles = {}) {
-  ProofCheckIn in;
-  in.text = text;
-  in.spec = spec;
-  in.milestones = std::move(miles);
-  in.seed = 3;
-  Run r;
-  r.o = proof_check(in);
-  r.report = r.o.report;
-  return r;
-}
-
-ProofSpec make_spec(std::vector<std::string> hyps, const std::string& goal,
-                    bool integers = false) {
-  ProofSpec s;
-  s.hypotheses = std::move(hyps);
-  s.goal = goal;
-  s.integers = integers;
-  return s;
-}
-
 void test_irrational() {
   // The classic: sqrt(2) is irrational, by contradiction and parity.
   const char* sqrt2 =
@@ -922,15 +978,34 @@ std::string cited_sqrt2() {
 
 void test_written_proofs() {
   // Every line reads, but "a^2 is even, so a is even" is Euclid's lemma
-  // with no reason given: not a full score, a person decides.
+  // with no reason given: the rubric takes 2 points, once for a and b.
   Run r = check(kTypstSqrt2, {}, "sqrt(2) notin QQ");
-  CHECK(r.o.review);
-  CHECK(r.has("\"first_issue\":{\"line\":12,\"kind\":\"review\"}"));
+  CHECK_EQ(r.o.verdict, std::string("partial"));
+  CHECK_EQ(r.o.score, 5);
+  CHECK(r.has("\"math\":\"2 | (a)\",\"status\":\"gap\""));
+  CHECK(
+      r.has("\"deductions\":[{\"line\":12,\"kind\":\"lemma_gap\","
+            "\"points\":2}]"));
+  CHECK(r.has("\"first_issue\":null"));
   CHECK(r.has("concludes 2 | a from a power of a without saying why"));
   CHECK(r.has("concludes 2 | b from a power of b without saying why"));
   CHECK(r.has("the denominator of fraction a/b is not zero"));
   CHECK(!r.has("square"));
   CHECK(!r.has("\"parse\""));
+
+  // A setter may send such gaps to a reviewer instead.
+  ProofSpec rv = make_spec({}, "sqrt(2) notin QQ");
+  rv.lemma_gap = -1;
+  Run rr = spec_run(kTypstSqrt2, rv);
+  CHECK(rr.o.review);
+  CHECK(rr.has("\"first_issue\":{\"line\":12,\"kind\":\"review\"}"));
+  // On appeal a reviewer may waive the gap: the line counts as verified.
+  ProofCheckIn appeal;
+  appeal.text = kTypstSqrt2;
+  appeal.spec = make_spec({}, "sqrt(2) notin QQ");
+  appeal.accepted_lines = {12, 17};
+  appeal.seed = 3;
+  CHECK_EQ(proof_check(appeal).verdict, std::string("halmos"));
 
   // Citing it once covers the second use.
   r = check(cited_sqrt2(), {}, "sqrt(2) notin QQ");
@@ -1065,6 +1140,7 @@ void test_statement_goals() {
 
 void test_check() {
   test_written_proofs();
+  test_cascade();
   test_statement_goals();
   test_irrational();
   test_not_equal();

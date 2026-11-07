@@ -11,6 +11,7 @@ import {
   Eye,
   GitBranch,
   Minus,
+  Unlink,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -35,7 +36,19 @@ const STATUS: Record<
     tone: "text-bad",
     rank: 6,
   },
+  invalid: {
+    icon: Unlink,
+    label: "Needs a wrong step",
+    tone: "text-bad",
+    rank: 5.5,
+  },
   parse: { icon: CircleSlash, label: "Parse error", tone: "text-bad", rank: 5 },
+  gap: {
+    icon: AlertTriangle,
+    label: "Unjustified",
+    tone: "text-warn",
+    rank: 4.5,
+  },
   review: { icon: Eye, label: "Needs review", tone: "text-warn", rank: 4 },
   unchecked: {
     icon: Circle,
@@ -133,7 +146,14 @@ function Witness({ s }: { s: ProofStep }) {
 }
 
 function StepNote({ s }: { s: ProofStep }) {
-  const flagged = ["wrong", "domain", "review", "parse"].includes(s.status);
+  const flagged = [
+    "wrong",
+    "domain",
+    "review",
+    "parse",
+    "invalid",
+    "gap",
+  ].includes(s.status);
   return (
     <div
       className={cn(
@@ -193,6 +213,11 @@ export function ProofReport({
   for (const m of report.milestones ?? []) {
     miles.set(m.line, (miles.get(m.line) ?? 0) + m.points);
   }
+  const offs = new Map<number, number>();
+  for (const d of report.deductions ?? []) {
+    offs.set(d.line, (offs.get(d.line) ?? 0) + d.points);
+  }
+  const off = (report.deductions ?? []).reduce((a, d) => a + d.points, 0);
   const issue = report.first_issue ?? null;
   const points = (report.milestones ?? []).reduce((a, m) => a + m.points, 0);
   const text = source.replace(/\r\n?/g, "\n").split("\n");
@@ -237,6 +262,11 @@ export function ProofReport({
           <Badge variant="outline" className="font-normal">
             {report.milestones!.length} milestone
             {report.milestones!.length > 1 ? "s" : ""} · {points} pts
+          </Badge>
+        )}
+        {off > 0 && (
+          <Badge variant="outline" className="text-bad font-normal">
+            Rubric · −{off} pts
           </Badge>
         )}
         <span className="text-muted-foreground">
@@ -284,9 +314,14 @@ export function ProofReport({
           const meta = worst ? STATUS[worst.status] : null;
           const Icon = meta?.icon;
           const flagged = steps.some((s) =>
-            ["wrong", "domain", "review", "parse"].includes(s.status),
+            ["wrong", "domain", "review", "parse", "invalid", "gap"].includes(
+              s.status,
+            ),
           );
-          const reviewable = steps.some((s) => s.status === "review");
+          // Staff may accept a step to review, or waive a gap on appeal.
+          const reviewable = steps.some(
+            (s) => s.status === "review" || s.status === "gap",
+          );
           return (
             <li
               key={n}
@@ -324,6 +359,11 @@ export function ProofReport({
                 {miles.has(n) && (
                   <Badge variant="outline" className="text-ok font-normal">
                     +{miles.get(n)}
+                  </Badge>
+                )}
+                {offs.has(n) && (
+                  <Badge variant="outline" className="text-bad font-normal">
+                    −{offs.get(n)}
                   </Badge>
                 )}
                 {accept && reviewable && (

@@ -299,7 +299,9 @@ export type ProofStepStatus =
   | "domain"
   | "review"
   | "parse"
-  | "unchecked";
+  | "unchecked"
+  | "invalid" // needs a wrong step, so it does not count
+  | "gap"; // true, but a known lemma is used without its reason
 
 export interface ProofStep {
   line: number;
@@ -317,6 +319,19 @@ export interface ProofStep {
   lhs?: string;
   rhs?: string;
   reason?: string;
+  needs?: number; // invalid: the wrong step it needs
+}
+
+// Points off under the problem's rubric (docs/proof-engine.md, section 6).
+export interface ProofDeduction {
+  line: number;
+  kind: "lemma_gap" | "slip";
+  points: number;
+}
+
+export interface ProofRubric {
+  lemma_gap?: number | "review";
+  slip?: number | "fail";
 }
 
 // The engine's report on a proof (docs/proof-engine.md, section 6), found
@@ -333,6 +348,8 @@ export interface ProofReport {
   } | null;
   milestones?: { ordinal: number; line: number; points: number }[];
   goal?: { reached: boolean };
+  deductions?: ProofDeduction[];
+  rubric?: ProofRubric;
   // The problem has no proof setup: the claim was read from its statement.
   spec_from_statement?: {
     goal: string;
@@ -364,6 +381,7 @@ export interface ProofSpec {
   functions?: string[];
   forall?: string[];
   forall_where?: string[];
+  rubric?: ProofRubric;
 }
 
 // ------------------------------------------------------------ admin

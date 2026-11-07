@@ -47,6 +47,8 @@ interface Form {
   functions: string;
   forall: string;
   forall_where: string;
+  lemma_gap: string; // points, or "review"
+  slip: string; // points, or "fail"
 }
 
 const EMPTY: Form = {
@@ -72,6 +74,8 @@ const EMPTY: Form = {
   functions: "",
   forall: "",
   forall_where: "",
+  lemma_gap: "2",
+  slip: "1",
 };
 
 function formOf(p: Problem): Form {
@@ -98,6 +102,8 @@ function formOf(p: Problem): Form {
     functions: (p.proof_spec?.functions ?? []).join(", "),
     forall: (p.proof_spec?.forall ?? []).join(", "),
     forall_where: (p.proof_spec?.forall_where ?? []).join("\n"),
+    lemma_gap: String(p.proof_spec?.rubric?.lemma_gap ?? 2),
+    slip: String(p.proof_spec?.rubric?.slip ?? 1),
   };
 }
 
@@ -167,6 +173,20 @@ export function ProblemEditPage() {
                 ...(f.forall.trim() ? { forall: list(f.forall, /,/) } : {}),
                 ...(f.forall_where.trim()
                   ? { forall_where: list(f.forall_where, /\n/) }
+                  : {}),
+                ...(f.lemma_gap !== "2" || f.slip !== "1"
+                  ? {
+                      rubric: {
+                        lemma_gap:
+                          f.lemma_gap === "review"
+                            ? ("review" as const)
+                            : Number(f.lemma_gap),
+                        slip:
+                          f.slip === "fail"
+                            ? ("fail" as const)
+                            : Number(f.slip),
+                      },
+                    }
                   : {}),
               }
             : null,
@@ -596,6 +616,37 @@ function ProofSetup({
                 value={f.max_terms}
                 onChange={(e) => set({ max_terms: e.target.value })}
               />
+            </Field>
+            <Field
+              label="Lemma used without its reason"
+              hint="“a² is even, so a is even” with no word on why (Euclid's lemma): points off a proof that reaches the goal, once per lemma."
+            >
+              <Select
+                value={f.lemma_gap}
+                onChange={(e) => set({ lemma_gap: e.target.value })}
+              >
+                <option value="1">−1 point</option>
+                <option value="2">−2 points</option>
+                <option value="3">−3 points</option>
+                <option value="0">No deduction</option>
+                <option value="review">Send to a reviewer</option>
+              </Select>
+            </Field>
+            <Field
+              label="Wrong step the goal does not need"
+              hint="A slip the rest of the proof does not rely on. Steps that rely on a wrong step never count."
+            >
+              <Select
+                value={f.slip}
+                onChange={(e) => set({ slip: e.target.value })}
+              >
+                <option value="1">−1 point each</option>
+                <option value="2">−2 points each</option>
+                <option value="0">No deduction</option>
+                <option value="fail">
+                  Fail the proof (milestone points only)
+                </option>
+              </Select>
             </Field>
           </div>
         </>
