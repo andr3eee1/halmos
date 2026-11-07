@@ -5,6 +5,7 @@
 #include "lp.h"
 #include "poly.h"
 #include "proof_check.h"
+#include "proof_infer.h"
 
 using namespace hm;
 
@@ -882,7 +883,150 @@ void test_residue_soundness() {
 
 }  // namespace
 
+// A proof written the way people write it in Typst: a heading that restates
+// the claim, "assume by contradiction", the fraction's conditions on the
+// next line, parity in words and a closing square.
+const char* kTypstSqrt2 =
+    "= Proof: $sqrt(2)$ is irrational\n"
+    "\n"
+    "Assume by contradiction that $sqrt(2)$ is rational. Then it can be "
+    "written as an irreducible fraction:\n"
+    "\n"
+    "$ sqrt(2) = a / b $ <eq:rational>\n"
+    "\n"
+    "where $a, b in ZZ$, $b != 0$, and $gcd(a, b) = 1$.\n"
+    "\n"
+    "Squaring both sides of @eq:rational gives:\n"
+    "$ 2 = a^2 / b^2 => a^2 = 2b^2 $\n"
+    "\n"
+    "This implies $a^2$ is even, so $a$ must also be even.\n"
+    "\n"
+    "Let $a = 2k$ for some $k in ZZ$. Substituting this into the equation:\n"
+    "$ (2k)^2 = 2b^2 => 4k^2 = 2b^2 => b^2 = 2k^2 $\n"
+    "\n"
+    "This implies $b^2$ is even, so $b$ must also be even.\n"
+    "\n"
+    "Since both $a$ and $b$ are even, they share a common factor of $2$, "
+    "which contradicts our initial assumption that $gcd(a, b) = 1$.\n"
+    "\n"
+    "Therefore, **$sqrt(2)$ is irrational**. #h(1fr) $square$\n";
+
+void test_written_proofs() {
+  Run r = check(kTypstSqrt2, {}, "sqrt(2) notin QQ");
+  CHECK(!r.o.review);
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"first_issue\":null"));
+  CHECK(r.has("\"math\":\"2 | (a)\",\"status\":\"ok\""));
+  CHECK(r.has("the denominator of fraction a/b is not zero"));
+  CHECK(!r.has("square"));
+
+  // "We argue by contradiction." on its own line opens the block at the
+  // next assumption; "by contradiction" in a conclusion opens nothing.
+  r = check(
+      "We argue by contradiction.\n"
+      "Suppose $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and "
+      "$gcd(p, q) = 1$.\n"
+      "Then $p^2 = 2q^2$, so $2 | p^2$, so $2 | p$.\n"
+      "Let $p = 2k$. Then $q^2 = 2k^2$, so $2 | q$.\n"
+      "This contradicts $gcd(p, q) = 1$.\n"
+      "So, by contradiction, $sqrt(2)$ is irrational.\n",
+      {}, "sqrt(2) notin QQ");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+
+  // Divisibility in words, in the statement and in the proof.
+  JudgeIn in;
+  in.kind = SUB_PROOF;
+  in.statement =
+      "Show that $n^3 - n$ is divisible by $6$ for every integer $n$.";
+  in.payload =
+      "$n^3 - n = (n - 1) n (n + 1)$.\n"
+      "So $n^3 - n$ is divisible by $6$.\n";
+  JudgeOut o = judge_run(in);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  CHECK(o.details.find("\"math\":\"(6) | (n^3 - n)\",\"status\":\"ok\"") !=
+        std::string::npos);
+}
+
+std::string inferred(const std::string& statement) {
+  ProofSpec s;
+  std::string why;
+  return proof_spec_infer(statement, s, why) ? proof_spec_json(s)
+                                             : "no: " + why;
+}
+
+void test_statement_goals() {
+  CHECK_EQ(inferred("Prove that $sqrt(2)$ is irrational."),
+           std::string("{\"goal\":\"(sqrt(2)) notin QQ\",\"hypotheses\":[],"
+                       "\"domain\":\"real\"}"));
+  CHECK_EQ(inferred("Let $a, b, c$ be positive real numbers such that "
+                    "$abc = 1$. Prove that $a + b + c >= 3$."),
+           std::string("{\"goal\":\"a + b + c >= 3\",\"hypotheses\":[\"abc = "
+                       "1\",\"a > 0\",\"b > 0\",\"c > 0\"],\"domain\":"
+                       "\"real\"}"));
+  CHECK_EQ(inferred("Fie $a, b, c > 0$ cu $abc = 1$. Arătați că "
+                    "$a + b + c >= 3$."),
+           std::string("{\"goal\":\"a + b + c >= 3\",\"hypotheses\":[\"a > "
+                       "0\",\"b > 0\",\"c > 0\",\"abc = 1\"],\"domain\":"
+                       "\"real\"}"));
+  CHECK_EQ(inferred("Prove that for every positive integer $n$, "
+                    "$1 + 2 + ... + n = n(n+1)/2$."),
+           std::string("{\"goal\":\"1 + 2 + ... + n = n(n+1)/2\","
+                       "\"hypotheses\":[\"n >= 1\"],\"domain\":\"integer\"}"));
+  CHECK_EQ(inferred("Prove that if $x > 0$, then $x + 1/x >= 2$."),
+           std::string("{\"goal\":\"x + 1/x >= 2\",\"hypotheses\":[\"x > "
+                       "0\"],\"domain\":\"real\"}"));
+  CHECK_EQ(inferred("Show that $n^3 - n$ is divisible by $6$ for every "
+                    "integer $n$."),
+           std::string("{\"goal\":\"(6) | (n^3 - n)\",\"hypotheses\":[],"
+                       "\"domain\":\"integer\"}"));
+  // A natural n next to a real x: x stays real, n says it is natural.
+  CHECK_EQ(inferred("Let $x >= -1$ and let $n$ be a natural number. Prove "
+                    "that $(1 + x)^n >= 1 + n x$."),
+           std::string("{\"goal\":\"(1 + x)^n >= 1 + n x\",\"hypotheses\":"
+                       "[\"x >= -1\",\"n >= 0\",\"n in NN\"],\"domain\":"
+                       "\"real\"}"));
+
+  // Statements that are not one closed claim stay with a person.
+  const char* refused[] = {
+      "Find all functions $f: RR -> RR$ with $f(x + y) = f(x) + f(y)$.",
+      "a) Prove that $x^2 >= 0$. b) Prove that $x^2 + 1 > 0$.",
+      "Prove that there are infinitely many primes.",
+      "Let $n$ be an integer and $x$ a real number. Prove that "
+      "$x^2 + n^2 >= 0$.",
+      "Prove that $sin(x)^2 + cos(x)^2 = 1$.",
+      "Prove that $x > 0$ and $y > 0$.",
+      "Prove that $x^2 >= 0$. Hint: $x^2 = x x$.",
+      "Compute $1 + 2 + ... + 100$.",
+      "Prove that $p^2 - 1$ is divisible by $24$ for every prime $p > 3$.",
+      "Prove it.",
+      "",
+  };
+  for (const char* s : refused) {
+    if (inferred(s).compare(0, 4, "no: ") != 0) {
+      fprintf(stderr, "read a spec from: %s\n", s);
+      CHECK(false);
+    }
+  }
+
+  // The judge reads the statement when no spec is configured, and says so.
+  JudgeIn in;
+  in.kind = SUB_PROOF;
+  in.payload = kTypstSqrt2;
+  in.statement = "Prove that $sqrt(2)$ is irrational.";
+  JudgeOut o = judge_run(in);
+  CHECK(!o.review);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  CHECK(o.details.find("\"spec_from_statement\":{\"goal\":\"(sqrt(2)) notin "
+                       "QQ\"") != std::string::npos);
+  in.statement = "Prove that there are infinitely many primes.";
+  o = judge_run(in);
+  CHECK(o.review);
+  CHECK(o.details.find("no automatic proof checking") != std::string::npos);
+}
+
 void test_check() {
+  test_written_proofs();
+  test_statement_goals();
   test_irrational();
   test_not_equal();
   test_induction();

@@ -187,7 +187,7 @@ req anon GET "/api/v1/users/$C"
 CR="$(field .user.rating)"
 if (( BR > 1500 && CR < 1500 && BR - 1500 == 1500 - CR )); then pass "zero-sum ratings: bob $BR, carol $CR"; else CODE=""; fail "zero-sum ratings: bob $BR, carol $CR"; fi
 req anon GET "/api/v1/leaderboard?limit=100"
-if jq -e --arg b "$B" --arg c "$C" '[.users[].handle] | (index($b) < index($c))' <<<"$BODY" >/dev/null; then pass "leaderboard orders by rating"; else fail "leaderboard orders by rating"; fi
+if jq -e --arg b "$B" --arg c "$C" '[.users[].handle] | index($b) as $i | index($c) as $j | $i != null and ($j == null or $i < $j)' <<<"$BODY" >/dev/null; then pass "leaderboard orders by rating"; else fail "leaderboard orders by rating"; fi
 req anon GET "/api/v1/contests/$SLUG/standings"
 has .final true "standings are marked final"
 
@@ -361,6 +361,16 @@ SF="$(field .submission.id)"
 wait_judged bob "$SF"
 has .submission.verdict halmos "a substitution into a functional equation is a HALMOS"
 has '.submission.details.steps[0].reason' "substitutes x = 0, y = 0 into the hypothesis" "the report names the substitution"
+PS="e2e-$RUN-statement"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PS" '{slug: $s, title: "Root two again", statement_typst: "Prove that $sqrt(2)$ is irrational.", kind: "proof", is_public: true}')"
+code 201 "admin creates a proof problem with no proof setup"
+req bob GET "/api/v1/problems/$PS"
+has .problem.auto_checked true "a statement that asks for a proof is checked automatically"
+submit bob "$(jq -nc --arg p "$PS" --arg t "$SQRT2" '{problem: $p, kind: "proof", payload: $t}')"
+SS="$(field .submission.id)"
+wait_judged bob "$SS"
+has .submission.verdict halmos "with no setup, the proof is checked against the statement's claim"
+has .submission.details.spec_from_statement.goal "(sqrt(2)) notin QQ" "the report says what was read from the statement"
 
 echo "== admin panel"
 req alice GET /api/v1/admin/overview

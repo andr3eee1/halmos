@@ -24,6 +24,8 @@ struct JudgeIn {
   // proof: problems.proof_spec (empty = not configured), proof_scoring,
   // proof_max_step, and the problem's checkpoints as milestones.
   std::string proof_spec_json;
+  // proof: problems.statement_typst, read for a spec when none is set.
+  std::string statement;
   bool proof_strict = false;
   int proof_max_step = 40;
   std::vector<ProofMilestone> milestones;

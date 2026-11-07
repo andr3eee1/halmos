@@ -6,6 +6,7 @@
 #include "equiv.h"
 #include "expr.h"
 #include "json.h"
+#include "proof_infer.h"
 #include "sha256.h"
 #include "solvers.h"
 
@@ -172,19 +173,26 @@ static JudgeOut review_of(const std::string& reason) {
   return o;
 }
 
-// Typed proofs on problems with a proof spec are checked by proof_check;
-// anything else (photos only, no spec) waits for a person.
+// Typed proofs are checked by proof_check against the problem's proof
+// spec or, when the setter configured none, the one its statement states
+// ("Prove that $sqrt(2)$ is irrational."). Anything else (photos only, a
+// statement the judge cannot read) waits for a person.
 static JudgeOut check_proof(const JudgeIn& in, const JVal& params) {
+  ProofCheckIn pc;
+  std::string err;
+  std::string inferred;  // the spec read from the statement, as JSON
   if (in.proof_spec_json.empty()) {
-    return review_of("this problem has no automatic proof checking");
+    std::string why;
+    if (!proof_spec_infer(in.statement, pc.spec, why)) {
+      return review_of("this problem has no automatic proof checking (" + why +
+                       ")");
+    }
+    inferred = proof_spec_json(pc.spec);
+  } else if (!proof_spec_from_json(in.proof_spec_json, pc.spec, err)) {
+    return out_of("judge_error", 0, err_json(err));
   }
   if (in.payload.find('$') == std::string::npos) {
     return review_of("the proof has no typed math to check");
-  }
-  ProofCheckIn pc;
-  std::string err;
-  if (!proof_spec_from_json(in.proof_spec_json, pc.spec, err)) {
-    return out_of("judge_error", 0, err_json(err));
   }
   for (auto& kv : params.obj) {
     int64_t v;
@@ -207,6 +215,11 @@ static JudgeOut check_proof(const JudgeIn& in, const JVal& params) {
   o.verdict = r.verdict;
   o.score = r.score;
   o.details = r.report;
+  // The report says what was checked, so a reviewer can see the reading.
+  if (!inferred.empty() && o.details.size() >= 2 && o.details.back() == '}') {
+    o.details.pop_back();
+    o.details += ",\"spec_from_statement\":" + inferred + "}";
+  }
   return o;
 }
 

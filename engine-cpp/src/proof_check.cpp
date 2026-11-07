@@ -3921,6 +3921,11 @@ struct Checker {
     int claim = -1;
     std::string a, b;  // numerator and denominator, new integers
     const Expr* e = nullptr;
+    // "where $a, b in ZZ$ and $gcd(a, b) = 1$" on the next line: the claim
+    // that may continue the choices, and the line it is on.
+    int next = -1;
+    int cont = 0;
+    bool coprime = false;  // gcd(a, b) = 1 already added
   };
 
   Intro intro;
@@ -3929,8 +3934,17 @@ struct Checker {
   // a rational number is a fraction of integers, which may be taken in
   // lowest terms with a positive denominator.
   void prepare_line(size_t first) {
+    Intro old = intro;
     intro = Intro();
     int line = g.claims[first].line;
+    find_intro(first, line);
+    if (!intro.on && old.on && old.next == (int)first) {
+      intro = old;
+      intro.cont = line;
+    }
+  }
+
+  void find_intro(size_t first, int line) {
     for (size_t i = first; i < g.claims.size() && g.claims[i].line == line;
          i++) {
       const ProofClaim& cl = g.claims[i];
@@ -4018,8 +4032,12 @@ struct Checker {
       nz.forms = {Form{var_expr(intro.b), zero}};
       nz.line = cl.line;
       add_fact(b, nz);
-      if (cl.coprime) {
+      // "... as an irreducible fraction:" just before the display.
+      const ProofClaim* before = ci > 0 ? &g.claims[ci - 1] : nullptr;
+      if (cl.coprime || (before && before->coprime && before->line < cl.line &&
+                         before->line >= cl.line - 2)) {
         add_fact(b, coprime_fact(cl.line));
+        intro.coprime = true;
       }
       if (cl.role == PR_CASE) {
         branch_conds_intro[b] = ci;
@@ -4029,6 +4047,10 @@ struct Checker {
       st.reason = "writes " + infix(*intro.e) + " as a fraction of integers " +
                   intro.a + "/" + intro.b;
       return true;
+    }
+    if (cl.coprime && !intro.coprime) {
+      add_fact(b, coprime_fact(cl.line));
+      intro.coprime = true;
     }
     if (sm.kind == S_DECL) {
       st.status = ST_NOTE;
@@ -4073,8 +4095,14 @@ struct Checker {
     add_fact(b, f);
     st.status = ok_status;
     st.tactic = T_RATIONAL;
-    st.reason = "the fraction " + intro.a + "/" + intro.b +
-                " may be taken in lowest terms, with a positive denominator";
+    std::string fr = "the fraction " + intro.a + "/" + intro.b;
+    if (ga) {
+      st.reason = fr + " may be taken in lowest terms";
+    } else if (f.kind == F_NE) {
+      st.reason = "the denominator of " + fr.substr(4) + " is not zero";
+    } else {
+      st.reason = fr + " may be taken with a positive denominator";
+    }
     return true;
   }
 
@@ -5374,8 +5402,12 @@ struct Checker {
       induction_marker(ci, st);
       return;
     }
-    if (intro.on && cl.line == intro.line && handle_intro(ci, st)) {
-      return;
+    if (intro.on && (cl.line == intro.line || cl.line == intro.cont)) {
+      if (handle_intro(ci, st)) {
+        intro.next = ci + 1;
+        return;
+      }
+      intro.next = -1;
     }
     if (induction_claim(ci, st)) {
       return;

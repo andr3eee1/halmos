@@ -138,7 +138,8 @@ int db_load(Db& d, const Claim& c, JudgeIn& in, std::string& err) {
       q(d,
         "SELECT p.solver_key, p.time_limit_ms, i.params::text, "
         "       k.master_expr, array_to_json(k.variables)::text, "
-        "       p.proof_spec::text, p.proof_scoring::text, p.proof_max_step "
+        "       p.proof_spec::text, p.proof_scoring::text, p.proof_max_step, "
+        "       p.statement_typst "
         "  FROM problems p "
         "  LEFT JOIN problem_instances i ON i.id = $2 "
         "  LEFT JOIN problem_checkpoints k ON k.id = $3 "
@@ -182,9 +183,13 @@ int db_load(Db& d, const Claim& c, JudgeIn& in, std::string& err) {
     }
   }
   in.proof_spec_json.clear();
+  in.statement.clear();
   in.milestones.clear();
-  if (c.kind == SUB_PROOF && !PQgetisnull(r.r, 0, 5)) {
-    in.proof_spec_json = col_str(r.r, 0, 5);
+  if (c.kind == SUB_PROOF) {
+    if (!PQgetisnull(r.r, 0, 5)) {
+      in.proof_spec_json = col_str(r.r, 0, 5);
+    }
+    in.statement = col_str(r.r, 0, 8);
     in.proof_strict = col_str(r.r, 0, 6) == "strict";
     in.proof_max_step = (int)col_i64(r.r, 0, 7, 40);
     // The problem's checkpoints are the proof's milestones.

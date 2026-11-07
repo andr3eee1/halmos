@@ -333,6 +333,12 @@ export interface ProofReport {
   } | null;
   milestones?: { ordinal: number; line: number; points: number }[];
   goal?: { reached: boolean };
+  // The problem has no proof setup: the claim was read from its statement.
+  spec_from_statement?: {
+    goal: string;
+    hypotheses: string[];
+    domain: "integer" | "real";
+  };
   reason?: string;
   error?: string;
   review?: { by: string; verdict: Verdict; score: number; note: string };

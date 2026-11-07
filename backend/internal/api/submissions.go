@@ -202,9 +202,10 @@ func (s *Server) createSubmission(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return pgError(err)
 	}
-	// A typed proof on a problem with a proof spec goes to the judge; any other
-	// proof (photos only, or no spec) waits for a person.
-	judge := kind != "proof" || (p.ProofSpec != nil && strings.Contains(payload, "$"))
+	// A typed proof goes to the judge, which checks it against the problem's
+	// proof spec or the claim its statement asks for, and hands what it cannot
+	// read to a person. Photos alone wait for a person.
+	judge := kind != "proof" || strings.Contains(payload, "$")
 	status := "queued"
 	if !judge {
 		status = "review"

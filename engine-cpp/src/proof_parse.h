@@ -90,6 +90,9 @@ const int PROOF_MAX_DEPTH = 6;
 bool proof_parse(const std::string& text, ProofGraph& g,
                  const ParseOpts* opts = nullptr);
 const char* proof_role_text(int role);
+// Prose folded the way the parser matches words: lower case, Romanian
+// diacritics dropped, other non-ASCII characters turned into spaces.
+std::string proof_fold_prose(const std::string& prose);
 std::string proof_graph_json(const ProofGraph& g);
 
 }  // namespace hm

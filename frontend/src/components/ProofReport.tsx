@@ -244,6 +244,27 @@ export function ProofReport({
         </span>
       </div>
 
+      {report.spec_from_statement && (
+        <p className="text-muted-foreground text-xs">
+          Goal read from the statement:{" "}
+          <Tex latex={typstMathToLatex(report.spec_from_statement.goal)} />
+          {report.spec_from_statement.hypotheses.length > 0 && (
+            <>
+              , given{" "}
+              {report.spec_from_statement.hypotheses.map((h, i) => (
+                <span key={i}>
+                  {i > 0 && ", "}
+                  <Tex latex={typstMathToLatex(h)} />
+                </span>
+              ))}
+            </>
+          )}
+          {report.spec_from_statement.domain === "integer" &&
+            ", over the integers"}
+          .
+        </p>
+      )}
+
       {issue?.kind === "parse" && issue.reason && (
         <p className="text-sm text-bad">
           Line {issue.line}

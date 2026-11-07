@@ -1,0 +1,585 @@
+#include "proof_infer.h"
+
+#include <cctype>
+#include <cstring>
+#include <map>
+#include <set>
+#include <vector>
+
+#include "json.h"
+#include "proof_parse.h"
+
+namespace hm {
+
+namespace {
+
+// A word of folded prose, a math segment, or the end of a sentence.
+enum TokKind { T_WORD, T_MATH, T_BREAK };
+
+struct Tok {
+  int kind;
+  std::string s;
+};
+
+bool tokenize(const std::string& text, std::vector<Tok>& out) {
+  std::string cur;
+  bool in_math = false;
+  auto prose = [&](const std::string& p) {
+    std::string f = proof_fold_prose(p);
+    std::string w;
+    for (size_t i = 0; i <= f.size(); i++) {
+      char c = i < f.size() ? f[i] : ' ';
+      if (isalnum((unsigned char)c)) {
+        w += c;
+        continue;
+      }
+      if (!w.empty()) {
+        out.push_back({T_WORD, w});
+        w.clear();
+      }
+      if (c == '.' || c == ';' || c == '?' || c == '!') {
+        out.push_back({T_BREAK, ""});
+      }
+    }
+  };
+  for (size_t i = 0; i < text.size(); i++) {
+    char c = text[i];
+    if (c == '\\' && i + 1 < text.size() && text[i + 1] == '$') {
+      cur += ' ';
+      i++;
+      continue;
+    }
+    if (c == '$') {
+      if (in_math) {
+        out.push_back({T_MATH, cur});
+      } else {
+        prose(cur);
+      }
+      cur.clear();
+      in_math = !in_math;
+      continue;
+    }
+    cur += (c == '\n' || c == '\r' || c == '\t') ? ' ' : c;
+  }
+  if (in_math) {
+    return false;
+  }
+  prose(cur);
+  return true;
+}
+
+bool in(const char* const* list, const std::string& w) {
+  for (; *list; list++) {
+    if (w == *list) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Words that ask for something other than one closed claim, or that name
+// objects the engine has no model of.
+const char* const kRefuse[] = {
+    "find",        "determine",      "compute",     "calculate",   "evaluate",
+    "exist",       "exists",         "existence",   "function",    "functions",
+    "sequence",    "sequences",      "polynomial",  "polynomials", "triangle",
+    "circle",      "angle",          "angles",      "point",       "points",
+    "polygon",     "line",           "lines",       "prime",       "primes",
+    "probability", "minimum",        "maximum",     "smallest",    "largest",
+    "least",       "greatest",       "infinitely",  "infinite",    "unique",
+    "uniquely",    "only",           "digit",       "digits",      "divisor",
+    "divisors",    "matrix",         "matrices",    "vector",      "vectors",
+    "set",         "sets",           "limit",       "integral",    "derivative",
+    "many",        "gasiti",         "determinati", "calculati",   "aflati",
+    "exista",      "functie",        "functia",     "functii",     "functiile",
+    "sir",         "sirul",          "siruri",      "polinom",     "polinomul",
+    "triunghi",    "triunghiul",     "cerc",        "cercul",      "unghi",
+    "unghiul",     "punct",          "puncte",      "dreapta",     "prim",
+    "prime",       "probabilitatea", "minim",       "minima",      "maxim",
+    "maxima",      "unic",           "unica",       "cifra",       "cifre",
+    "divizor",     "divizori",       "infinit",     "infinitate",  "matrice",
+    "multime",     "multimea",       "limita",      "integrala",   "derivata",
+    "cate",        nullptr};
+
+// Names a statement's math may use only as functions the engine lacks.
+const char* const kMathRefuse[] = {
+    "sin",    "cos",    "tan", "tg",  "cot", "ctg",  "sec",   "csc",  "log",
+    "ln",     "lg",     "exp", "lim", "max", "min",  "floor", "ceil", "arcsin",
+    "arccos", "arctan", "det", "deg", "int", "sinh", "cosh",  "tanh", nullptr};
+
+// "Prove that", "Aratati ca": what follows is the claim.
+const char* const kTriggers[] = {"prove that",
+                                 "show that",
+                                 "demonstrate that",
+                                 "verify that",
+                                 "establish that",
+                                 "prove the inequality",
+                                 "prove the identity",
+                                 "prove",
+                                 "aratati ca",
+                                 "arata ca",
+                                 "aratam ca",
+                                 "arate ca",
+                                 "demonstrati ca",
+                                 "demonstreaza ca",
+                                 "demonstram ca",
+                                 "demonstreze ca",
+                                 "demonstrati inegalitatea",
+                                 "demonstrati egalitatea",
+                                 "aratati inegalitatea",
+                                 nullptr};
+
+const char* const kInt[] = {"integer",  "integers", "intreg",   "intregi",
+                            "intregul", "natural",  "naturals", "naturale",
+                            "naturali", "whole",    nullptr};
+const char* const kNatural[] = {"natural", "naturals", "naturale", "naturali",
+                                nullptr};
+const char* const kReal[] = {"real",     "reals",     "reale",     "reali",
+                             "rational", "rationals", "rationale", nullptr};
+const char* const kPositive[] = {"positive", "pozitiv",  "pozitive",
+                                 "pozitivi", "pozitiva", nullptr};
+const char* const kNonneg[] = {"nonnegative", "nenegativ",  "nenegative",
+                               "nenegativi",  "nenegativa", nullptr};
+const char* const kNonzero[] = {"nonzero", "nenul",  "nenule",
+                                "nenuli",  "nenula", nullptr};
+
+// Words before math in the claim part that make the math a condition, not
+// what is to be proved: "for all $x > 0$", "where $a, b$ are reals".
+const char* const kCondition[] = {
+    "for",  "where", "whenever", "provided", "given",    "with",
+    "when", "all",   "every",    "any",      "each",     "pentru",
+    "unde", "cu",    "oricare",  "orice",    "oricarui", nullptr};
+
+// Number of words of a phrase found at words[i], or 0.
+size_t phrase_at(const std::vector<Tok>& t, size_t i, const char* phrase) {
+  size_t n = 0;
+  const char* p = phrase;
+  while (*p) {
+    const char* sp = strchr(p, ' ');
+    size_t len = sp ? (size_t)(sp - p) : strlen(p);
+    if (i + n >= t.size() || t[i + n].kind != T_WORD ||
+        t[i + n].s != std::string(p, len)) {
+      return 0;
+    }
+    n++;
+    p += len + (sp ? 1 : 0);
+  }
+  return n;
+}
+
+bool is_ident(const std::string& s) {
+  if (s.empty() || !isalpha((unsigned char)s[0])) {
+    return false;
+  }
+  for (char c : s) {
+    if (!isalnum((unsigned char)c) && c != '_') {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string trim(const std::string& s) {
+  size_t b = s.find_first_not_of(' ');
+  if (b == std::string::npos) {
+    return "";
+  }
+  size_t e = s.find_last_not_of(' ');
+  return s.substr(b, e - b + 1);
+}
+
+// "a, b, c > 0" is three facts: the math of each, or just m.
+std::vector<std::string> split_list(const std::string& m) {
+  int depth = 0;
+  for (size_t i = 0; i < m.size(); i++) {
+    char c = m[i];
+    depth += c == '(';
+    depth -= c == ')';
+    if (depth != 0 || (c != '<' && c != '>' && c != '=' && c != '!')) {
+      continue;
+    }
+    std::string left = m.substr(0, i), rest = m.substr(i);
+    if (left.find(',') == std::string::npos) {
+      return {m};
+    }
+    std::vector<std::string> out;
+    size_t b = 0;
+    while (b <= left.size()) {
+      size_t e = left.find(',', b);
+      if (e == std::string::npos) {
+        e = left.size();
+      }
+      std::string v = trim(left.substr(b, e - b));
+      if (!is_ident(v)) {
+        return {m};
+      }
+      out.push_back(v + " " + rest);
+      b = e + 1;
+    }
+    return out;
+  }
+  return {m};
+}
+
+bool math_refused(const std::string& m) {
+  std::string w;
+  for (size_t i = 0; i <= m.size(); i++) {
+    char c = i < m.size() ? m[i] : ' ';
+    if (isalpha((unsigned char)c)) {
+      w += (char)tolower((unsigned char)c);
+      continue;
+    }
+    if (in(kMathRefuse, w)) {
+      return true;
+    }
+    w.clear();
+  }
+  return false;
+}
+
+// One sentence or part of one, rebuilt as a single proof line.
+struct Region {
+  size_t b, e;  // token range
+};
+
+struct Reader {
+  ProofSpec& s;
+  std::string& why;
+  // Variables declared integer: 'Z', or 'N' for natural numbers.
+  std::map<std::string, char> ints;
+  std::set<std::string> reals;
+  std::set<std::string> hyps;  // de-duplicates "a > 0" said twice
+
+  Reader(ProofSpec& spec, std::string& w) : s(spec), why(w) {}
+
+  void hyp(const std::string& h) {
+    if (hyps.insert(h).second) {
+      s.hypotheses.push_back(h);
+    }
+  }
+
+  // mode: 0 context (facts are hypotheses), 1 the claim part (one fact is
+  // the goal, conditions are hypotheses), 2 after the claim (declarations
+  // only). Returns false and sets why when the region cannot be read.
+  bool read(const std::vector<Tok>& t, Region r, int mode, std::string& goal) {
+    // Rebuild the line; each math span remembers the words before it.
+    std::string line;
+
+    struct Span {
+      size_t b, e;
+      std::vector<std::string> before;
+      bool split = false;  // a later part of "a, b > 0"
+    };
+
+    std::vector<Span> spans;
+    std::vector<std::string> words, all;
+    for (size_t i = r.b; i < r.e; i++) {
+      if (t[i].kind == T_WORD) {
+        line += t[i].s + " ";
+        words.push_back(t[i].s);
+        all.push_back(t[i].s);
+        continue;
+      }
+      if (t[i].kind != T_MATH) {
+        continue;
+      }
+      if (math_refused(t[i].s)) {
+        why = "the statement uses a function the judge does not model";
+        return false;
+      }
+      std::vector<std::string> parts = split_list(t[i].s);
+      for (size_t k = 0; k < parts.size(); k++) {
+        if (k > 0) {
+          line += ", ";
+        }
+        line += "$";
+        spans.push_back({line.size(), 0, words, k > 0});
+        line += parts[k];
+        spans.back().e = line.size();
+        line += "$ ";
+      }
+      words.clear();
+    }
+    // Type words describe the variables the region declares.
+    bool integer = false, real = false, natural = false, positive = false,
+         nonneg = false, nonzero = false;
+    for (size_t i = 0; i < all.size(); i++) {
+      const std::string& w = all[i];
+      bool non = i > 0 && (all[i - 1] == "non" || all[i - 1] == "not");
+      integer = integer || in(kInt, w);
+      natural = natural || in(kNatural, w);
+      real = real || in(kReal, w);
+      if (w == "negative" && non) {
+        nonneg = true;
+      } else if (w == "zero" && non) {
+        nonzero = true;
+      } else if (w == "negative" || w == "negativ" || w == "negativi") {
+        why = "the statement declares negative numbers";
+        return false;
+      }
+      positive = positive || in(kPositive, w);
+      nonneg = nonneg || in(kNonneg, w);
+      nonzero = nonzero || in(kNonzero, w);
+    }
+    if (spans.empty()) {
+      return true;
+    }
+    ProofGraph g;
+    if (!proof_parse(line, g) || g.claims.empty()) {
+      why = "a sentence of the statement does not parse";
+      return false;
+    }
+    std::vector<std::string> declared;
+    int goals = 0;
+    for (const ProofClaim& c : g.claims) {
+      // The span the claim came from: its column, counted in characters.
+      size_t byte = 0;
+      for (int col = 1; byte < line.size() && col < c.col; byte++) {
+        col += ((unsigned char)line[byte] & 0xC0) != 0x80;
+      }
+      while (byte < line.size() && ((unsigned char)line[byte] & 0xC0) == 0x80) {
+        byte++;
+      }
+      size_t k = 0;
+      while (k + 1 < spans.size() && spans[k + 1].b <= byte) {
+        k++;
+      }
+      bool condition = false;
+      for (auto& w : spans[k].before) {
+        condition = condition || in(kCondition, w);
+      }
+      // "a, b > 0" split in two: the second part shares the first's words.
+      for (size_t j = k; j > 0 && spans[j].split; j--) {
+        for (auto& w : spans[j - 1].before) {
+          condition = condition || in(kCondition, w);
+        }
+      }
+      const Statement& st = c.stmt;
+      if (st.kind == S_DECL) {
+        if (st.set == "->") {
+          why = "the statement declares a function";
+          return false;
+        }
+        declared.insert(declared.end(), st.vars.begin(), st.vars.end());
+        integer = integer || st.set == "ZZ" || st.set == "NN";
+        natural = natural || st.set == "NN";
+        real = real || st.set == "RR" || st.set == "QQ";
+        continue;
+      }
+      if (st.kind == S_EXPR) {
+        const Node& root = st.expr.n[st.expr.root];
+        if (root.k != N_VAR) {
+          why = "the statement has math that is not a claim: " + c.math;
+          return false;
+        }
+        declared.push_back(root.text);
+        continue;
+      }
+      if (st.kind == S_MEM && !st.negated) {
+        const Node& root = st.expr.n[st.expr.root];
+        if (root.k == N_VAR && st.set != "CC") {
+          declared.push_back(root.text);
+          integer = integer || st.set == "ZZ" || st.set == "NN";
+          natural = natural || st.set == "NN";
+          real = real || st.set == "RR" || st.set == "QQ";
+          continue;
+        }
+      }
+      if (st.kind != S_CHAIN && st.kind != S_MEM) {
+        why = "the statement has math that is not a claim: " + c.math;
+        return false;
+      }
+      if (mode == 2) {
+        why = "the statement states facts after its claim";
+        return false;
+      }
+      if (mode == 1 && !condition) {
+        goal = c.math;
+        goals++;
+        continue;
+      }
+      hyp(c.math);
+    }
+    if (goals > 1) {
+      why = "the statement asks to prove more than one claim";
+      return false;
+    }
+    if (!declared.empty()) {
+      if (integer && real) {
+        why = "the statement mixes integers and real numbers";
+        return false;
+      }
+      for (auto& v : declared) {
+        if (integer) {
+          ints[v] = natural && ints[v] != 'Z' ? 'N' : 'Z';
+        } else if (real) {
+          reals.insert(v);
+        }
+        if (positive) {
+          hyp(v + (integer ? " >= 1" : " > 0"));
+        } else if (nonneg || natural) {
+          hyp(v + " >= 0");
+        }
+        if (nonzero) {
+          hyp(v + " != 0");
+        }
+      }
+    }
+    return true;
+  }
+};
+
+}  // namespace
+
+bool proof_spec_infer(const std::string& statement, ProofSpec& s,
+                      std::string& why) {
+  s = ProofSpec();
+  std::vector<Tok> t;
+  if (!tokenize(statement, t)) {
+    why = "the statement has an unclosed '$'";
+    return false;
+  }
+  for (size_t i = 0; i < t.size(); i++) {
+    if (t[i].kind != T_WORD) {
+      continue;
+    }
+    if (in(kRefuse, t[i].s) || phrase_at(t, i, "there is") ||
+        phrase_at(t, i, "there are") || phrase_at(t, i, "how many") ||
+        phrase_at(t, i, "cel mai")) {
+      why = "the statement asks for more than proving one closed claim";
+      return false;
+    }
+  }
+  // Exactly one "prove that": several parts, a) and b), stay with a person.
+  size_t at = 0, after = 0;
+  int found = 0;
+  for (size_t i = 0; i < t.size(); i++) {
+    for (const char* const* p = kTriggers; *p; p++) {
+      size_t n = phrase_at(t, i, *p);
+      // A bare "prove" counts only right before the math: "Prove $x > 0$."
+      if (n > 0 && strcmp(*p, "prove") == 0 &&
+          (i + 1 >= t.size() || t[i + 1].kind != T_MATH)) {
+        n = 0;
+      }
+      if (n > 0) {
+        found++;
+        at = i;
+        after = i + n;
+        i += n - 1;
+        break;
+      }
+    }
+  }
+  if (found == 0) {
+    why = "the statement does not say what to prove";
+    return false;
+  }
+  if (found > 1) {
+    why = "the statement asks to prove several things";
+    return false;
+  }
+  Reader rd(s, why);
+  std::string goal, none;
+  // Sentences: before the claim, the claim's own, after it.
+  size_t b = 0;
+  for (size_t i = 0; i <= t.size(); i++) {
+    if (i < t.size() && t[i].kind != T_BREAK) {
+      continue;
+    }
+    if (i <= at) {
+      // A sentence before the claim, ending at a break.
+      if (!rd.read(t, {b, i}, 0, none)) {
+        return false;
+      }
+    } else if (b <= at) {
+      // The claim's sentence: the words before "prove that", any
+      // "if ..., then" conditions, and the claim.
+      if (!rd.read(t, {b, at}, 0, none)) {
+        return false;
+      }
+      size_t from = after;
+      if (from < i && t[from].kind == T_WORD &&
+          (t[from].s == "if" || t[from].s == "daca")) {
+        size_t then = from;
+        while (then < i && !(t[then].kind == T_WORD &&
+                             (t[then].s == "then" || t[then].s == "atunci"))) {
+          then++;
+        }
+        if (then == i) {
+          why = "the claim's condition has no \"then\"";
+          return false;
+        }
+        if (!rd.read(t, {from + 1, then}, 0, none)) {
+          return false;
+        }
+        from = then + 1;
+      }
+      if (!rd.read(t, {from, i}, 1, goal)) {
+        return false;
+      }
+    } else if (!rd.read(t, {b, i}, 2, none)) {
+      return false;
+    }
+    b = i + 1;
+  }
+  if (goal.empty()) {
+    why = "the statement's claim is not one the judge can read";
+    return false;
+  }
+  // Every variable an integer: the integer domain. Otherwise the integer
+  // ones say so in hypotheses, as a setter would ("n in NN").
+  std::set<std::string> vars;
+  bool divides = false;
+  std::vector<std::string> all = s.hypotheses;
+  all.push_back(goal);
+  for (auto& m : all) {
+    ExprErr pe;
+    Statement st;
+    if (!stmt_parse(m, st, pe)) {
+      why = "the statement's claims do not parse: " + m;
+      return false;
+    }
+    auto add = [&](const Expr& x) {
+      for (auto& v : expr_vars(x)) {
+        vars.insert(v);
+      }
+    };
+    if (st.kind == S_MEM || st.kind == S_EXPR) {
+      add(st.expr);
+    }
+    for (auto& c : st.any) {
+      for (auto& x : c.terms) {
+        add(x);
+      }
+      for (int op : c.ops) {
+        divides = divides || op == R_DIV || op == R_NDIV || op == R_CONG;
+      }
+    }
+  }
+  // Divisibility is about integers: with no variable declared real, it
+  // settles the domain ("Prove that $6 | n^3 - n$").
+  bool every = !rd.ints.empty() || (divides && rd.reals.empty());
+  for (auto& v : vars) {
+    every = every && (rd.ints.count(v) > 0 || (divides && rd.reals.empty()));
+  }
+  s.goal = goal;
+  s.integers = every;
+  if (!every) {
+    for (auto& kv : rd.ints) {
+      rd.hyp(kv.first + (kv.second == 'N' ? " in NN" : " in ZZ"));
+    }
+  }
+  return true;
+}
+
+std::string proof_spec_json(const ProofSpec& s) {
+  std::string o = "{\"goal\":" + json_quote(s.goal) + ",\"hypotheses\":[";
+  for (size_t i = 0; i < s.hypotheses.size(); i++) {
+    o += (i ? "," : "") + json_quote(s.hypotheses[i]);
+  }
+  o += "],\"domain\":";
+  o += s.integers ? "\"integer\"" : "\"real\"";
+  return o + "}";
+}
+
+}  // namespace hm

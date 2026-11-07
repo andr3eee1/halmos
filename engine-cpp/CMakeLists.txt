@@ -37,6 +37,7 @@ add_library(halmos_core STATIC
   src/poly.cpp
   src/lp.cpp
   src/proof_check.cpp
+  src/proof_infer.cpp
 )
 target_include_directories(halmos_core PUBLIC src)
 target_compile_definitions(halmos_core PUBLIC HALMOS_VERSION="${PROJECT_VERSION}")
