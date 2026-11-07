@@ -219,11 +219,17 @@ export function ProofReport({
   for (const m of report.milestones ?? []) {
     miles.set(m.line, (miles.get(m.line) ?? 0) + m.points);
   }
-  const offs = new Map<number, { points: number; titles: string[] }>();
+  // Points off per line. A gap (a true step used without its reason) is
+  // amber like its status; a slip (a false step) is red.
+  const offs = new Map<
+    number,
+    { points: number; titles: string[]; gap: boolean }
+  >();
   for (const d of report.deductions ?? []) {
-    const o = offs.get(d.line) ?? { points: 0, titles: [] };
+    const o = offs.get(d.line) ?? { points: 0, titles: [], gap: true };
     o.points += d.points;
     o.titles.push(`${d.title} (−${d.points})`);
+    o.gap = o.gap && d.kind !== "slip" && d.kind !== "division_slip";
     offs.set(d.line, o);
   }
   const off = (report.deductions ?? []).reduce((a, d) => a + d.points, 0);
@@ -379,7 +385,10 @@ export function ProofReport({
                 {offs.has(n) && (
                   <Badge
                     variant="outline"
-                    className="text-bad font-normal"
+                    className={cn(
+                      "font-normal",
+                      offs.get(n)!.gap ? "text-warn" : "text-bad",
+                    )}
                     title={offs.get(n)!.titles.join("; ")}
                   >
                     −{offs.get(n)!.points}

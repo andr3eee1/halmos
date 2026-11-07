@@ -32,7 +32,7 @@ RUN apk add --no-cache bash curl jq
 EOF
 
 HOSTDIR="$(native "$TESTS")"
-RUN="$(date +%s)"
+RUN="$(date +%s)$RANDOM"  # unique even when suites start in the same second
 client(){
   MSYS_NO_PATHCONV=1 docker run --rm --network halmos_edge -e DOMAIN="$DOMAIN" -e RUN="$RUN" \
     -v "$HOSTDIR:/t:ro" halmos/e2e-client bash /t/e2e_http.sh "$1"

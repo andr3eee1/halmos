@@ -24,7 +24,7 @@ echo "== starting the full stack"
 # scripts/verify.sh starts the stack once for every suite (HALMOS_STACK_UP=1).
 [[ -n "${HALMOS_STACK_UP:-}" ]] || "${COMPOSE[@]}" up -d --build --wait
 
-RUN="$(date +%s)"
+RUN="$(date +%s)$RANDOM"  # unique even when suites start in the same second
 ADMIN="alice_$RUN"
 
 echo "== bootstrapping admin $ADMIN"

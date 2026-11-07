@@ -1065,6 +1065,13 @@ void test_written_proofs() {
   CHECK_EQ(r.o.verdict, std::string("partial"));
   CHECK_EQ(r.o.score, 5);
   CHECK(r.has("\"math\":\"2 | (a)\",\"status\":\"gap\""));
+  // A gap is not an error: the steps built on it stay verified.
+  CHECK(r.has("\"math\":\"a = 2k\",\"status\":\"ok\""));
+  CHECK(r.has("\"math\":\"b^2 = 2k^2 \",\"status\":\"ok\""));
+  CHECK(r.has("\"math\":\"sqrt(2) notin QQ\",\"status\":\"ok\""));
+  CHECK(!r.has("\"status\":\"invalid\""));
+  CHECK(r.has("A gap, not an error: later steps may use it (-2 points)"));
+  CHECK(r.has("A gap, not an error: later steps may use it (already counted)"));
   CHECK(
       r.has("\"deductions\":[{\"line\":12,\"kind\":\"lemma_gap\",\"title\":"
             "\"A known lemma used without its reason\",\"points\":2}]"));

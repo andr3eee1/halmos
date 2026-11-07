@@ -6612,10 +6612,11 @@ struct Checker {
     std::vector<Deduction> deductions;
     std::map<std::string, int> taken;  // points so far, per rule
     std::set<std::string> once;
+    // Points taken (0 when already counted, or the cap is reached).
     auto deduct = [&](int line, const char* id, const std::string& key) {
       const Rule& r = rule(id);
       if (r.once && !once.insert(std::string(id) + "/" + key).second) {
-        return;
+        return 0;
       }
       int room = r.cap - taken[id];
       // Slips and divisions by a possible zero share one cap.
@@ -6623,24 +6624,33 @@ struct Checker {
         room = std::min(
             room, rule("slip").cap - taken["slip"] - taken["division_slip"]);
       }
-      int p = std::min(r.points, room);
+      int p = std::max(0, std::min(r.points, room));
       if (p > 0) {
         taken[id] += p;
         deductions.push_back({line, &r, p});
       }
+      return p;
     };
+    // A gap is not an error, as at the olympiad: the claim is true, the
+    // jury takes points for the missing reason, and the rest of the proof
+    // may build on it (no cascade).
     for (auto& st : steps) {
       if (st.status == ST_GAP && st.rule) {
-        deduct(st.line, st.rule, st.rule_key);
+        int p = deduct(st.line, st.rule, st.rule_key);
+        st.reason +=
+            std::string(st.reason.empty() ? "" : ". ") +
+            "A gap, not an error: later steps may use it (" +
+            (p > 0 ? "-" + std::to_string(p) + " points" : "already counted") +
+            ")";
       }
     }
     bool slips = reached && !wrong_lines.empty() && !in.spec.strict;
     if (slips) {
       for (auto& st : steps) {
         if (st.status == ST_WRONG) {
-          deduct(st.line, "slip", "");
+          (void)deduct(st.line, "slip", "");
         } else if (st.status == ST_DOMAIN) {
-          deduct(st.line, "division_slip", "");
+          (void)deduct(st.line, "division_slip", "");
         }
       }
     }

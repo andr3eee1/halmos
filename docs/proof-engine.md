@@ -629,9 +629,15 @@ every report names the version it used (`"rules": "olympiad/1"`).
 | `contradiction_not_shown` | review | A contradiction block whose facts do not visibly conflict |
 | `incomplete_cases` | review | A case split that leaves values out |
 
-A step a rule takes points for shows as `gap` (true, used without its
-reason), `wrong` or `circular`, and the report lists the deductions with the
-rule that made each:
+A **gap** is not an **error**, as at the olympiad. A `gap` step states
+something true without its reason: the jury takes points for the missing
+reason, and the rest of the proof may build on it, so nothing after it is
+invalidated (its reason says so: "A gap, not an error: later steps may use
+it (-2 points)"). An error (`wrong`, `circular`) is false or unfounded, and
+the cascade removes everything that rests on it. In submission 141, lines
+12 and 17 are gaps; lines 14 to 21 build on them and stay verified.
+
+The report lists the deductions with the rule that made each:
 `"deductions": [{"line": 12, "kind": "lemma_gap", "title": "A known lemma used without its reason", "points": 2}]`.
 The score is 7 minus the deductions, never below the milestone points the
 proof shows, and never below 0. Submission 141 (√2 irrational, with "so $a$
