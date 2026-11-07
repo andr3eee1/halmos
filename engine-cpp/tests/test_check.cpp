@@ -134,6 +134,63 @@ void test_variable_roots() {
            std::string("halmos"));
 }
 
+// Trigonometry: angles as roots of unity (docs/proof-engine.md, 4i).
+void test_trig() {
+  const char* identities[] = {
+      "sin^2 x + cos^2 x = 1",
+      "sin 2x = 2 sin x cos x",
+      "sin 3x = 3 sin x - 4 sin^3 x",
+      "cos(x + y) = cos x cos y - sin x sin y",
+      "tan x = sin x / cos x",
+      "cos 2x = 1 - 2 sin^2 x",
+      "sin(x/2)^2 = (1 - cos x)/2",
+      "sin(pi/2 - x) = cos x",
+      "tan(x + y) = (tan x + tan y)/(1 - tan x tan y)",
+      "sin(pi/6) = 1/2",
+      "cos(pi/3) = 1/2",
+      "tan(pi/4) = 1",
+      "sin(pi/4) = sqrt(2)/2",
+      "cos(pi/6) = sqrt(3)/2",
+      "cos(pi/5) = (1 + sqrt(5))/4",
+  };
+  for (const char* id : identities) {
+    std::string text = std::string("Then $") + id + "$.\n";
+    Run r = check(text, {}, id);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "trig identity not verified: %s\n", id);
+      CHECK(false);
+    }
+  }
+  // A triangle: A + B + C = pi fixes C from A and B.
+  const char* tri = "sin 2A + sin 2B + sin 2C = 4 sin A sin B sin C";
+  CHECK_EQ(check(std::string("Then $") + tri + "$.\n", {"A + B + C = pi"}, tri)
+               .o.verdict,
+           std::string("halmos"));
+  CHECK(check(std::string("Then $") + tri + "$.\n", {}, tri).o.verdict !=
+        "halmos");
+  // Not identities: nothing is assumed about x outside the sine, nor about
+  // an angle that is not linear.
+  const char* false_ones[] = {"sin 2x = 2 sin x", "sin x = x",
+                              "sin(2 x^2) = 2 sin(x^2) cos(x^2)",
+                              "sin(pi/4) = -sqrt(2)/2"};
+  for (const char* f : false_ones) {
+    Run r = check(std::string("Then $") + f + "$.\n", {}, f);
+    if (r.has("\"status\":\"ok\"")) {
+      fprintf(stderr, "trig claim wrongly verified: %s\n", f);
+      CHECK(false);
+    }
+  }
+  // Degrees, and a proof in steps.
+  CHECK_EQ(check("Then $sin(30°) = 1/2$.\n", {}, "sin(pi/6) = 1/2").o.verdict,
+           std::string("halmos"));
+  Run steps = check(
+      "Then $sin 3x = sin(2x + x) = sin 2x cos x + cos 2x sin x$.\n"
+      "So $sin 3x = 2 sin x cos^2 x + (1 - 2 sin^2 x) sin x$.\n"
+      "Since $cos^2 x = 1 - sin^2 x$, $sin 3x = 3 sin x - 4 sin^3 x$.\n",
+      {}, "sin 3x = 3 sin x - 4 sin^3 x");
+  CHECK_EQ(steps.o.verdict, std::string("halmos"));
+}
+
 // Existence claims: the proof names witnesses of the right kind and states
 // the property.
 void test_existence() {
@@ -1271,6 +1328,10 @@ std::string inferred(const std::string& statement) {
 }
 
 void test_statement_goals() {
+  // Trigonometry is modelled, so trig statements are read.
+  CHECK_EQ(inferred("Prove that $sin 3x = 3 sin x - 4 sin^3 x$."),
+           std::string("{\"goal\":\"sin 3x = 3 sin x - 4 sin^3 x\","
+                       "\"hypotheses\":[],\"domain\":\"real\"}"));
   CHECK_EQ(inferred("Prove that $sqrt(2)$ is irrational."),
            std::string("{\"goal\":\"(sqrt(2)) notin QQ\",\"hypotheses\":[],"
                        "\"domain\":\"real\"}"));
@@ -1318,7 +1379,6 @@ void test_statement_goals() {
       "Prove that there exist integers $a, b$ such that $a > 0$ and $b > 0$.",
       "Let $n$ be an integer and $x$ a real number. Prove that "
       "$x^2 + n^2 >= 0$.",
-      "Prove that $sin(x)^2 + cos(x)^2 = 1$.",
       "Prove that $x > 0$ and $y > 0$.",
       "Prove that $x^2 >= 0$. Hint: $x^2 = x x$.",
       "Compute $1 + 2 + ... + 100$.",
@@ -1356,6 +1416,7 @@ void test_check() {
   test_rules();
   test_variable_roots();
   test_existence();
+  test_trig();
   test_statement_goals();
   test_irrational();
   test_not_equal();

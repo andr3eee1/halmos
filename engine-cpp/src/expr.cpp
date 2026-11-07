@@ -90,9 +90,30 @@ static bool is_set_name(const std::string& w) {
   return w == "RR" || w == "ZZ" || w == "NN" || w == "QQ" || w == "CC";
 }
 
+// sin, cos, tan (tg), cot (ctg), sec, csc (cosec): written with or without
+// parentheses ("sin x", "sin 2x"), and with a power ("sin^2 x").
+static bool is_trig_word(const std::string& w) {
+  return w == "sin" || w == "cos" || w == "tan" || w == "tg" || w == "cot" ||
+         w == "ctg" || w == "sec" || w == "csc" || w == "cosec";
+}
+
+static std::string trig_name(const std::string& w) {
+  if (w == "tg") {
+    return "tan";
+  }
+  if (w == "ctg") {
+    return "cot";
+  }
+  if (w == "cosec") {
+    return "csc";
+  }
+  return w;
+}
+
 static bool is_func_word(const std::string& w) {
   return w == "frac" || w == "sqrt" || w == "root" || w == "gcd" ||
-         w == "lcm" || w == "abs" || w == "binom";
+         w == "lcm" || w == "abs" || w == "binom" || w == "pi" ||
+         is_trig_word(w);
 }
 
 static bool declared(const ParseOpts* o, const std::string& name) {
@@ -197,7 +218,8 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       std::string w = word_at(s, i);
       size_t after = skip_space(s, i + w.size());
       if (!w.empty() && is_func_word(w) &&
-          ((after < n && s[after] == '(') || w == "sqrt")) {
+          ((after < n && s[after] == '(') || w == "sqrt" || w == "pi" ||
+           is_trig_word(w))) {
         out.push_back({T_FUNC, w, 0, pos});
         i += w.size();
         continue;
@@ -474,9 +496,57 @@ static bool p_args(PS& p, std::vector<int>& args) {
   return true;
 }
 
+// sin x, sin(2x), sin 2x, sin^2 x: the function of the next term, up to the
+// next function or operator.
+static int p_trig(PS& p, const std::string& name) {
+  int power = -1;
+  if (is_op(peek(p), '^')) {
+    p.i++;
+    power = p_atom(p);
+    if (power < 0) {
+      return -1;
+    }
+  }
+  int arg;
+  if (is_op(peek(p), '(')) {
+    std::vector<int> args;
+    if (!p_args(p, args)) {
+      return -1;
+    }
+    if (args.size() != 1) {
+      if (p.i > 0 && is_op(p.t[p.i - 1], ')')) {
+        p.i--;
+      }
+      perr(p, name + " takes one argument");
+      return -1;
+    }
+    arg = args[0];
+  } else {
+    arg = p_atom(p);
+    if (arg < 0) {
+      return -1;
+    }
+    while (peek(p).k == T_IDENT || peek(p).k == T_NUM) {
+      int next = p_atom(p);
+      if (next < 0) {
+        return -1;
+      }
+      arg = mk(p, N_MUL, "", {arg, next});
+    }
+  }
+  int node = mk(p, N_CALL, trig_name(name), {arg});
+  return power < 0 ? node : mk(p, N_POW, "", {node, power});
+}
+
 static int p_call(PS& p) {
   std::string name = peek(p).text;
   p.i++;
+  if (name == "pi") {
+    return mk(p, N_CALL, "pi", {});
+  }
+  if (is_trig_word(name)) {
+    return p_trig(p, name);
+  }
   std::vector<int> args;
   if (is_op(peek(p), '(')) {
     if (!p_args(p, args)) {
@@ -1189,6 +1259,10 @@ struct NodeCache {
   uint64_t key = 0;
   std::vector<std::string> body_vars;  // the summand's, minus the index
   std::vector<std::string> upper_vars;
+  // The argument of a trig call as an angle form: -1 not looked at, 0 not
+  // linear.
+  int8_t angle_state = -1;
+  AngleForm angle;
   // This node as a monomial c * x1^e1 * ...: -1 not looked at, 0 not one.
   int8_t mono_state = -1;
   Rat mono_c;
@@ -1499,6 +1573,13 @@ static bool sqrt_const(EC& c, const NodeCache& nc, uint64_t& out) {
   static const uint64_t tag = hstr("sqrtp");
   uint64_t acc = nc.square % c.p;
   for (uint64_t pr : nc.primes) {
+    if (c.ctx && c.ctx->const_roots) {
+      auto it = c.ctx->const_roots->find(pr);
+      if (it != c.ctx->const_roots->end()) {
+        acc = mmul(acc, it->second, c.p);
+        continue;
+      }
+    }
     uint64_t r;
     if (!prime_sqrt(pr, c.p, r)) {
       return false;
@@ -1526,8 +1607,12 @@ static bool monomial_of(const Expr& e, int id, Rat& c,
       ex[x.text] += 1;
       return true;
     case N_MUL:
-      return monomial_of(e, x.kids[0], c, ex) &&
-             monomial_of(e, x.kids[1], c, ex);
+      for (int k : x.kids) {
+        if (!monomial_of(e, k, c, ex)) {
+          return false;
+        }
+      }
+      return true;
     case N_DIV: {
       std::set<std::string> fv;
       expr_free_vars(e, x.kids[1], fv);
@@ -1791,8 +1876,206 @@ static bool ev_big(EC& c, int id, uint64_t& out) {
   return true;
 }
 
+bool is_trig_call(const std::string& name) {
+  return name == "sin" || name == "cos" || name == "tan" || name == "cot" ||
+         name == "sec" || name == "csc";
+}
+
+static bool angle_rec(const Expr& e, int id, Rat scale,
+                      std::map<std::string, Rat>& vars, Rat& pi, Rat& c,
+                      int depth) {
+  if (depth > 64) {
+    return false;
+  }
+  const Node& x = e.n[id];
+  auto constant = [&](int k, Rat& q) {
+    std::set<std::string> fv;
+    expr_free_vars(e, k, fv);
+    return fv.empty() && !expr_has(e, k, N_CALL, "pi") &&
+           expr_rat_at(e, k, {}, q) == 1;
+  };
+  Rat q, t;
+  switch (x.k) {
+    case N_NUM:
+      return expr_rat_at(e, id, {}, q) == 1 && rat_mul(q, scale, t) &&
+             rat_add(c, t, c);
+    case N_VAR: {
+      Rat& v = vars[x.text];
+      return rat_add(v, scale, v);
+    }
+    case N_CALL:
+      return x.text == "pi" && x.kids.empty() && rat_add(pi, scale, pi);
+    case N_ADD:
+    case N_SUB: {
+      // Sums are n-ary: A + B + C is one node. a - b subtracts the rest.
+      Rat s2 = x.k == N_SUB ? Rat{-scale.n, scale.d} : scale;
+      for (size_t k = 0; k < x.kids.size(); k++) {
+        if (!angle_rec(e, x.kids[k], k == 0 ? scale : s2, vars, pi, c,
+                       depth + 1)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    case N_NEG:
+      return angle_rec(e, x.kids[0], Rat{-scale.n, scale.d}, vars, pi, c,
+                       depth + 1);
+    case N_MUL: {
+      // Products are n-ary too: every factor but one must be a constant.
+      int rest = -1;
+      t = scale;
+      for (int k : x.kids) {
+        if (constant(k, q)) {
+          if (!rat_mul(t, q, t)) {
+            return false;
+          }
+        } else if (rest < 0) {
+          rest = k;
+        } else {
+          return false;
+        }
+      }
+      if (rest < 0) {
+        return rat_add(c, t, c);
+      }
+      return angle_rec(e, rest, t, vars, pi, c, depth + 1);
+    }
+    case N_DIV:
+      return constant(x.kids[1], q) && q.n != 0 && rat_div(scale, q, t) &&
+             angle_rec(e, x.kids[0], t, vars, pi, c, depth + 1);
+    default:
+      return false;
+  }
+}
+
+bool expr_angle(const Expr& e, int id, AngleForm& out) {
+  std::map<std::string, Rat> vars;
+  out = AngleForm();
+  if (!angle_rec(e, id, Rat{1, 1}, vars, out.pi, out.c, 0)) {
+    return false;
+  }
+  for (auto& kv : vars) {
+    if (kv.second.n != 0) {
+      out.vars.push_back(kv);
+    }
+  }
+  return true;
+}
+
+// b^k mod p for a rational k that must be an integer; false otherwise.
+static bool pow_rat(uint64_t b, Rat k, uint64_t p, uint64_t& out) {
+  if (k.d != 1 || b % p == 0) {
+    return false;
+  }
+  uint64_t base = k.n < 0 ? minv(b % p, p) : b % p;
+  uint64_t ex = (uint64_t)(k.n < 0 ? -k.n : k.n);
+  out = mpow(base, ex, p);
+  return true;
+}
+
+// e^(i A) for the angle at id under the trig model, or false.
+static bool angle_exp(EC& c, int id, uint64_t& out) {
+  const EvalCtx* ctx = c.ctx;
+  if (!ctx || !ctx->omega || !ctx->angles) {
+    return false;
+  }
+  NodeCache& nc = cache_of(c.e->n[id]);
+  if (nc.angle_state < 0) {
+    nc.angle_state = expr_angle(*c.e, id, nc.angle) ? 1 : 0;
+  }
+  if (nc.angle_state != 1) {
+    return false;
+  }
+  Rat L{ctx->trig_l, 1}, half_n{ctx->trig_n, 2}, k;
+  uint64_t acc = 1, t;
+  for (auto& vc : nc.angle.vars) {
+    auto it = ctx->angles->find(vc.first);
+    if (it == ctx->angles->end() || !rat_mul(vc.second, L, k) ||
+        !pow_rat(it->second, k, c.p, t)) {
+      return false;
+    }
+    acc = mmul(acc, t, c.p);
+  }
+  if (!rat_mul(nc.angle.pi, half_n, k) || !pow_rat(ctx->omega, k, c.p, t)) {
+    return false;
+  }
+  acc = mmul(acc, t, c.p);
+  if (!rat_mul(nc.angle.c, L, k) || !pow_rat(ctx->unit, k, c.p, t)) {
+    return false;
+  }
+  out = mmul(acc, t, c.p);
+  return true;
+}
+
+// sin, cos, tan, cot, sec, csc of the argument at kid.
+static bool ev_trig(EC& c, const std::string& f, int kid, uint64_t& out) {
+  const uint64_t p = c.p;
+  uint64_t s, co;
+  uint64_t e;
+  if (angle_exp(c, kid, e)) {
+    uint64_t i = mpow(c.ctx->omega, (uint64_t)c.ctx->trig_n / 4, p);
+    uint64_t ie = minv(e, p);
+    s = mmul(msub(e, ie, p), minv(mmul(2, i, p), p), p);
+    co = mmul(madd(e, ie, p), minv(2, p), p);
+  } else {
+    // An angle the model does not cover: sine and cosine of an arbitrary
+    // angle, through t = tan(A/2) taken from the argument's value, so that
+    // sin^2 + cos^2 = 1 and nothing more is assumed.
+    uint64_t a;
+    if (!ev(c, kid, a)) {
+      return false;
+    }
+    if (c.degenerate) {
+      out = 0;
+      return true;
+    }
+    static const uint64_t tag = hstr("half-angle");
+    uint64_t t = hcomb(hcomb(salt_of(c), tag), a) % p;
+    uint64_t d = madd(1, mmul(t, t, p), p);
+    if (d == 0) {
+      c.degenerate = true;
+      out = 0;
+      return true;
+    }
+    uint64_t di = minv(d, p);
+    s = mmul(mmul(2, t, p), di, p);
+    co = mmul(msub(1, mmul(t, t, p), p), di, p);
+  }
+  uint64_t num = s, den = 1;
+  if (f == "cos") {
+    num = co;
+  } else if (f == "tan") {
+    den = co;
+  } else if (f == "cot") {
+    num = co;
+    den = s;
+  } else if (f == "sec") {
+    num = 1;
+    den = co;
+  } else if (f == "csc") {
+    num = 1;
+    den = s;
+  }
+  if (den == 0) {
+    c.degenerate = true;
+    out = 0;
+    return true;
+  }
+  out = mmul(num, minv(den, p), p);
+  return true;
+}
+
 static bool ev_call(EC& c, int id, uint64_t& out) {
   const Node& x = c.e->n[id];
+  if (x.text == "pi" && x.kids.empty()) {
+    // pi as a number: a value of its own, the same everywhere at a point.
+    static const uint64_t tag = hstr("pi");
+    out = hcomb(salt_of(c), tag) % c.p;
+    return true;
+  }
+  if (is_trig_call(x.text) && x.kids.size() == 1) {
+    return ev_trig(c, x.text, x.kids[0], out);
+  }
   if (x.text == "sqrt") {
     return ev_root(c, x.kids[0], 2, out);
   }

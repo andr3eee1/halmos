@@ -247,6 +247,12 @@ bool rf_call(const Expr& e, int id, PolyVars& vars,
   name += ")";
   PolySide side;
   Rat c;
+  if (args.empty()) {
+    // pi: a positive constant of its own.
+    side.nonneg = side.positive = x.text == "pi";
+    out = RatFun{poly_var(atom(vars, name, side)), {}};
+    return true;
+  }
   const RatFun& arg = args.back();
   if (x.text == "sqrt" || x.text == "root" || x.text == "abs") {
     int64_t deg = 2;
