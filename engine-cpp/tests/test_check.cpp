@@ -101,6 +101,85 @@ void test_worked_example() {
   CHECK_EQ(z.o.score, 6);
 }
 
+// Square roots of variables: sqrt(ab) = sqrt(a) sqrt(b) when a, b >= 0,
+// and not otherwise.
+void test_variable_roots() {
+  std::vector<std::string> pos = {"a >= 0", "b >= 0"};
+  CHECK_EQ(check("Then $sqrt(a) sqrt(b) = sqrt(a b)$.\n", pos,
+                 "sqrt(a) sqrt(b) = sqrt(a b)")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(
+      check("Then $sqrt(4 a) = 2 sqrt(a)$.\n", pos, "sqrt(4 a) = 2 sqrt(a)")
+          .o.verdict,
+      std::string("halmos"));
+  CHECK_EQ(
+      check("Then $sqrt(a^2 b) = a sqrt(b)$.\n", pos, "sqrt(a^2 b) = a sqrt(b)")
+          .o.verdict,
+      std::string("halmos"));
+  // AM-GM for two numbers, the way it is written.
+  Run amgm = check(
+      "Then $(sqrt(a) - sqrt(b))^2 >= 0$, so $a - 2 sqrt(a) sqrt(b) + b >= "
+      "0$.\n"
+      "So $a + b >= 2 sqrt(a b)$.\n",
+      pos, "a + b >= 2 sqrt(a b)");
+  CHECK_EQ(amgm.o.verdict, std::string("halmos"));
+  // Without signs the rule does not hold: sqrt((-1)(-1)) != sqrt(-1)^2.
+  CHECK(check("Then $sqrt(a) sqrt(b) = sqrt(a b)$.\n", {},
+              "sqrt(a) sqrt(b) = sqrt(a b)")
+            .o.review);
+  CHECK(!check("Then $sqrt(a^2) = a$.\n", {}, "sqrt(a^2) = a")
+             .has("\"status\":\"ok\""));
+  CHECK_EQ(check("Then $sqrt(a^2) = a$.\n", pos, "sqrt(a^2) = a").o.verdict,
+           std::string("halmos"));
+}
+
+// Existence claims: the proof names witnesses of the right kind and states
+// the property.
+void test_existence() {
+  const char* goal = "exists a, b in ZZ: a^2 + b^2 = 5";
+  Run r = check("Take $a = 1$ and $b = 2$.\nThen $a^2 + b^2 = 5$.\n", {}, goal);
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"goal\":{\"reached\":true,\"witnesses\":\"a = 1, b = 2\"}"));
+  // Wrong witnesses: the property is wrong for them.
+  r = check("Take $a = 1$ and $b = 3$.\nThen $a^2 + b^2 = 5$.\n", {}, goal);
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  // A witness of the wrong kind does not reach the goal.
+  r = check("Take $a = 1/2$ and $b = 2$.\nThen $a^2 + b^2 = 17/4$.\n", {},
+            "exists a, b in ZZ: a^2 + b^2 = 17/4");
+  CHECK_EQ(r.o.verdict, std::string("unproven_goal"));
+  CHECK(r.has("a = 1/2 is not shown to be in ZZ"));
+  // The witnesses must be named: the property alone is not a proof.
+  r = check("Then $a^2 + b^2 = 5$.\n", {}, goal);
+  CHECK(r.o.verdict != "halmos");
+  // Positive integers, and a witness given by the problem's own variable.
+  r = spec_run("Take $m = n + 1$.\nThen $m > n$.\n",
+               make_spec({"n >= 0"}, "exists m in NN*: m > n", true));
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  // With n real, n + 1 is not known to be a positive integer.
+  r = check("Take $m = n + 1$.\nThen $m > n$.\n", {"n >= 0"},
+            "exists m in NN*: m > n");
+  CHECK(r.has("m = n + 1 is not shown to be in NN*"));
+  CHECK_EQ(
+      check("Take $x = sqrt(2)$.\nThen $x^2 = 2$.\n", {}, "exists x: x^2 = 2")
+          .o.verdict,
+      std::string("halmos"));
+  // Malformed existence goals are setup errors.
+  CHECK_EQ(check("Then $1 = 1$.\n", {}, "exists a b: a = b").o.verdict,
+           std::string("judge_error"));
+
+  // Read from the statement.
+  JudgeIn in;
+  in.kind = SUB_PROOF;
+  in.statement =
+      "Prove that there exist integers $a, b$ such that $a^2 + b^2 = 5$.";
+  in.payload = "Take $a = 1$ and $b = 2$.\nThen $a^2 + b^2 = 5$.\n";
+  JudgeOut o = judge_run(in);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  CHECK(o.details.find("\"goal\":\"exists a, b in ZZ: a^2 + b^2 = 5\"") !=
+        std::string::npos);
+}
+
 // The built-in grading rules (rules.h), one by one.
 void test_rules() {
   // The catalog: unique ids, every deduction capped, valid JSON.
@@ -968,12 +1047,27 @@ void test_induction() {
       "So $sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/(k+1)$.\n";
   Run bs = spec_run(
       basel, make_spec({"n >= 1"}, "sum_(i=1)^n 1/i^2 <= 2 - 1/n", true));
-  // The peeled step is verified from the hypothesis; chaining two bounds
-  // with different denominators still goes to review.
+  // The peeled step is verified from the hypothesis, and chaining two
+  // bounds with different denominators is their sum.
   CHECK(
       bs.has("\"math\":\"sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/k + 1/(k+1)^2\","
              "\"status\":\"ok\""));
-  CHECK(bs.o.review);
+  CHECK(bs.has("\"cert\":\"the claim is 1 * (line 4) + 1 * (line 5)\""));
+  CHECK_EQ(bs.o.verdict, std::string("halmos"));
+  // A combination needs nonnegative weights: "S <= A" and "B <= A" give
+  // nothing about S and B.
+  Run neg = check(
+      "So $s <= a$.\n"
+      "So $b <= a$.\n"
+      "Hence $s <= b$.\n",
+      {"s <= a", "b <= a"}, "s <= b");
+  CHECK(!neg.has("\"math\":\"s <= b\",\"status\":\"ok\""));
+  // A strict claim needs a strict fact behind it.
+  Run strict = check("Hence $s < b$.\n", {"s <= a", "a <= b"}, "s < b");
+  CHECK(!strict.has("\"status\":\"ok\""));
+  Run st2 =
+      check("Hence $s < b$.\n", {"s <= 1/a", "1/a < b", "a > 0"}, "s < b");
+  CHECK_EQ(st2.o.verdict, std::string("halmos"));
 
   // Factorials and binomials peel like sums: Pascal's rule is an identity.
   Run pascal = spec_run(
@@ -1201,6 +1295,14 @@ void test_statement_goals() {
                     "integer $n$."),
            std::string("{\"goal\":\"(6) | (n^3 - n)\",\"hypotheses\":[],"
                        "\"domain\":\"integer\"}"));
+  CHECK_EQ(inferred("Arătați că există numerele naturale $m, n$ astfel încât "
+                    "$m^2 - n^2 = 7$."),
+           std::string("{\"goal\":\"exists m, n in NN: m^2 - n^2 = 7\","
+                       "\"hypotheses\":[],\"domain\":\"real\"}"));
+  CHECK_EQ(inferred("Show that there is a positive integer $n$ with "
+                    "$n^2 - 1 = 24$."),
+           std::string("{\"goal\":\"exists n in NN*: n^2 - 1 = 24\","
+                       "\"hypotheses\":[],\"domain\":\"real\"}"));
   // A natural n next to a real x: x stays real, n says it is natural.
   CHECK_EQ(inferred("Let $x >= -1$ and let $n$ be a natural number. Prove "
                     "that $(1 + x)^n >= 1 + n x$."),
@@ -1213,6 +1315,7 @@ void test_statement_goals() {
       "Find all functions $f: RR -> RR$ with $f(x + y) = f(x) + f(y)$.",
       "a) Prove that $x^2 >= 0$. b) Prove that $x^2 + 1 > 0$.",
       "Prove that there are infinitely many primes.",
+      "Prove that there exist integers $a, b$ such that $a > 0$ and $b > 0$.",
       "Let $n$ be an integer and $x$ a real number. Prove that "
       "$x^2 + n^2 >= 0$.",
       "Prove that $sin(x)^2 + cos(x)^2 = 1$.",
@@ -1251,6 +1354,8 @@ void test_check() {
   test_written_proofs();
   test_cascade();
   test_rules();
+  test_variable_roots();
+  test_existence();
   test_statement_goals();
   test_irrational();
   test_not_equal();

@@ -636,6 +636,12 @@ function ProofGuide() {
               <code className="font-mono">$sum_(i=1)^n i$</code>.
             </li>
             <li>
+              Existence: name the numbers, then show they work: “Take{" "}
+              <code className="font-mono">$a = 1$</code> and{" "}
+              <code className="font-mono">$b = 2$</code>. Then{" "}
+              <code className="font-mono">$a^2 + b^2 = 5$</code>.”
+            </li>
+            <li>
               Functional equations: “Setting{" "}
               <code className="font-mono">$x = y = 0$</code> gives …”
               substitutes into the given equation.

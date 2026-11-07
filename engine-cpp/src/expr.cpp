@@ -1189,6 +1189,10 @@ struct NodeCache {
   uint64_t key = 0;
   std::vector<std::string> body_vars;  // the summand's, minus the index
   std::vector<std::string> upper_vars;
+  // This node as a monomial c * x1^e1 * ...: -1 not looked at, 0 not one.
+  int8_t mono_state = -1;
+  Rat mono_c;
+  std::vector<std::pair<std::string, int64_t>> mono;
 };
 
 static NodeCache& cache_of(const Node& x) {
@@ -1415,6 +1419,8 @@ static bool root_val(EC& c, uint64_t v, int64_t k, uint64_t& out) {
 // A constant radicand q >= 0, factored once: sqrt(q) = square *
 // sqrt(primes) / den with q.n * q.d = square^2 * product of primes, so that
 // sqrt(6) = sqrt(2) sqrt(3). Too large to factor: left to the generic root.
+static void factor_rat(Rat q, NodeCache& nc);
+
 static void factor_radicand(const Expr& e, int id, NodeCache& nc) {
   nc.root_state = 0;
   std::set<std::string> fv;
@@ -1423,6 +1429,12 @@ static void factor_radicand(const Expr& e, int id, NodeCache& nc) {
   if (!fv.empty() || expr_rat_at(e, id, {}, q) != 1) {
     return;
   }
+  factor_rat(q, nc);
+}
+
+// The constant q under a square root, factored as in factor_radicand.
+static void factor_rat(Rat q, NodeCache& nc) {
+  nc.root_state = 0;
   if (q.n < 0) {
     nc.negative = true;
     nc.root_state = 1;
@@ -1501,7 +1513,98 @@ static bool sqrt_const(EC& c, const NodeCache& nc, uint64_t& out) {
 static bool ev(EC& c, int id, uint64_t& out);
 
 // The k-th root of the subtree at id.
+// The subtree as c * x1^e1 * ... with integer exponents, or false.
+static bool monomial_of(const Expr& e, int id, Rat& c,
+                        std::map<std::string, int64_t>& ex) {
+  const Node& x = e.n[id];
+  switch (x.k) {
+    case N_NUM: {
+      Rat q;
+      return expr_rat_at(e, id, {}, q) == 1 && rat_mul(c, q, c);
+    }
+    case N_VAR:
+      ex[x.text] += 1;
+      return true;
+    case N_MUL:
+      return monomial_of(e, x.kids[0], c, ex) &&
+             monomial_of(e, x.kids[1], c, ex);
+    case N_DIV: {
+      std::set<std::string> fv;
+      expr_free_vars(e, x.kids[1], fv);
+      Rat q;
+      return fv.empty() && monomial_of(e, x.kids[0], c, ex) &&
+             expr_rat_at(e, x.kids[1], {}, q) == 1 && q.n != 0 &&
+             rat_div(c, q, c);
+    }
+    case N_POW: {
+      Rat k;
+      std::set<std::string> fv;
+      expr_free_vars(e, x.kids[1], fv);
+      if (!fv.empty() || expr_rat_at(e, x.kids[1], {}, k) != 1 || k.d != 1 ||
+          k.n < 0 || k.n > 16) {
+        return false;
+      }
+      Rat bc{1, 1};
+      std::map<std::string, int64_t> bex;
+      if (!monomial_of(e, x.kids[0], bc, bex)) {
+        return false;
+      }
+      for (int64_t i = 0; i < k.n; i++) {
+        if (!rat_mul(c, bc, c)) {
+          return false;
+        }
+      }
+      for (auto& kv : bex) {
+        ex[kv.first] += kv.second * k.n;
+      }
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+// sqrt of a monomial in square-sampled variables (EvalCtx::sqrts), or false.
+static bool sqrt_monomial(EC& c, int id, uint64_t& out) {
+  if (!c.ctx || !c.ctx->sqrts) {
+    return false;
+  }
+  NodeCache& nc = cache_of(c.e->n[id]);
+  if (nc.mono_state < 0) {
+    Rat k{1, 1};
+    std::map<std::string, int64_t> ex;
+    nc.mono_state = 0;
+    if (monomial_of(*c.e, id, k, ex) && k.n >= 0 && !ex.empty()) {
+      nc.mono_c = k;
+      nc.mono.assign(ex.begin(), ex.end());
+      nc.mono_state = 1;
+    }
+  }
+  if (nc.mono_state != 1) {
+    return false;
+  }
+  uint64_t acc = 1;
+  for (auto& ve : nc.mono) {
+    auto it = c.ctx->sqrts->find(ve.first);
+    if (it == c.ctx->sqrts->end()) {
+      return false;
+    }
+    acc = mmul(acc, mpow(it->second % c.p, (uint64_t)ve.second, c.p), c.p);
+  }
+  NodeCache k;
+  factor_rat(nc.mono_c, k);
+  uint64_t r;
+  if (k.root_state != 1 || k.negative || !sqrt_const(c, k, r)) {
+    return false;
+  }
+  out = mmul(acc, r, c.p);
+  return true;
+}
+
 static bool ev_root(EC& c, int id, int64_t k, uint64_t& out) {
+  if (k == 2 && sqrt_monomial(c, id, out)) {
+    return true;
+  }
   uint64_t v;
   if (!ev(c, id, v)) {
     return false;

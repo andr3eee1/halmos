@@ -135,6 +135,10 @@ struct EvalCtx {
   uint64_t salt = 0;  // per point: picks roots and function values
   // Per summand key (expr_sum_key): the lower bound sums are rebased to.
   const std::map<uint64_t, int64_t>* lowers = nullptr;
+  // Variables known to be >= 0 that the point sampled as squares, x = s^2,
+  // with s here: a root of c * x1^e1 * ... is sqrt(c) * s1^e1 * ..., so
+  // sqrt(ab) = sqrt(a) sqrt(b) and sqrt(4a) = 2 sqrt(a).
+  const std::map<std::string, uint64_t>* sqrts = nullptr;
 };
 
 const int EXPR_MAX_LEN = 4096;
