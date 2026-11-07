@@ -112,6 +112,32 @@ void test_rules() {
   CHECK(rules_json().find("\"id\":\"lemma_gap\"") != std::string::npos);
   CHECK_EQ(rule("slip").points, 1);
 
+  // A step is a gap only when the judge proves its statement true. A false
+  // one is wrong, and what rests on it fails with it, including a
+  // conclusion drawn from it that another route could have reached.
+  {
+    ProofSpec s = make_spec({"3 | n^2"}, "3 | n", true);
+    Run f = spec_run(
+        "Since $3 | n^2$, we get $9 | n$.\n"
+        "So $9 | n + 9$.\n"
+        "Hence $3 | n$.\n",
+        s);
+    CHECK(f.has("\"math\":\"9 | n\",\"status\":\"wrong\""));
+    CHECK(f.has("\"witness\":{\"n\":\"3\"}"));
+    CHECK(f.has("\"math\":\"9 | n + 9\",\"status\":\"invalid\""));
+    CHECK(f.has("\"math\":\"3 | n\",\"status\":\"invalid\""));
+    CHECK(f.has("\"goal\":{\"reached\":false}"));
+    CHECK_EQ(f.o.verdict, std::string("wrong_answer"));
+    Run t = spec_run(
+        "Since $3 | n^2$, we get $3 | n$.\n"
+        "So $3 | n + 3$.\n"
+        "Hence $3 | n$.\n",
+        s);
+    CHECK(t.has("\"math\":\"3 | n\",\"status\":\"gap\""));
+    CHECK(t.has("\"math\":\"3 | n + 3\",\"status\":\"ok\""));
+    CHECK_EQ(t.o.score, 5);
+  }
+
   // Slips: 1 point each, at most 2 in all.
   const char* slips =
       "Fie $x$ cu $x^2 - 5x + 6 = 0$.\n"

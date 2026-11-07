@@ -586,6 +586,12 @@ depend on anything.
   it is `invalid`, not a second error. A step that is false on its own (a
   counterexample from the sound facts) and does not follow from the error
   is `wrong` in its own right.
+- Independent means derivable from the sound facts the way a step of the
+  proof would be: within the step limits and without a gap. "$9 | n$
+  (false), hence $3 | n$" is invalid even though Euclid's lemma could give
+  $3 | n$ from $3 | n^2$: the proof never takes that route.
+- Only a statement the judge proves true can be a `gap`. A false one is
+  `wrong` (with a counterexample) and cascades like any error.
 
 - A contradiction found while tainted facts are in scope does not make
   later claims hold vacuously once those facts are set aside.

@@ -852,6 +852,16 @@ struct Checker {
   // limits, so a step justified only by the error does not pass by being
   // re-proved from scratch in one big leap.
   bool within_limits(const ProofClaim& cl, const Fact& f) {
+    // Re-derived only through Euclid's lemma, which the proof does not
+    // state: that is not a route the proof takes ("9 | n, hence 3 | n").
+    if (f.kind == F_CONG && !cl.euclid) {
+      int64_t m = const_int(f.mod);
+      std::string base;
+      if (m > 1 && !euclid_known.count(m) &&
+          euclid_step(cl.branch, f.forms[0], m, base)) {
+        return false;
+      }
+    }
     if (f.kind == F_EQ || f.kind == F_OR) {
       Check c = verify(cl.branch, f.forms, cl.line);
       return c.tactic != T_NONE && c.tactic != T_DIVIDE &&
@@ -2710,6 +2720,11 @@ struct Checker {
     kept.facts.clear();
     bool hidden = false;
     for (auto* k : s.facts) {
+      // What a wrong step stated proves nothing, so it cannot stand in for
+      // the lemma either.
+      if (k->taint > 0) {
+        continue;
+      }
       bool only_powers = false;
       if ((k->kind == F_EQ || k->kind == F_CONG) && k->forms.size() == 1) {
         Poly q;
