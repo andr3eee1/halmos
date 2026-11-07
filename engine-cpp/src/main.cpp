@@ -20,6 +20,8 @@
 //     Print the proof graph of a typed proof read from stdin, as JSON.
 // halmosd check-proof SPEC [MILESTONES] < PROOF
 //     Check a typed proof read from stdin and print the verdict and report.
+// halmosd infer-spec < STATEMENT
+//     Print the proof spec read from a statement, or why there is none.
 // halmosd ted TREE_A TREE_B
 //     Zhang-Shasha distance of two S-expressions.
 #include <unistd.h>
@@ -41,6 +43,7 @@
 #include "expr.h"
 #include "judge.h"
 #include "params.h"
+#include "proof_infer.h"
 #include "proof_parse.h"
 #include "queue.h"
 #include "sha256.h"
@@ -463,6 +466,7 @@ static int usage() {
           "       halmosd parse EXPR\n"
           "       halmosd parse-proof < PROOF\n"
           "       halmosd check-proof SPEC_JSON [MILESTONES_JSON] < PROOF\n"
+          "       halmosd infer-spec < STATEMENT\n"
           "       halmosd ted TREE_A TREE_B\n");
   return 2;
 }
@@ -586,6 +590,22 @@ int main(int argc, char** argv) {
     bool ok = proof_parse(text, g);
     printf("%s\n", proof_graph_json(g).c_str());
     return ok ? 0 : 1;
+  }
+  if (cmd == "infer-spec" && argc == 2) {
+    std::string text;
+    char buf[4096];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof buf, stdin)) > 0) {
+      text.append(buf, got);
+    }
+    ProofSpec s;
+    std::string why;
+    if (!proof_spec_infer(text, s, why)) {
+      fprintf(stderr, "%s\n", why.c_str());
+      return 1;
+    }
+    printf("%s\n", proof_spec_json(s).c_str());
+    return 0;
   }
   if (cmd == "check-proof" && (argc == 3 || argc == 4)) {
     // SPEC: {"variables", "hypotheses", "goal"} plus, for this command only,

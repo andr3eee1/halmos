@@ -179,6 +179,28 @@ else
   echo "FAIL halmosd check-proof"; fails=$((fails+1))
 fi
 
+echo "== goal read from the statement (docs/proof-engine.md, section 5)"
+while IFS='=' read -r k v; do [[ -n "$k" ]] && id[$k]="$v"; done < <(sql <<'SQL'
+INSERT INTO problems (slug, title, statement_typst, kind, is_public)
+VALUES ('it-' || :'run' || '-sqrt2', 'Root two', 'Prove that $sqrt(2)$ is irrational.', 'proof', true)
+RETURNING id AS pq \gset
+SELECT id AS ua FROM users WHERE handle = 'it' || :'run' || 'a' \gset
+INSERT INTO submissions (user_id, problem_id, kind, payload) VALUES
+  (:ua, :pq, 'proof', E'Assume by contradiction that $sqrt(2)$ is rational.\n$ sqrt(2) = a / b $\nwhere $a, b in ZZ$, $b != 0$, and $gcd(a, b) = 1$.\nThen $a^2 = 2b^2$, so $a$ must be even, since $2$ is prime.\nLet $a = 2k$. Then $b^2 = 2k^2$, so $b$ is even too.\nBoth $a$ and $b$ are even, which contradicts $gcd(a, b) = 1$.\nTherefore $sqrt(2)$ is irrational. $square$')
+RETURNING 'q1=' || id;
+SQL
+)
+rcli LPUSH halmos:judge:queue "${id[q1]}" >/dev/null
+wait_for "status IN ('judged', 'review') FROM submissions WHERE id = ${id[q1]}"
+expect "$(v q1)" "halmos/7/judged" "a typed proof is checked against the claim its statement asks for"
+expect "SELECT details #>> '{spec_from_statement,goal}' FROM verdicts WHERE submission_id = ${id[q1]}" "(sqrt(2)) notin QQ" "the report says what was read from the statement"
+inferred="$(printf '%s' 'Find all functions $f$ with $f(x) = f(-x)$.' | "${COMPOSE[@]}" exec -T judge-worker halmosd infer-spec 2>&1 || true)"
+if [[ "$inferred" == *"more than proving one closed claim"* ]]; then
+  echo "ok   halmosd infer-spec refuses a statement that is not one closed claim"
+else
+  echo "FAIL halmosd infer-spec: $inferred"; fails=$((fails+1))
+fi
+
 echo "== proof parsing (docs/proof-engine.md)"
 graph="$(printf '%s\n' 'Fie $x$ cu $x^2 - 5x + 6 = 0$.' 'Atunci $(x - 2)(x - 3) = 0$.' \
   'Cazul 1: $x - 2 = 0$, deci $x = 2$.' 'Cazul 2: $x - 3 = 0$, deci $x = 3$.' \

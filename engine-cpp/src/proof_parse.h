@@ -33,6 +33,9 @@ struct ProofClaim {
   bool marker = false;
   // The line calls two numbers coprime ("in lowest terms", "prime intre ele").
   bool coprime = false;
+  // The line gives the reason for passing a divisibility from a power to its
+  // base: "since 2 is prime", "by Euclid's lemma".
+  bool euclid = false;
   std::string math;  // the math as parsed (ASCII-normalised)
   std::string cite;  // citation hint, e.g. "am-gm"; may be empty
   Statement stmt;
@@ -90,6 +93,9 @@ const int PROOF_MAX_DEPTH = 6;
 bool proof_parse(const std::string& text, ProofGraph& g,
                  const ParseOpts* opts = nullptr);
 const char* proof_role_text(int role);
+// Prose folded the way the parser matches words: lower case, Romanian
+// diacritics dropped, other non-ASCII characters turned into spaces.
+std::string proof_fold_prose(const std::string& prose);
 std::string proof_graph_json(const ProofGraph& g);
 
 }  // namespace hm

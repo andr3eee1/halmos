@@ -161,6 +161,10 @@ static std::string fold_prose(const std::string& p) {
   return o;
 }
 
+std::string proof_fold_prose(const std::string& prose) {
+  return fold_prose(prose);
+}
+
 struct Word {
   std::string w;
   size_t b;  // offset in the folded prose
@@ -459,20 +463,60 @@ static const char* const kCoprime[] = {"coprime",          "co prime",
                                        "prime intre ei",   "ireductibila",
                                        "ireductibil",      nullptr};
 
-// "is rational", "este irationala", "is even": the math before such words
-// is turned into a membership or divisibility statement.
+// "Assume by contradiction that ...": these open a block only next to an
+// assumption, since "so, by contradiction, x > 0" is a conclusion.
+static const char* const kContraOpenWithAssume[] = {
+    "by contradiction", "by way of contradiction",
+    "for the purpose of contradiction", "to get a contradiction", nullptr};
+
+// "We proceed by contradiction." on a line of its own: the next assumption
+// opens the block.
+static const char* const kContraAnnounce[] = {
+    "by contradiction", "by way of contradiction", "prin reducere la absurd",
+    "prin absurd", nullptr};
+
+static const char* const kAux[] = {"must", "also",        "has",  "have",
+                                   "to",   "necessarily", "too",  "trebuie",
+                                   "sa",   "si",          nullptr};
+
+static const char* const kCopula[] = {"is", "are",  "be",  "este",
+                                      "e",  "sunt", "fie", nullptr};
+
+static const char* const kEuclid[] = {"euclid",
+                                      "is prime",
+                                      "is a prime",
+                                      "prime number",
+                                      "este prim",
+                                      "e prim",
+                                      "fiind prim",
+                                      "numar prim",
+                                      "fundamental theorem of arithmetic",
+                                      "teorema fundamentala a aritmeticii",
+                                      "unique factorization",
+                                      "factorizare unica",
+                                      "factorizarii unice",
+                                      nullptr};
+
+// "is rational", "must also be even", "este irationala": the math before
+// such words is turned into a membership or divisibility statement.
 static bool predicate(const std::vector<Word>& ws, std::string& pre,
                       std::string& post) {
   size_t i = 0;
-  if (i < ws.size() && (ws[i].w == "is" || ws[i].w == "este" ||
-                        ws[i].w == "e" || ws[i].w == "are")) {
+  bool copula = false;
+  while (i < ws.size() &&
+         (in_list(ws[i].w, kAux) || in_list(ws[i].w, kCopula))) {
+    copula = copula || in_list(ws[i].w, kCopula);
     i++;
-  } else {
+  }
+  if (!copula) {
     return false;
   }
   bool neg = false;
   if (i < ws.size() && (ws[i].w == "not" || ws[i].w == "nu")) {
     neg = true;
+    i++;
+  }
+  while (i < ws.size() && in_list(ws[i].w, kAux)) {
     i++;
   }
   while (i < ws.size() && (ws[i].w == "an" || ws[i].w == "a" ||
@@ -510,12 +554,99 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
   return true;
 }
 
+static bool has_rel(const std::string& s) {
+  return s.find_first_of("=<>|") != std::string::npos ||
+         s.find(" in ") != std::string::npos ||
+         s.find(" notin ") != std::string::npos;
+}
+
+static const char* const kDivisibleBy[] = {"is divisible by",
+                                           "divisible by",
+                                           "is a multiple of",
+                                           "multiple of",
+                                           "este divizibil cu",
+                                           "e divizibil cu",
+                                           "divizibil cu",
+                                           "se divide cu",
+                                           "este multiplu de",
+                                           "este multiplu al lui",
+                                           nullptr};
+
+static const char* const kNotDivisibleBy[] = {"is not divisible by",
+                                              "not divisible by",
+                                              "is not a multiple of",
+                                              "nu este divizibil cu",
+                                              "nu e divizibil cu",
+                                              "nu se divide cu",
+                                              nullptr};
+
+static const char* const kDivides[] = {"divides", "divide", "il divide pe",
+                                       nullptr};
+
+static const char* const kNotDivides[] = {"does not divide", "nu divide",
+                                          "nu il divide pe", nullptr};
+
+// The prose between two math segments relates them by divisibility: 1 when
+// the first is divisible by the second, 2 when the first divides the
+// second, 0 otherwise. neg: "is not divisible by", "does not divide".
+static int divisibility(const std::vector<Word>& ws, bool& neg) {
+  auto whole = [&](const char* const* list) {
+    return phrase_len(ws, 0, list) == ws.size() && !ws.empty();
+  };
+  neg = false;
+  if (whole(kNotDivisibleBy)) {
+    neg = true;
+    return 1;
+  }
+  if (whole(kDivisibleBy)) {
+    return 1;
+  }
+  if (whole(kNotDivides)) {
+    neg = true;
+    return 2;
+  }
+  if (whole(kDivides)) {
+    return 2;
+  }
+  return 0;
+}
+
+// "$square$", "$qed$", "$∎$": an end-of-proof mark typed as math.
+static bool qed_math(const std::string& s) {
+  std::string t;
+  for (char c : s) {
+    if (c != ' ' && c != '\t') {
+      t += (char)tolower((unsigned char)c);
+    }
+  }
+  return t == "square" || t == "qed" || t == "blacksquare" || t == "box" ||
+         t == "\xE2\x96\xA1" || t == "\xE2\x88\x8E" || t == "\xE2\x96\xA0";
+}
+
+// A Typst heading ("= Proof", "== Lemma 1") or a "//" comment: a title or a
+// note to the reader, never part of the argument.
+static bool title_line(const std::string& line) {
+  size_t i = 0;
+  while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
+    i++;
+  }
+  if (line.compare(i, 2, "//") == 0) {
+    return true;
+  }
+  size_t j = i;
+  while (j < line.size() && line[j] == '=') {
+    j++;
+  }
+  return j > i && j - i <= 6 && j < line.size() && line[j] == ' ';
+}
+
 struct Parser {
   ProofGraph& g;
   const ParseOpts* opts;
   std::vector<int> stack;       // open branches, root first
   std::vector<int> open_group;  // per branch: its open case group, or -1
   std::vector<int> ind_stack;   // open induction groups, innermost last
+  bool contra_pending = false;  // "We argue by contradiction." just seen
 
   Parser(ProofGraph& graph, const ParseOpts* o) : g(graph), opts(o) {
     g = ProofGraph();
@@ -837,8 +968,22 @@ struct Parser {
         before_math.insert(before_math.end(), pw[j].begin(), pw[j].end());
       }
     }
+    bool assumes = false;
+    for (auto& w : before_math) {
+      assumes = assumes || in_list(w.w, kAssume);
+    }
     bool contra_open = false;
-    if (!case_line && has_phrase(before_math, kContraOpen)) {
+    bool named = has_phrase(before_math, kContraOpen);
+    bool opens =
+        named ||
+        (assumes && !math.empty() &&
+         (contra_pending || has_phrase(before_math, kContraOpenWithAssume)));
+    if (!math.empty() || named) {
+      contra_pending = false;
+    } else if (has_phrase(all, kContraAnnounce)) {
+      contra_pending = true;
+    }
+    if (!case_line && opens) {
       open_contra(lno);
       contra_open = top() != 0 && g.branches[top()].kind == B_CONTRA &&
                     g.branches[top()].line == lno;
@@ -851,15 +996,34 @@ struct Parser {
       size_t prose_idx;  // prose chunk just before this segment
     };
 
+    // "$sqrt(2)$ is irrational", "$n$ is even"; "both $a$ and $b$ are even"
+    // gives the predicate to every segment of the list.
+    std::vector<std::string> pres(math.size()), posts(math.size());
+    std::vector<bool> has_pred(math.size(), false);
+    for (size_t j = math.size(); j-- > 0;) {
+      has_pred[j] = predicate(pw[j + 1], pres[j], posts[j]);
+      if (!has_pred[j] && j + 1 < math.size() && has_pred[j + 1] &&
+          pw[j + 1].size() == 1 &&
+          (pw[j + 1][0].w == "and" || pw[j + 1][0].w == "si")) {
+        has_pred[j] = true;
+        pres[j] = pres[j + 1];
+        posts[j] = posts[j + 1];
+      }
+    }
+
     std::vector<Seg> segs;
     for (size_t j = 0; j < math.size(); j++) {
       Norm n = normalize_math(line, math[j].first, math[j].second);
-      // "$sqrt(2)$ is irrational", "$n$ is even"
-      std::string pre, post;
+      if (qed_math(n.s)) {
+        g.qed_line = lno;
+        continue;
+      }
+      const std::string& pre = pres[j];
+      const std::string& post = posts[j];
       bool rel = n.s.find_first_of("=<>|") != std::string::npos ||
                  n.s.find(" in ") != std::string::npos ||
                  n.s.find(" notin ") != std::string::npos;
-      if (!rel && predicate(pw[j + 1], pre, post)) {
+      if (!rel && has_pred[j]) {
         Norm m;
         m.end = n.end;
         size_t at = n.src.empty() ? math[j].first : n.src[0];
@@ -875,7 +1039,35 @@ struct Parser {
         }
         n = m;
       }
-      if (j > 0 && pw[j].size() == 1 &&
+      bool neg = false;
+      int dv = j > 0 && !segs.empty() ? divisibility(pw[j], neg) : 0;
+      if (dv != 0 && !has_rel(segs.back().n.s) && !has_rel(n.s)) {
+        // "$a$ is divisible by $b$": b | a. "$a$ divides $b$": a | b.
+        Norm prev = segs.back().n;
+        const Norm& d = dv == 1 ? n : prev;
+        const Norm& m = dv == 1 ? prev : n;
+        Norm out;
+        size_t at = prev.src.empty() ? prose[j].first : prev.src[0];
+        auto put = [&](const std::string& s, size_t pos) {
+          for (char c : s) {
+            out.s += c;
+            out.src.push_back(pos);
+          }
+        };
+        auto add = [&](const Norm& x) {
+          out.s += x.s;
+          out.src.insert(out.src.end(), x.src.begin(), x.src.end());
+        };
+        put("(", at);
+        add(d);
+        put(neg ? ") !| (" : ") | (", prose[j].first);
+        add(m);
+        put(")", n.end);
+        out.end = n.end;
+        segs.back().n = out;
+        continue;
+      }
+      if (j > 0 && !segs.empty() && pw[j].size() == 1 &&
           (pw[j][0].w == "or" || pw[j][0].w == "sau")) {
         Norm& prev = segs.back().n;
         for (char c : std::string(" or ")) {
@@ -917,8 +1109,10 @@ struct Parser {
       add_claims(line, lno, segs[j].n, role, con.cite, prev_role);
     }
     bool coprime = has_phrase(all, kCoprime);
+    bool euclid = has_phrase(all, kEuclid);
     for (size_t k = first_claim; k < g.claims.size(); k++) {
       g.claims[k].coprime = coprime;
+      g.claims[k].euclid = euclid;
       g.claims[k].marker = ind_marker;
     }
 
@@ -958,7 +1152,9 @@ struct Parser {
                   " lines");
         return;
       }
-      parse_line(line, lno);
+      if (!title_line(line)) {
+        parse_line(line, lno);
+      }
       if ((int)g.claims.size() >= PROOF_MAX_CLAIMS) {
         return;
       }

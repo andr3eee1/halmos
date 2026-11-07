@@ -82,6 +82,8 @@ gives the segment its role. Unmatched prose is noise and is ignored.
 | `DERIVE` | then, so, hence, thus, therefore, we get, it follows, `=>`, `<=>` | atunci, deci, rezulta, obtinem, asadar, avem | A claim the engine must verify |
 | `CITE` | by, using, from | conform, din, folosind | Recorded as a hint; unused by algebra in v1 |
 | `CLOSE` | in all cases, in both cases | in toate cazurile, in ambele cazuri | Closes the innermost group of cases; claims on that line belong to the parent branch |
+| Predicate | $x$ is (not) rational / irrational / an integer / natural / even / odd; also "must (also) be", "has to be" | este (nu este) irational / intreg / par / impar; "trebuie sa fie" | The math becomes a membership or parity claim. "Both $a$ and $b$ are even" gives the predicate to both |
+| Divisibility | $a$ is (not) divisible by $b$, is a multiple of $b$; $a$ divides / does not divide $b$ | este divizibil cu, se divide cu, este multiplu de; divide, nu divide | Joins the two math segments into `(b) \| (a)` or `(a) \| (b)` |
 
 A math segment with no connector is a `DERIVE` claim, unless an earlier
 segment on the same line was an assumption or a case condition: then it
@@ -89,7 +91,9 @@ continues that role ("Fie $x$ cu $x^2 = 4$" assumes both). Math segments joined
 only by "or" / "sau" in prose form one disjunction. An unnumbered case
 ("If …", "Otherwise …") is a sibling of the innermost open case, so nested
 cases need numbers (`Case 1.1`). "qed", "∎" and "c.t.d." are recorded but have
-no effect.
+no effect, and neither does an end mark typed as math (`$square$`, `$qed$`,
+`$∎$`). A Typst heading (`= Proof: …`) or a `//` comment line is a title, not
+part of the argument, even when it restates the claim.
 
 Typed symbols are accepted and mapped to ASCII: − · × ≤ ≥ ≠ ⇒ ⇔ ∈ ℝ ℤ ℕ ℚ ℂ
 ² ³.
@@ -217,6 +221,25 @@ the engine tries every residue assignment consistent with the known facts
   review, and `k` stays usable.
 - **Undecided:** a symbolic modulus (`mod m` with `m` a variable), a
   non-integer substitution, or too many residues go to review.
+- **Euclid's lemma needs a reason.** "$2 | a^2$, so $2 | a$" and
+  "$a^2 = 2b^2$, so $2 | a$" are true, and residues confirm them, but the
+  step is the lemma that a prime dividing a power divides the base: often
+  the crux of the problem, and a rubric takes points for skipping it. The
+  engine spots such a step: a claim `m | x` about one variable that no
+  longer follows once the facts where `x` occurs only squared or higher are
+  set aside. It passes when:
+  - the line gives the reason: "since 2 is prime", "by Euclid's lemma",
+    "fiind prim", "the fundamental theorem of arithmetic";
+  - or the proof already did, for the same modulus: a cited use, or a
+    contradiction block concluding `m | x` ("if $p$ were odd, $p^2$ would
+    be odd"). Later uses ("so $q$ is even too") then pass.
+
+  Otherwise the step goes to review ("concludes 2 | a from a power of a
+  without saying why"), and the proof with it: a person decides what the
+  gap costs. Forward steps need nothing: `a = 2k`, so `2 | a`; `2 | a`, so
+  `2 | a^2`.
+- **Naming the assumed number:** in "Suppose $p$ is odd, $p = 2m + 1$" the
+  equation with the new `m` is a definition, not a second assumption.
 
 Residue steps have no step-size limit: a single congruence over a few
 variables is decided outright. A problem whose whole goal is such a
@@ -369,7 +392,11 @@ It is wrong only at a point where `A = B` and every fact holds.
 ## 4e. Contradiction
 
 "Suppose, for contradiction, that …" (also "to the contrary", "assume not",
-"prin absurd", "presupunem contrariul") opens a block. Its assumptions are
+"prin absurd", "presupunem contrariul") opens a block, and so does "by
+contradiction" next to an assumption ("Assume by contradiction that …").
+"We argue by contradiction." on a line of its own opens the block at the
+next line that assumes something; "so, by contradiction, …" in a conclusion
+opens nothing. Its assumptions are
 the block's conditions, like a case; they may introduce new variables. The
 block ends on the line that says "contradiction", "contradicts",
 "impossible" or "absurd" (on the opening line, only after its last math),
@@ -382,7 +409,10 @@ When the block ends, the engine reports one more step on its last line:
   coprimality). Its conclusion, the negation of the assumption, becomes a
   fact of the enclosing branch: `=` becomes `!=`, `<` becomes `>=`, `in`
   becomes `notin`, `|` becomes `∤`. An assumption `sqrt(2) = p/q` with new
-  `p`, `q` concludes `sqrt(2) notin QQ`.
+  `p`, `q` concludes `sqrt(2) notin QQ`. What is chosen about `p` and `q`
+  (`p, q in ZZ`, `q != 0` or `q > 0`, `gcd(p, q) = 1`, "in lowest terms")
+  may follow on the next line ("where …"), and "as an irreducible fraction:"
+  may come on the line before the display.
 - **review** when the facts do not visibly conflict ("the contradiction is
   not shown"), or when the assumption has several parts. The conclusion is
   still added, so the reviewer sees the rest of the proof checked.
@@ -458,7 +488,7 @@ page (or through the admin API):
 |---|---|---|
 | `proof_spec.variables` | `["x"]` | Free variables the proof may use. Empty: those of the hypotheses and goal. Others need `Let …` |
 | `proof_spec.hypotheses` | `["x^2 - 5x + 6 = 0"]` | Facts given by the problem. May use instance parameters, which are constants everywhere |
-| `proof_spec.goal` | `"x = 2 or x = 3"` | An equation, a disjunction of equations, a congruence or divisibility claim (`"6 | n^3 - n"`), an inequality (`"a^2 + b^2 >= 2ab"`), `A != B`, or a membership (`"sqrt(2) notin QQ"`) || n^3 - n"`), or an inequality (`"a^2 + b^2 >= 2ab"`) |
+| `proof_spec.goal` | `"x = 2 or x = 3"` | An equation, a disjunction of equations, a congruence or divisibility claim (`"6 | n^3 - n"`), an inequality (`"a^2 + b^2 >= 2ab"`), `A != B`, or a membership (`"sqrt(2) notin QQ"`) |
 | `proof_spec.domain` | `"integer"` | `integer`: every problem variable is an integer (number theory). Default `real` |
 | `proof_spec.max_terms` | 4 | Inequalities: most products or squares in one step's certificate (section 4c). 0 = no limit |
 | `proof_spec.functions` | `["f"]` | Functions and sequences the problem uses, as single letters: `f(x)`, `a_n` (section 4d) |
@@ -467,7 +497,43 @@ page (or through the admin API):
 | `proof_scoring` | `milestones` / `strict` | See section 6 |
 | `proof_max_step` | 40 | Step-size limit (section 4) |
 
-A proof problem without `proof_spec` is graded by a person, as before.
+### Reading the goal from the statement
+
+A proof problem without `proof_spec` is checked against the claim its
+statement asks for, when the judge can read it (`engine-cpp/src/
+proof_infer.cpp`, `halmosd infer-spec < STATEMENT`). Otherwise the proof goes
+to a person, as before.
+
+| Statement | Reading |
+|---|---|
+| Prove that $sqrt(2)$ is irrational. | goal `(sqrt(2)) notin QQ` |
+| Let $a, b, c$ be positive real numbers such that $abc = 1$. Prove that $a + b + c >= 3$. | hypotheses `abc = 1`, `a > 0`, `b > 0`, `c > 0`; goal `a + b + c >= 3` |
+| Fie $a, b, c > 0$ cu $abc = 1$. Arătați că $a + b + c >= 3$. | the same |
+| Prove that for every positive integer $n$, $1 + 2 + ... + n = n(n+1)/2$. | hypothesis `n >= 1`, integer domain |
+| Prove that if $x > 0$, then $x + 1/x >= 2$. | hypothesis `x > 0` |
+| Show that $n^3 - n$ is divisible by $6$ for every integer $n$. | goal `(6) \| (n^3 - n)`, integer domain |
+
+The rules:
+- The statement asks for exactly one claim, after one of "prove that",
+  "show that", "aratati ca", "demonstrati ca" (and their variants). Math
+  after "for", "where", "with", "for all" and the like, and an "if …, then"
+  part, are conditions: hypotheses, not the goal.
+- Math before the claim is hypotheses. Sentences after it may only declare
+  variables ("Here $x$ is real"); a fact there (a hint) stops the reading.
+- "positive", "nonnegative", "nonzero", "natural" give each variable the
+  sentence declares `> 0` (`>= 1` for integers), `>= 0` or `!= 0`.
+  Variables called integers or naturals are integers: the integer domain
+  when every variable is one, otherwise `n in ZZ` / `n in NN` hypotheses.
+  A sentence that declares both integers and reals is not read. A claim
+  about divisibility with no variable called real is over the integers.
+- Not read, and so graded by a person: statements with several parts,
+  "find", "determine", "compute", existence, uniqueness, "infinitely many",
+  primes, functions, sequences, polynomials, geometry, sets, limits,
+  extrema, and math using sin, cos, log, exp, max, min, floor and the like.
+
+The report carries the reading as `spec_from_statement` (goal, hypotheses,
+domain), and the submission page shows it above the lines. A setup made on
+the admin page always wins over the reading.
 
 **Milestones** reuse `problem_checkpoints`: on proof problems `master_expr`
 holds an equation, a congruence or an inequality and `points` its value. Contestants do not see them, and

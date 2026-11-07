@@ -192,7 +192,7 @@ func (s *Server) getProblem(w http.ResponseWriter, r *http.Request) error {
 		"practice_open":    p.practiceOpen(u),
 	}
 	if p.Kind == "proof" {
-		out["auto_checked"] = p.ProofSpec != nil
+		out["auto_checked"] = p.ProofSpec != nil || asksForProof(p.Statement)
 	}
 	if u.staff() {
 		out["param_schema"] = json.RawMessage(p.ParamSchema)

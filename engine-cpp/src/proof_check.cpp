@@ -179,6 +179,21 @@ bool literal_int(const Expr& e, int id) {
 }
 
 // Free variables: sum indices are bound.
+void vars_rec(const Expr& e, int id, std::set<std::string>& out);
+
+// Free variables of a statement: its declarations and every term.
+void stmt_vars(const Statement& st, std::set<std::string>& out) {
+  out.insert(st.vars.begin(), st.vars.end());
+  if (st.kind == S_MEM || st.kind == S_EXPR) {
+    vars_rec(st.expr, st.expr.root, out);
+  }
+  for (auto& c : st.any) {
+    for (auto& t : c.terms) {
+      vars_rec(t, t.root, out);
+    }
+  }
+}
+
 void vars_rec(const Expr& e, int id, std::set<std::string>& out) {
   expr_free_vars(e, id, out);
 }
@@ -2265,6 +2280,74 @@ struct Checker {
         why);
   }
 
+  // Moduli for which the proof has given the reason a divisibility passes
+  // from a power to its base (cited, or proved by contradiction).
+  std::set<int64_t> euclid_known;
+
+  // "2 | a^2, so 2 | a", "a^2 = 2b^2, so 2 | a": a claim m | x about one
+  // variable that follows only from facts in which x occurs squared or
+  // higher. Residues check it mechanically, but it is Euclid's lemma, the
+  // crux of many proofs, so the proof must say why. base: x.
+  bool euclid_step(int b, const Form& f, int64_t m, std::string& base) {
+    Poly p;
+    if (m < 2 || !form_poly(f, {}, true, p) || p.t.size() != 1) {
+      return false;
+    }
+    const Mono& mono = p.t.begin()->first;
+    if (mono.size() != 1 || mono[0].second != 1) {
+      return false;
+    }
+    int x = mono[0].first;
+    base = pv.names[x];
+    Scope s = scope(b);
+    for (auto* bd : s.binds) {
+      if (bd->var == base) {
+        return false;
+      }
+    }
+    Scope kept = s;
+    kept.facts.clear();
+    bool hidden = false;
+    for (auto* k : s.facts) {
+      bool only_powers = false;
+      if ((k->kind == F_EQ || k->kind == F_CONG) && k->forms.size() == 1) {
+        Poly q;
+        if (form_poly(k->forms[0], {}, true, q)) {
+          bool has = false, low = false;
+          for (auto& term : q.t) {
+            for (auto& ve : term.first) {
+              if (ve.first == x) {
+                has = true;
+                low = low || ve.second < 2;
+              }
+            }
+          }
+          only_powers = has && !low;
+        }
+      }
+      if (only_powers) {
+        hidden = true;
+      } else {
+        kept.facts.push_back(k);
+      }
+    }
+    if (!hidden) {
+      return false;
+    }
+    std::set<std::string> fv;
+    vars_of(f, fv);
+    int64_t w = working_modulus(kept, m, fv.size());
+    std::string why;
+    int r = all_residues(
+        kept, {f.l, f.r}, w,
+        [&](const RatVals& v) {
+          int64_t res = residue(f, v, m);
+          return res < 0 ? -1 : (int)(res == 0);
+        },
+        why);
+    return r == 0;
+  }
+
   // An integer counterexample to a congruence claim: every fact holds, the
   // claim does not.
   bool congruence_counterexample(int b, const Form& f, int64_t m, bool negated,
@@ -2312,6 +2395,24 @@ struct Checker {
       std::string why;
       bool negated = lf.kind == F_NCONG;
       int r = congruence(b, lf.forms[0], lf.mod, negated, m, why);
+      std::string base;
+      if (r == 1 && !negated && euclid_step(b, lf.forms[0], m, base)) {
+        if (cl.euclid) {
+          euclid_known.insert(m);
+        } else if (!euclid_known.count(m)) {
+          // True, but the step is the lemma itself: a person decides how
+          // much it costs.
+          std::string ms = std::to_string(m);
+          st.status = ST_REVIEW;
+          st.reason = "concludes " + ms + " | " + base + " from a power of " +
+                      base +
+                      " without saying why: this is Euclid's lemma "
+                      "(a prime dividing a^k divides a); cite it (\"since " +
+                      ms + " is prime\") or prove it";
+          add_fact(b, lf);
+          return;
+        }
+      }
       if (r == 1) {
         st.status = ST_OK;
         st.tactic = T_RESIDUES;
@@ -3921,6 +4022,11 @@ struct Checker {
     int claim = -1;
     std::string a, b;  // numerator and denominator, new integers
     const Expr* e = nullptr;
+    // "where $a, b in ZZ$ and $gcd(a, b) = 1$" on the next line: the claim
+    // that may continue the choices, and the line it is on.
+    int next = -1;
+    int cont = 0;
+    bool coprime = false;  // gcd(a, b) = 1 already added
   };
 
   Intro intro;
@@ -3929,8 +4035,17 @@ struct Checker {
   // a rational number is a fraction of integers, which may be taken in
   // lowest terms with a positive denominator.
   void prepare_line(size_t first) {
+    Intro old = intro;
     intro = Intro();
     int line = g.claims[first].line;
+    find_intro(first, line);
+    if (!intro.on && old.on && old.next == (int)first) {
+      intro = old;
+      intro.cont = line;
+    }
+  }
+
+  void find_intro(size_t first, int line) {
     for (size_t i = first; i < g.claims.size() && g.claims[i].line == line;
          i++) {
       const ProofClaim& cl = g.claims[i];
@@ -4018,8 +4133,12 @@ struct Checker {
       nz.forms = {Form{var_expr(intro.b), zero}};
       nz.line = cl.line;
       add_fact(b, nz);
-      if (cl.coprime) {
+      // "... as an irreducible fraction:" just before the display.
+      const ProofClaim* before = ci > 0 ? &g.claims[ci - 1] : nullptr;
+      if (cl.coprime || (before && before->coprime && before->line < cl.line &&
+                         before->line >= cl.line - 2)) {
         add_fact(b, coprime_fact(cl.line));
+        intro.coprime = true;
       }
       if (cl.role == PR_CASE) {
         branch_conds_intro[b] = ci;
@@ -4029,6 +4148,10 @@ struct Checker {
       st.reason = "writes " + infix(*intro.e) + " as a fraction of integers " +
                   intro.a + "/" + intro.b;
       return true;
+    }
+    if (cl.coprime && !intro.coprime) {
+      add_fact(b, coprime_fact(cl.line));
+      intro.coprime = true;
     }
     if (sm.kind == S_DECL) {
       st.status = ST_NOTE;
@@ -4073,8 +4196,14 @@ struct Checker {
     add_fact(b, f);
     st.status = ok_status;
     st.tactic = T_RATIONAL;
-    st.reason = "the fraction " + intro.a + "/" + intro.b +
-                " may be taken in lowest terms, with a positive denominator";
+    std::string fr = "the fraction " + intro.a + "/" + intro.b;
+    if (ga) {
+      st.reason = fr + " may be taken in lowest terms";
+    } else if (f.kind == F_NE) {
+      st.reason = "the denominator of " + fr.substr(4) + " is not zero";
+    } else {
+      st.reason = fr + " may be taken with a positive denominator";
+    }
     return true;
   }
 
@@ -4447,11 +4576,27 @@ struct Checker {
         }
       }
     }
+    // "Suppose p is odd, p = 2m + 1": an equation that only names the
+    // assumed number with a new variable is a definition, not a second
+    // assumption.
+    std::set<std::string> before;
+    for (int ci = 0; ci < conds[0]; ci++) {
+      stmt_vars(g.claims[ci].stmt, before);
+    }
     std::vector<Fact> all;
     for (int ci : conds) {
-      for (auto& f : facts_of(g.claims[ci].stmt, g.claims[ci].line)) {
-        all.push_back(f);
+      std::set<std::string> vs;
+      stmt_vars(g.claims[ci].stmt, vs);
+      bool fresh = false;
+      for (auto& v : vs) {
+        fresh = fresh || (!before.count(v) && !params.count(v));
       }
+      for (auto& f : facts_of(g.claims[ci].stmt, g.claims[ci].line)) {
+        if (!(fresh && f.kind == F_EQ && !all.empty())) {
+          all.push_back(f);
+        }
+      }
+      before.insert(vs.begin(), vs.end());
     }
     if (all.size() == 1 && negate(all[0], out)) {
       return true;
@@ -4495,6 +4640,15 @@ struct Checker {
           at + " do not visibly conflict";
     }
     neg.line = end;
+    // "If a were odd, a^2 would be odd": the lemma, proved for this modulus.
+    if (st.status == ST_OK && neg.kind == F_CONG && neg.forms.size() == 1) {
+      int64_t m = const_int(neg.mod);
+      Poly p;
+      if (m > 1 && form_poly(neg.forms[0], {}, true, p) && p.t.size() == 1 &&
+          p.t.begin()->first.size() == 1) {
+        euclid_known.insert(m);
+      }
+    }
     add_fact(gr.parent, neg);
     record(st, neg);
   }
@@ -5374,8 +5528,12 @@ struct Checker {
       induction_marker(ci, st);
       return;
     }
-    if (intro.on && cl.line == intro.line && handle_intro(ci, st)) {
-      return;
+    if (intro.on && (cl.line == intro.line || cl.line == intro.cont)) {
+      if (handle_intro(ci, st)) {
+        intro.next = ci + 1;
+        return;
+      }
+      intro.next = -1;
     }
     if (induction_claim(ci, st)) {
       return;
