@@ -44,23 +44,26 @@ struct Repl {
 
 // Typed or pasted symbols that have an ASCII spelling in the grammar.
 static const Repl kMathRepl[] = {
-    {"\xE2\x88\x92", "-"},     // − minus sign
-    {"\xC2\xB7", "*"},         // · middle dot
-    {"\xE2\x8B\x85", "*"},     // ⋅ dot operator
-    {"\xC3\x97", "*"},         // × times
-    {"\xE2\x89\xA4", "<="},    // ≤
-    {"\xE2\x89\xA5", ">="},    // ≥
-    {"\xE2\x89\xA0", "!="},    // ≠
-    {"\xE2\x87\x92", "=>"},    // ⇒
-    {"\xE2\x87\x94", "<=>"},   // ⇔
-    {"\xE2\x88\x88", " in "},  // ∈
-    {"\xE2\x84\x9D", "RR"},    // ℝ
-    {"\xE2\x84\xA4", "ZZ"},    // ℤ
-    {"\xE2\x84\x95", "NN"},    // ℕ
-    {"\xE2\x84\x9A", "QQ"},    // ℚ
-    {"\xE2\x84\x82", "CC"},    // ℂ
-    {"\xC2\xB2", "^2"},        // ²
-    {"\xC2\xB3", "^3"},        // ³
+    {"\xE2\x88\x92", "-"},        // − minus sign
+    {"\xC2\xB7", "*"},            // · middle dot
+    {"\xE2\x8B\x85", "*"},        // ⋅ dot operator
+    {"\xC3\x97", "*"},            // × times
+    {"\xE2\x89\xA4", "<="},       // ≤
+    {"\xE2\x89\xA5", ">="},       // ≥
+    {"\xE2\x89\xA0", "!="},       // ≠
+    {"\xE2\x87\x92", "=>"},       // ⇒
+    {"\xE2\x87\x94", "<=>"},      // ⇔
+    {"\xE2\x88\x88", " in "},     // ∈
+    {"\xE2\x84\x9D", "RR"},       // ℝ
+    {"\xE2\x84\xA4", "ZZ"},       // ℤ
+    {"\xE2\x84\x95", "NN"},       // ℕ
+    {"\xE2\x84\x9A", "QQ"},       // ℚ
+    {"\xE2\x84\x82", "CC"},       // ℂ
+    {"\xC2\xB2", "^2"},           // ²
+    {"\xC2\xB3", "^3"},           // ³
+    {"\xE2\x89\xA1", " equiv "},  // ≡
+    {"\xE2\x88\xA3", "|"},        // ∣ divides
+    {"\xE2\x88\xA4", "!|"},       // ∤ does not divide
 };
 
 static Norm normalize_math(const std::string& line, size_t b, size_t e) {
@@ -688,6 +691,9 @@ static std::string stmt_json(const Statement& s) {
            json_quote(rel_op_text(cl.op)) + "]";
     } else {
       o += "null";
+    }
+    if (c.has_mod) {
+      o += ",\"modulus\":" + json_quote(expr_sexpr(c.modulus));
     }
     o += "}";
   }

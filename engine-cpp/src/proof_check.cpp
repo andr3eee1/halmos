@@ -26,13 +26,16 @@ struct Form {
   const Expr* r = nullptr;
 };
 
-enum FactKind { F_EQ, F_NE, F_ORD, F_OR };
+// F_CONG: l ≡ r (mod *mod); F_NCONG: l ≢ r (mod *mod). Divisibility m | a is
+// stored as a ≡ 0 (mod m).
+enum FactKind { F_EQ, F_NE, F_ORD, F_OR, F_CONG, F_NCONG };
 
 struct Fact {
   int kind = F_EQ;
   std::vector<Form> forms;  // F_OR: the disjuncts; otherwise exactly one
   int op = R_EQ;            // F_ORD: the relation
   int line = 0;
+  const Expr* mod = nullptr;  // F_CONG, F_NCONG
 };
 
 // var = def, substituted before evaluation.
@@ -73,13 +76,15 @@ enum Tactic {
   T_CASES,
   T_CONTRADICTION,
   T_ACCEPTED,
+  T_RESIDUES,
+  T_WRITE,
 };
 
 const char* tactic_text(int t) {
-  static const char* n[] = {"none",          "identity", "rewrite",
-                            "combination",   "multiply", "divide",
-                            "zero_product",  "fact",     "cases",
-                            "contradiction", "accepted"};
+  static const char* n[] = {
+      "none",     "identity",     "rewrite", "combination", "multiply",
+      "divide",   "zero_product", "fact",    "cases",       "contradiction",
+      "accepted", "residues",     "write_as"};
   return n[t];
 }
 
@@ -127,6 +132,8 @@ struct Step {
   std::string reason;
   std::vector<Form> proven;  // equations established by this step
   int role = PR_DERIVE;
+  int64_t mod = 0;                // residues: the modulus checked
+  std::vector<Fact> proven_cong;  // congruences established by this step
 };
 
 // ------------------------------------------------------- exact arithmetic
@@ -421,6 +428,11 @@ struct Checker {
   std::set<std::string> params;
   std::set<std::string> exp_vars;
   std::set<std::string> allowed;  // variables a claim may use so far
+  std::set<std::string> ints;     // variables known to be integers
+  // A goal that is a congruence or divisibility claim.
+  bool goal_is_cong = false;
+  Fact goal_cong;
+  const Expr* zero = nullptr;                  // the expression 0
   std::vector<std::vector<int>> branch_conds;  // CASE claims per branch
   uint64_t rng;
   int64_t evals = 0;
@@ -429,6 +441,10 @@ struct Checker {
   Scope raw;
 
   explicit Checker(const ProofCheckIn& input) : in(input), rng(input.seed) {
+    Expr z;
+    ExprErr ze;
+    expr_parse("0", z, ze);
+    zero = own(z);
     for (auto& b : in.params) {
       params.insert(b.name);
     }
@@ -813,23 +829,42 @@ struct Checker {
     }
     const Chain& c = st.any[0];
     for (auto& a : chain_links(c)) {
-      Fact f;
-      f.forms = {Form{&c.terms[a.lhs], &c.terms[a.rhs]}};
-      f.line = line;
-      f.op = a.op;
-      f.kind = a.op == R_EQ ? F_EQ : (a.op == R_NE ? F_NE : F_ORD);
-      out.push_back(f);
+      out.push_back(link_fact(c, a, line));
     }
     RelAtom cl;
     if (chain_closure(c, cl)) {
-      Fact f;
-      f.forms = {Form{&c.terms[cl.lhs], &c.terms[cl.rhs]}};
-      f.line = line;
-      f.op = cl.op;
-      f.kind = cl.op == R_EQ ? F_EQ : F_ORD;
-      out.push_back(f);
+      out.push_back(link_fact(c, cl, line));
     }
     return out;
+  }
+
+  Fact link_fact(const Chain& c, const RelAtom& a, int line) {
+    Fact f;
+    f.forms = {Form{&c.terms[a.lhs], &c.terms[a.rhs]}};
+    f.line = line;
+    f.op = a.op;
+    switch (a.op) {
+      case R_EQ:
+        f.kind = F_EQ;
+        break;
+      case R_NE:
+        f.kind = F_NE;
+        break;
+      case R_CONG:
+        f.kind = F_CONG;
+        f.mod = &c.modulus;
+        break;
+      case R_DIV:
+      case R_NDIV:
+        // m | a is a ≡ 0 (mod m).
+        f.kind = a.op == R_DIV ? F_CONG : F_NCONG;
+        f.forms = {Form{&c.terms[a.rhs], zero}};
+        f.mod = &c.terms[a.lhs];
+        break;
+      default:
+        f.kind = F_ORD;
+    }
+    return f;
   }
 
   // ----------------------------------------------------------- tactics
@@ -965,6 +1000,33 @@ struct Checker {
   // every case of an exhaustive split under b does. Statements are compared
   // as written, up to term order, sides and constant factors; the engine
   // being able to derive the goal is not enough.
+  // Values agree, or are opposite, at every point (both primes).
+  bool same_or_negated(const Term& a, const Term& b) {
+    for (uint64_t p : {P, P2}) {
+      std::vector<std::vector<uint64_t>> rows;
+      if (!table(raw, p, {a, b}, 24, rows)) {
+        return false;
+      }
+      bool same = true, neg = true;
+      for (auto& r : rows) {
+        same = same && r[0] == r[1];
+        neg = neg && r[0] == msub(0, r[1], p);
+      }
+      if (!same && !neg) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Two congruences say the same thing: same modulus, and the same
+  // difference l - r up to sign.
+  bool same_congruence(const Fact& a, const Fact& b) {
+    int64_t ma = const_int(a.mod);
+    return ma != 0 && ma == const_int(b.mod) &&
+           same_or_negated(Term{a.forms, nullptr}, Term{b.forms, nullptr});
+  }
+
   bool goal_stated(int b, const std::vector<Form>& goal) {
     if (state(b).contradictory) {
       return true;
@@ -981,6 +1043,9 @@ struct Checker {
           }
         }
       } else if (f->kind == F_OR && disjunction_covers(raw, *f, goal)) {
+        return true;
+      } else if (goal_is_cong && f->kind == F_CONG &&
+                 same_congruence(*f, goal_cong)) {
         return true;
       }
     }
@@ -1036,6 +1101,60 @@ struct Checker {
             return true;
           }
         }
+      }
+    }
+    // Residue split: every case is congruences ("n ≡ 1 (mod 3)"), and every
+    // residue assignment allowed by the parent's facts satisfies some case.
+    {
+      std::vector<std::vector<Fact>> conds;
+      std::vector<const Expr*> exprs;
+      int64_t w = 1;
+      bool residue_cases = true;
+      for (int b : gr.branches) {
+        conds.push_back({});
+        for (int ci : branch_conds[b]) {
+          for (auto& f : facts_of(g.claims[ci].stmt, g.claims[ci].line)) {
+            int64_t m =
+                f.kind == F_CONG || f.kind == F_NCONG ? const_int(f.mod) : 0;
+            if (m == 0) {
+              residue_cases = false;
+              break;
+            }
+            w = lcm_of(w, m);
+            exprs.push_back(f.forms[0].l);
+            exprs.push_back(f.forms[0].r);
+            conds.back().push_back(f);
+          }
+        }
+        residue_cases = residue_cases && !conds.back().empty() && w <= 100000;
+      }
+      if (residue_cases) {
+        std::string why2;
+        int r = all_residues(
+            ps, exprs, w,
+            [&](const RatVals& v) {
+              for (auto& cs : conds) {
+                bool all = true;
+                for (auto& f : cs) {
+                  int64_t m = const_int(f.mod);
+                  int64_t rr = residue(f.forms[0], v, m);
+                  if (rr < 0) {
+                    return -1;
+                  }
+                  all = all && (f.kind == F_CONG ? rr == 0 : rr != 0);
+                }
+                if (all) {
+                  return 1;
+                }
+              }
+              return 0;
+            },
+            why2);
+        if (r == 1) {
+          return true;
+        }
+        why = r == 0 ? "the cases miss some residues" : why2;
+        return false;
       }
     }
     // Zero-product split: the case equations multiply to a known fact.
@@ -1245,6 +1364,23 @@ struct Checker {
             case F_NE:
               any |= cmp != 0;
               break;
+            case F_CONG:
+            case F_NCONG: {
+              // An integer point: l - r must be an integer, and so must
+              // the modulus.
+              Rat d, m;
+              int div = -1;
+              if (rat_sub(a, c, d) && rat_eval(*f->mod, v, m) == 1 &&
+                  d.d == 1 && m.d == 1 && m.n != 0) {
+                div = (int)(d.n % m.n == 0);
+              }
+              if (div < 0) {
+                ok = false;
+              } else {
+                any |= f->kind == F_CONG ? div == 1 : div == 0;
+              }
+              break;
+            }
             default:
               any |= (f->op == R_LT && cmp < 0) ||
                      (f->op == R_LE && cmp <= 0) ||
@@ -1321,6 +1457,389 @@ struct Checker {
     return found;
   }
 
+  // ----------------------------------------------------------- residues
+  //
+  // Number theory (docs/proof-engine.md, section 4b). A polynomial with
+  // integer coefficients takes, modulo m, a value that depends only on the
+  // residues of its variables mod m. So a congruence claim about integer
+  // variables is decided exactly by trying every residue assignment that is
+  // consistent with the known facts.
+
+  // The value of e with only parameters substituted, as a positive integer;
+  // 0 if it is not a nonzero integer constant.
+  int64_t const_int(const Expr* e) {
+    RatVals v;
+    for (auto& p : in.params) {
+      v.push_back({p.name, Rat{p.v, 1}});
+    }
+    Rat x;
+    if (rat_eval(*e, v, x) != 1 || x.d != 1 || x.n == 0) {
+      return 0;
+    }
+    return x.n < 0 ? -x.n : x.n;
+  }
+
+  static int64_t lcm_of(int64_t a, int64_t b) {
+    int64_t x = a, y = b;
+    while (y != 0) {
+      int64_t t = x % y;
+      x = y;
+      y = t;
+    }
+    return a / x * b;
+  }
+
+  // (l - r) mod m in [0, m), or -1 if it is not an integer at this point.
+  static int64_t residue(const Form& f, const RatVals& v, int64_t m) {
+    Rat a, b, d;
+    if (rat_eval(*f.l, v, a) != 1 || rat_eval(*f.r, v, b) != 1 ||
+        !rat_sub(a, b, d) || d.d != 1) {
+      return -1;
+    }
+    return ((d.n % m) + m) % m;
+  }
+
+  static void vars_of(const Form& f, std::set<std::string>& out) {
+    vars_rec(*f.l, f.l->root, out);
+    vars_rec(*f.r, f.r->root, out);
+  }
+
+  // Calls pred on every assignment of residues mod w to the integer
+  // variables of `exprs` (and of the substitutions they rely on) that is
+  // consistent with the scope's facts, as far as residues mod w decide them.
+  // pred returns 1 (holds), 0 (fails) or -1 (cannot tell). The result is 1
+  // if pred held everywhere, 0 if it failed somewhere, -1 if the question
+  // cannot be decided this way (`why` says why).
+  template <typename P>
+  int all_residues(const Scope& s, const std::vector<const Expr*>& exprs,
+                   int64_t w, P pred, std::string& why) {
+    std::set<std::string> need;
+    for (auto* e : exprs) {
+      vars_rec(*e, e->root, need);
+    }
+    // A bound variable needs the variables of its definition.
+    for (size_t round = 0; round <= s.binds.size(); round++) {
+      for (auto it = s.binds.rbegin(); it != s.binds.rend(); ++it) {
+        if (need.count((*it)->var)) {
+          vars_rec(*(*it)->def, (*it)->def->root, need);
+        }
+      }
+    }
+    std::vector<std::string> free;
+    for (auto& v : s.free) {
+      if (!need.count(v)) {
+        continue;
+      }
+      if (!ints.count(v)) {
+        why = "congruences need integer variables; '" + v +
+              "' is not known to be an integer (declare it: Let $" + v +
+              " in ZZ$)";
+        return -1;
+      }
+      free.push_back(v);
+    }
+    double space = 1;
+    for (size_t i = 0; i < free.size(); i++) {
+      space *= (double)w;
+    }
+    if (space > 1e6) {
+      why = "too many residues to check (mod " + std::to_string(w) + ")";
+      return -1;
+    }
+
+    // Facts usable mod w: equations, disjunctions of equations, and
+    // congruences whose modulus divides w, over variables we enumerate.
+    struct Use {
+      const Fact* f;
+      int64_t m;
+    };
+
+    std::vector<Use> uses;
+    for (auto* f : s.facts) {
+      int64_t m = w;
+      if (f->kind == F_CONG || f->kind == F_NCONG) {
+        m = const_int(f->mod);
+        if (m == 0 || w % m != 0) {
+          continue;
+        }
+      } else if (f->kind != F_EQ && f->kind != F_OR) {
+        continue;
+      }
+      std::set<std::string> fv;
+      for (auto& fm : f->forms) {
+        vars_of(fm, fv);
+      }
+      bool covered = true;
+      for (auto& v : fv) {
+        covered = covered && (need.count(v) > 0 || params.count(v) > 0);
+      }
+      if (covered) {
+        uses.push_back({f, m});
+      }
+    }
+    std::vector<int64_t> cur(free.size(), 0);
+    for (;;) {
+      if (over_budget) {
+        why = "the proof is too large to check automatically";
+        return -1;
+      }
+      RatVals v;
+      for (auto& p : in.params) {
+        v.push_back({p.name, Rat{p.v, 1}});
+      }
+      for (size_t i = 0; i < free.size(); i++) {
+        v.push_back({free[i], Rat{cur[i], 1}});
+      }
+      for (auto* bd : s.binds) {
+        if (!need.count(bd->var)) {
+          continue;
+        }
+        Rat x;
+        spend(1);
+        if (rat_eval(*bd->def, v, x) != 1 || x.d != 1) {
+          why = "the substitution for '" + bd->var +
+                "' is not an integer polynomial";
+          return -1;
+        }
+        v.push_back({bd->var, x});
+      }
+      bool ok = true;
+      for (auto& u : uses) {
+        bool any = false;
+        for (auto& fm : u.f->forms) {
+          spend(2);
+          int64_t r = residue(fm, v, u.m);
+          // Not an integer here: the fact cannot rule this point out.
+          any = any || r < 0 || (u.f->kind == F_NCONG ? r != 0 : r == 0);
+        }
+        ok = ok && any;
+      }
+      if (ok) {
+        int r = pred(v);
+        if (r < 0) {
+          why = "a term is not an integer at some residue";
+          return -1;
+        }
+        if (r == 0) {
+          return 0;
+        }
+      }
+      size_t i = 0;
+      while (i < cur.size() && cur[i] == w - 1) {
+        cur[i] = 0;
+        i++;
+      }
+      if (i == cur.size()) {
+        return 1;
+      }
+      cur[i]++;
+    }
+  }
+
+  // The working modulus: m, enlarged by the moduli of known congruences so
+  // they constrain the residues too, while the search stays small.
+  int64_t working_modulus(const Scope& s, int64_t m, size_t nvars) {
+    int64_t w = m;
+    for (auto* f : s.facts) {
+      if (f->kind != F_CONG && f->kind != F_NCONG) {
+        continue;
+      }
+      int64_t fm = const_int(f->mod);
+      if (fm == 0) {
+        continue;
+      }
+      int64_t l = lcm_of(w, fm);
+      double space = 1;
+      for (size_t i = 0; i < nvars; i++) {
+        space *= (double)l;
+      }
+      if (l <= 100000 && space <= 1e6) {
+        w = l;
+      }
+    }
+    return w;
+  }
+
+  // Checks l ≡ r (mod m), or l ≢ r when negated, in branch b: 1 verified,
+  // 0 refuted on residues, -1 undecided (`why` says why).
+  int congruence(int b, const Form& f, const Expr* mod, bool negated,
+                 int64_t& m, std::string& why) {
+    m = const_int(mod);
+    if (m == 0) {
+      why = "the modulus must be a nonzero integer constant";
+      return -1;
+    }
+    if (state(b).contradictory) {
+      return 1;
+    }
+    Scope s = scope(b);
+    std::set<std::string> fv;
+    vars_of(f, fv);
+    int64_t w = working_modulus(s, m, fv.size());
+    int64_t mm = m;
+    return all_residues(
+        s, {f.l, f.r}, w,
+        [&](const RatVals& v) {
+          int64_t r = residue(f, v, mm);
+          if (r < 0) {
+            return -1;
+          }
+          return (int)(negated ? r != 0 : r == 0);
+        },
+        why);
+  }
+
+  // An integer counterexample to a congruence claim: every fact holds, the
+  // claim does not.
+  bool congruence_counterexample(int b, const Form& f, int64_t m, bool negated,
+                                 Step& st) {
+    RatVals v;
+    int64_t got = 0;
+    bool found = search(
+        b,
+        [&](const RatVals& vals) {
+          int64_t r = residue(f, vals, m);
+          if (r < 0 || (negated ? r != 0 : r == 0)) {
+            return false;
+          }
+          got = r;
+          return true;
+        },
+        v);
+    if (found) {
+      st.witness = vals_json(v);
+      st.lhs = std::to_string(got);
+      st.rhs = negated ? "a nonzero residue" : "0";
+    }
+    return found;
+  }
+
+  // A claim with congruences or divisibility. '=' links in a congruence
+  // chain must hold as equations.
+  void number_claim(int b, const ProofClaim& cl, Step& st) {
+    const Chain& ch = cl.stmt.any[0];
+    std::vector<Fact> facts = facts_of(cl.stmt, cl.line);
+    for (size_t i = 0; i < ch.ops.size(); i++) {
+      const Fact& lf = facts[i];
+      if (lf.kind == F_EQ) {
+        Check c = verify(b, {lf.forms[0]}, cl.line);
+        if (c.tactic == T_NONE || c.tactic == T_DIVIDE) {
+          st.link = form_text(lf.forms[0]);
+          fail(b, {lf.forms[0]}, c, st);
+          return;
+        }
+        verified(st, c);
+        add_fact(b, lf);
+        continue;
+      }
+      int64_t m = 0;
+      std::string why;
+      bool negated = lf.kind == F_NCONG;
+      int r = congruence(b, lf.forms[0], lf.mod, negated, m, why);
+      if (r == 1) {
+        st.status = ST_OK;
+        st.tactic = T_RESIDUES;
+        st.mod = std::max(st.mod, m);
+        add_fact(b, lf);
+        st.proven_cong.push_back(lf);
+        continue;
+      }
+      if (ch.ops.size() > 1) {
+        st.link = form_text(lf.forms[0]) + " (mod " + std::to_string(m) + ")";
+      }
+      if (m > 0 && congruence_counterexample(b, lf.forms[0], m, negated, st)) {
+        st.status = ST_WRONG;
+        st.mod = m;
+        return;
+      }
+      st.status = ST_REVIEW;
+      st.reason = r == 0 ? "could not verify this congruence from the facts "
+                           "known here"
+                         : why;
+      return;
+    }
+    for (size_t i = ch.ops.size(); i < facts.size(); i++) {
+      add_fact(b, facts[i]);
+    }
+  }
+
+  // "Let n = 3k + 1": a new integer k is legitimate when the branch proves
+  // n ≡ 1 (mod 3). Returns true if the claim was handled this way.
+  bool write_as(int b, const ProofClaim& cl, Step& st) {
+    const Statement& sm = cl.stmt;
+    if (sm.kind != S_CHAIN || sm.any.size() != 1 ||
+        sm.any[0].terms.size() != 2 || sm.any[0].ops[0] != R_EQ) {
+      return false;
+    }
+    for (int side = 0; side < 2; side++) {
+      const Expr& v = sm.any[0].terms[side];
+      const Expr& e = sm.any[0].terms[1 - side];
+      if (v.n[v.root].k != N_VAR || !ints.count(v.n[v.root].text)) {
+        continue;
+      }
+      std::set<std::string> ev;
+      vars_rec(e, e.root, ev);
+      std::string k;
+      bool other = false;
+      for (auto& x : ev) {
+        if (params.count(x)) {
+          continue;
+        }
+        if (allowed.count(x) || !k.empty()) {
+          other = true;
+          break;
+        }
+        k = x;
+      }
+      if (other || k.empty()) {
+        continue;
+      }
+      // e must be c*k + d with integer constants c != 0 and d.
+      auto at = [&](int64_t kv, Rat& out) {
+        RatVals vals;
+        for (auto& p : in.params) {
+          vals.push_back({p.name, Rat{p.v, 1}});
+        }
+        vals.push_back({k, Rat{kv, 1}});
+        return rat_eval(e, vals, out) == 1 && out.d == 1;
+      };
+      Rat e0, e1, e2;
+      if (!at(0, e0) || !at(1, e1) || !at(2, e2) ||
+          e2.n - e1.n != e1.n - e0.n || e1.n == e0.n) {
+        continue;
+      }
+      int64_t c = e1.n - e0.n;
+      ints.insert(k);
+      allowed.insert(k);
+      // n ≡ c*k + d (mod |c|) for every integer k is n ≡ d (mod c).
+      Expr cexpr;
+      ExprErr pe;
+      expr_parse(std::to_string(c < 0 ? -c : c), cexpr, pe);
+      const Expr* cm = own(cexpr);
+      int64_t m = 0;
+      std::string why;
+      if (congruence(b, Form{&v, &e}, cm, false, m, why) != 1) {
+        // The pattern is right but not justified here: a reviewer decides,
+        // and k stays usable for the rest of the proof.
+        st.status = ST_REVIEW;
+        st.reason = "writes " + v.n[v.root].text + " with a new integer " + k +
+                    ", but " + v.n[v.root].text + " ≡ " +
+                    std::to_string(((e0.n % c) + c) % c) + " (mod " +
+                    std::to_string(c < 0 ? -c : c) + ") is not shown";
+        return true;
+      }
+      for (auto& f : facts_of(sm, cl.line)) {
+        add_fact(b, f);
+      }
+      st.status = ST_OK;
+      st.tactic = T_WRITE;
+      st.mod = m;
+      st.reason = "writes " + v.n[v.root].text + " with a new integer " + k;
+      return true;
+    }
+    return false;
+  }
+
   // ------------------------------------------------------- claim handling
 
   bool uses_known_vars(const Statement& stmt, std::string& bad) {
@@ -1395,6 +1914,12 @@ struct Checker {
     if (stmt.kind != S_CHAIN) {
       st.status = ST_NOTE;
       return;
+    }
+    for (int op : stmt.any[0].ops) {
+      if (op == R_CONG || op == R_DIV || op == R_NDIV) {
+        number_claim(b, cl, st);
+        return;
+      }
     }
     // "x != 0" restating a known nonzero fact.
     if (stmt.any.size() == 1 && stmt.any[0].terms.size() == 2 &&
@@ -1518,7 +2043,13 @@ struct Checker {
           vars_rec(cl.stmt.expr, cl.stmt.expr.root, vs);
         }
         allowed.insert(vs.begin(), vs.end());
+        if (cl.stmt.set == "ZZ" || cl.stmt.set == "NN") {
+          ints.insert(vs.begin(), vs.end());
+        }
         st.status = ST_NOTE;
+        return;
+      }
+      if (write_as(b, cl, st)) {
         return;
       }
       std::string var;
@@ -1574,6 +2105,13 @@ struct Checker {
     return true;
   }
 
+  // A single congruence or divisibility claim (a goal or a milestone).
+  static bool is_congruence(const Statement& st) {
+    return st.kind == S_CHAIN && st.any.size() == 1 &&
+           st.any[0].terms.size() == 2 &&
+           (st.any[0].ops[0] == R_CONG || st.any[0].ops[0] == R_DIV);
+  }
+
   static bool equations_only(const Statement& st) {
     if (st.kind != S_CHAIN) {
       return false;
@@ -1611,8 +2149,13 @@ struct Checker {
     if (!parse_spec(in.spec.goal, "goal", goal, err)) {
       return error(err);
     }
-    if (!equations_only(goal)) {
-      return error("the goal must be an equation or a disjunction of them");
+    if (is_congruence(goal)) {
+      goal_is_cong = true;
+      goal_cong = facts_of(goal, 0)[0];
+    } else if (!equations_only(goal)) {
+      return error(
+          "the goal must be an equation, a disjunction of equations, or a "
+          "congruence");
     }
     std::vector<Statement> miles;
     for (auto& m : in.milestones) {
@@ -1620,9 +2163,9 @@ struct Checker {
       if (!parse_spec(m.relation, "milestone", st, err)) {
         return error(err);
       }
-      if (!equations_only(st) || st.any.size() != 1) {
+      if (!is_congruence(st) && (!equations_only(st) || st.any.size() != 1)) {
         return error("milestone " + std::to_string(m.ordinal) +
-                     " must be a single equation");
+                     " must be a single equation or congruence");
       }
       miles.push_back(std::move(st));
     }
@@ -1675,6 +2218,13 @@ struct Checker {
       allowed = spec_vars;
     } else {
       allowed.insert(in.spec.variables.begin(), in.spec.variables.end());
+    }
+    if (in.spec.integers) {
+      for (auto& v : allowed) {
+        if (!params.count(v)) {
+          ints.insert(v);
+        }
+      }
     }
 
     raw.free = all_vars;
@@ -1758,8 +2308,10 @@ struct Checker {
 
     // Goal: established at the root, directly or by cases.
     std::vector<Form> goal_forms;
-    for (auto& c : goal.any) {
-      goal_forms.push_back(Form{&c.terms[0], &c.terms[1]});
+    if (!goal_is_cong) {
+      for (auto& c : goal.any) {
+        goal_forms.push_back(Form{&c.terms[0], &c.terms[1]});
+      }
     }
     bool reached = false;
     if (first_line == INT_MAX || first_kind == "review") {
@@ -1772,6 +2324,8 @@ struct Checker {
     int points = 0;
     for (size_t m = 0; m < miles.size(); m++) {
       Form mf{&miles[m].any[0].terms[0], &miles[m].any[0].terms[1]};
+      bool mcong = is_congruence(miles[m]);
+      Fact mfact = facts_of(miles[m], 0)[0];
       for (auto& st : steps) {
         if (st.line >= first_line || st.status != ST_OK ||
             st.role != PR_DERIVE) {
@@ -1779,7 +2333,13 @@ struct Checker {
         }
         bool hit = false;
         for (auto& f : st.proven) {
-          if (same_statement(f, mf)) {
+          if (!mcong && same_statement(f, mf)) {
+            hit = true;
+            break;
+          }
+        }
+        for (auto& f : st.proven_cong) {
+          if (mcong && same_congruence(f, mfact)) {
             hit = true;
             break;
           }
@@ -1839,6 +2399,9 @@ struct Checker {
       }
       if (st.size >= 0) {
         r += ",\"size\":" + std::to_string(st.size);
+      }
+      if (st.mod > 0) {
+        r += ",\"mod\":" + std::to_string(st.mod);
       }
       if (!st.link.empty()) {
         r += ",\"link\":" + json_quote(st.link);
@@ -1926,6 +2489,14 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
     return false;
   }
   s.goal = goal->s;
+  const JVal* domain = json_get(v, "domain");
+  if (domain) {
+    if (domain->t != J_STR || (domain->s != "integer" && domain->s != "real")) {
+      err = "proof spec 'domain' must be \"integer\" or \"real\"";
+      return false;
+    }
+    s.integers = domain->s == "integer";
+  }
   return true;
 }
 

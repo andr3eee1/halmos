@@ -253,7 +253,46 @@ static void test_json() {
   CHECK(j.find("\"errors\":[]") != std::string::npos);
 }
 
+static void test_congruences() {
+  CHECK_EQ(st("n^2 equiv 1 (mod 8)"), std::string("chain[(^ n 2)|equiv|1]"));
+  CHECK_EQ(st("a equiv b equiv c mod 5"),
+           std::string("chain[a|equiv|b|equiv|c]"));
+  CHECK_EQ(closure("a equiv b = c (mod 5)"), std::string("0equiv2"));
+  CHECK_EQ(st("3 | n^3 - n"), std::string("chain[3|||(- (^ n 3) n)]"));
+  CHECK_EQ(st("3 divides n"), std::string("chain[3|||n]"));
+  CHECK_EQ(st("3 !| 3n + 1"), std::string("chain[3|!||(+ (* 3 n) 1)]"));
+  Statement s;
+  ExprErr err;
+  CHECK(stmt_parse("n equiv 2 (mod a + 1)", s, err));
+  CHECK(s.any[0].has_mod);
+  CHECK_EQ(expr_sexpr(s.any[0].modulus), std::string("(+ a 1)"));
+
+  CHECK_EQ(st("a equiv b"),
+           std::string("ERR@9:a congruence needs its modulus: a equiv b "
+                       "(mod m)"));
+  CHECK_EQ(st("a = b (mod 3)"),
+           std::string("ERR@0:(mod m) only follows a congruence (equiv)"));
+  CHECK_EQ(st("n (mod 3)"),
+           std::string("ERR@0:(mod m) only follows a congruence (equiv)"));
+  CHECK_EQ(st("2 | n | m"),
+           std::string("ERR@0:a divisibility claim relates two "
+                       "expressions, such as 3 | n^3 - n"));
+  CHECK_EQ(st("(mod 3)"), std::string("ERR@1:missing congruence before 'mod'"));
+  CHECK_EQ(st("a equiv b (mod 2) (mod 3)").substr(0, 4), std::string("ERR@"));
+
+  // Typed symbols.
+  ProofGraph g;
+  CHECK(proof_parse("Then $n^2 ≡ 1 (mod 8)$ and $3 ∣ n^3 - n$ but $3 ∤ 7$.\n",
+                    g));
+  CHECK_EQ(g.claims.size(), (size_t)3);
+  CHECK_EQ(g.claims[0].stmt.any[0].ops[0], (int)R_CONG);
+  CHECK_EQ(g.claims[1].stmt.any[0].ops[0], (int)R_DIV);
+  CHECK_EQ(g.claims[2].stmt.any[0].ops[0], (int)R_NDIV);
+  CHECK(proof_graph_json(g).find("\"modulus\":\"8\"") != std::string::npos);
+}
+
 void test_proof() {
+  test_congruences();
   test_statements();
   test_romanian_proof();
   test_english_proof();

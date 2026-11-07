@@ -61,6 +61,7 @@ type proofSpec struct {
 	Variables  []string `json:"variables"`
 	Hypotheses []string `json:"hypotheses"`
 	Goal       *string  `json:"goal"`
+	Domain     string   `json:"domain,omitempty"`
 }
 
 // specSet reports whether the body sets a proof spec (not absent, not null).
@@ -106,6 +107,9 @@ func (b *problemBody) validate() error {
 		var spec proofSpec
 		if err := json.Unmarshal(b.ProofSpec, &spec); err != nil {
 			return errBadRequest("proof_spec: %v", err)
+		}
+		if spec.Domain != "" && spec.Domain != "integer" && spec.Domain != "real" {
+			return errBadRequest("proof_spec domain must be integer or real")
 		}
 		if spec.Goal == nil || *spec.Goal == "" {
 			return errBadRequest("proof_spec needs a goal, such as \"x = 2 or x = 3\"")

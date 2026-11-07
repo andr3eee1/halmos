@@ -307,9 +307,94 @@ void test_reviews() {
   CHECK(g.details.find("\"review\":{") != std::string::npos);
 }
 
+Run nt(const std::string& text, std::vector<std::string> hyps,
+       const std::string& goal, bool integers = true,
+       std::vector<ProofMilestone> miles = {}) {
+  ProofCheckIn in;
+  in.text = text;
+  in.spec.hypotheses = std::move(hyps);
+  in.spec.goal = goal;
+  in.spec.integers = integers;
+  in.milestones = std::move(miles);
+  in.seed = 11;
+  Run r;
+  r.o = proof_check(in);
+  r.report = r.o.report;
+  return r;
+}
+
+void test_number_theory() {
+  // Congruences are decided on every residue class.
+  Run r = nt("$n^3 - n = (n - 1) n (n + 1)$.\nSo $6 | n^3 - n$.\n", {},
+             "6 | n^3 - n");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"residues\",\"mod\":6"));
+
+  // A residue case split covers every residue mod 3; the goal is stated in
+  // each case, so it is reached without a closing line.
+  const char* cases =
+      "Case 1: $n ≡ 0 (mod 3)$. Then $n^3 - n ≡ 0 (mod 3)$.\n"
+      "Case 2: $n ≡ 1 (mod 3)$. Then $n^3 - n ≡ 0 (mod 3)$.\n"
+      "Case 3: $n ≡ 2 (mod 3)$. Then $n^3 - n ≡ 0 (mod 3)$.\n";
+  CHECK_EQ(nt(cases, {}, "3 | n^3 - n").o.verdict, std::string("halmos"));
+  std::string two = cases;
+  two.erase(two.find("Case 3"));
+  CHECK_EQ(nt(two, {}, "3 | n^3 - n").o.verdict, std::string("unproven_goal"));
+
+  // "Let n = 3k + 1" is justified by the case condition.
+  Run w = nt(
+      "Case 1: $n ≡ 1 (mod 3)$. Let $n = 3k + 1$. Then $n^2 = 9k^2 + 6k + 1$. "
+      "So $n^2 ≡ 1 (mod 3)$.\n",
+      {}, "n^2 equiv 1 (mod 3)");
+  CHECK(w.has("\"tactic\":\"write_as\""));
+  CHECK(w.has("writes n with a new integer k"));
+  CHECK(!w.has("\"status\":\"review\""));
+  Run unjust = nt("Let $n = 3k + 1$.\n", {}, "n equiv 1 (mod 3)");
+  CHECK(unjust.o.review);
+  CHECK(unjust.has("but n ≡ 1 (mod 3) is not shown"));
+
+  // A false congruence has an integer counterexample.
+  Run bad = nt("Then $n^2 ≡ 2 (mod 3)$.\n", {}, "n equiv n (mod 3)");
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+  CHECK(bad.has("\"witness\":{\"n\":\"0\"},\"lhs\":\"1\",\"rhs\":\"0\""));
+
+  // Known congruences constrain the residues (working modulus 8).
+  CHECK_EQ(nt("So $n^2 ≡ 1 (mod 8)$.\n", {"n equiv 1 (mod 4)"},
+              "n^2 equiv 1 (mod 8)")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(nt("So $n^2 ≡ 1 (mod 8)$.\n", {}, "n^2 equiv 1 (mod 8)").o.verdict,
+           std::string("wrong_answer"));
+
+  // Non-divisibility.
+  Run nd = nt("Then $3 ∤ 3n + 1$.\n", {}, "n equiv n (mod 3)");
+  CHECK_EQ(nd.o.verdict, std::string("unproven_goal"));
+  CHECK(nd.has("\"status\":\"ok\",\"tactic\":\"residues\""));
+
+  // Integers only: real variables go to review until declared.
+  Run real = nt("Then $x^2 ≡ x (mod 2)$.\n", {}, "x equiv x (mod 2)", false);
+  CHECK(real.o.review);
+  CHECK(real.has("is not known to be an integer"));
+  CHECK_EQ(nt("Fie $x in ZZ$.\nThen $x^2 ≡ x (mod 2)$.\n", {},
+              "x^2 equiv x (mod 2)", false)
+               .o.verdict,
+           std::string("halmos"));
+  // A symbolic modulus is not decided by residues.
+  Run sym = nt("Then $n ≡ n + m (mod m)$.\n", {}, "n equiv m (mod 2)");
+  CHECK(sym.o.review);
+  CHECK(sym.has("the modulus must be a nonzero integer constant"));
+
+  // Congruence milestones.
+  std::vector<ProofMilestone> m = {{1, "n^3 equiv n (mod 2)", 2}};
+  Run mi = nt("Then $n^3 ≡ n (mod 2)$.\n", {}, "6 | n^3 - n", true, m);
+  CHECK_EQ(mi.o.verdict, std::string("partial"));
+  CHECK_EQ(mi.o.score, 2);
+}
+
 }  // namespace
 
 void test_check() {
+  test_number_theory();
   test_reviews();
   test_worked_example();
   test_identities();

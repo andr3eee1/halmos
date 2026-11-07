@@ -22,9 +22,12 @@ Decisions already made:
 | Step the engine cannot verify ("Step Too Large") | Sent to human review, with the line flagged |
 | Score when a proof breaks after reaching milestones | Per problem: `milestones` (keep the points) or `strict` (zero on any error) |
 
-Out of scope for v1 (each of these goes to human review): inequalities,
-number theory, geometry, trigonometry, roots and logarithms, induction, OCR
-of photos, hacking. Photo-only proofs wait for a reviewer.
+Number theory (congruences and divisibility over the integers) was added
+after v1; see section 4b.
+
+Still out of scope (each of these goes to human review): inequalities,
+geometry, trigonometry, roots and logarithms, induction, OCR of photos,
+hacking. Photo-only proofs wait for a reviewer.
 
 ---
 
@@ -60,6 +63,9 @@ existing closed-form grammar (`engine-cpp/src/expr.h`), extended with:
 | Fractions and products | `frac(a, b)`, `a dot b`, `a times b` (Typst) as well as `a/b`, `a*b` |
 | Disjunction | `or` / `sau` (or `"or"` in Typst) between equations |
 | Declarations | `x, y in RR` |
+| Congruences | `n^2 ≡ 1 (mod 8)`, also `equiv` (Typst) and a trailing `mod 8`; one modulus per statement |
+| Divisibility | `3 \| n^3 - n` (also `∣`, `divides`), `3 ∤ 7` (also `!\|`) |
+| Integer declarations | `n in ZZ`, `n in NN` |
 
 ### Structural lexer (EN + RO)
 
@@ -180,6 +186,41 @@ ordering of sums and products. If the size exceeds the problem's
 terms already costs about 20 edits. Setters of identity-style problems
 should lower it, and 0 turns the check off.
 
+## 4b. Number theory: residues
+
+A polynomial with integer coefficients takes, modulo m, a value that depends
+only on the residues of its variables mod m. So a congruence or divisibility
+claim about integer variables, with a constant modulus, is decided exactly:
+the engine tries every residue assignment consistent with the known facts
+(tactic `residues`).
+
+- **Facts used:** equations hold modulo anything; known congruences are used
+  when their modulus divides the working modulus. The working modulus is the
+  claim's modulus, enlarged to the lcm with known moduli while the search
+  stays within 10⁶ assignments.
+- **Integers only:** every variable involved must be known to be an integer:
+  - the problem's domain is `integer` (all its variables);
+  - or a declaration such as `Let $n in ZZ$`;
+  - or a new variable introduced as below.
+
+  Otherwise the step goes to review with the reason.
+- **Wrong only with evidence:** a false congruence is Wrong Answer only with
+  integers that satisfy every fact and break it. The report shows the
+  residue it found.
+- **Residue case splits** ("Case 1: $n ≡ 0 (mod 3)$ …") are exhaustive when
+  every residue assignment allowed by the parent's facts satisfies some case.
+  A missing case is reported as "the cases miss some residues".
+- **"Let $n = 3k + 1$"** (tactic `write_as`) introduces a new integer `k`. It
+  is accepted when the branch proves `n ≡ 1 (mod 3)`; otherwise it goes to
+  review, and `k` stays usable.
+- **Undecided:** a symbolic modulus (`mod m` with `m` a variable), a
+  non-integer substitution, or too many residues go to review.
+
+Residue steps have no step-size limit: a single congruence over a few
+variables is decided outright. A problem whose whole goal is such a
+congruence is therefore easy to prove in one line, and setters should rely on
+milestones or pose larger goals.
+
 ## 5. Problem setup
 
 New fields on proof problems, set under **Checking** on the problem's admin
@@ -189,14 +230,15 @@ page (or through the admin API):
 |---|---|---|
 | `proof_spec.variables` | `["x"]` | Free variables the proof may use. Empty: those of the hypotheses and goal. Others need `Let …` |
 | `proof_spec.hypotheses` | `["x^2 - 5x + 6 = 0"]` | Facts given by the problem. May use instance parameters, which are constants everywhere |
-| `proof_spec.goal` | `"x = 2 or x = 3"` | An equation or a disjunction of equations |
+| `proof_spec.goal` | `"x = 2 or x = 3"` | An equation, a disjunction of equations, or a congruence or divisibility claim (`"6 \| n^3 - n"`) |
+| `proof_spec.domain` | `"integer"` | `integer`: every problem variable is an integer (number theory). Default `real` |
 | `proof_scoring` | `milestones` / `strict` | See section 6 |
 | `proof_max_step` | 40 | Step-size limit (section 4) |
 
 A proof problem without `proof_spec` is graded by a person, as before.
 
 **Milestones** reuse `problem_checkpoints`: on proof problems `master_expr`
-holds an equation and `points` its value. Contestants do not see them, and
+holds an equation or a congruence and `points` its value. Contestants do not see them, and
 they cannot be submitted as checkpoints. A milestone is reached by a
 verified **derived** step that states it, compared as written. One side may
 be a nonzero constant multiple of the other in zero form, or both sides

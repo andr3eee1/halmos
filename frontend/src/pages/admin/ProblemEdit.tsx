@@ -40,6 +40,7 @@ interface Form {
   variables: string;
   hypotheses: string;
   goal: string;
+  integers: boolean;
   scoring: "milestones" | "strict";
   max_step: string;
 }
@@ -60,6 +61,7 @@ const EMPTY: Form = {
   variables: "",
   hypotheses: "",
   goal: "",
+  integers: false,
   scoring: "milestones",
   max_step: "40",
 };
@@ -81,6 +83,7 @@ function formOf(p: Problem): Form {
     variables: (p.proof_spec?.variables ?? []).join(", "),
     hypotheses: (p.proof_spec?.hypotheses ?? []).join("\n"),
     goal: p.proof_spec?.goal ?? "",
+    integers: p.proof_spec?.domain === "integer",
     scoring: p.proof_scoring ?? "milestones",
     max_step: String(p.proof_max_step ?? 40),
   };
@@ -142,6 +145,7 @@ export function ProblemEditPage() {
                 variables: list(f.variables, /,/),
                 hypotheses: list(f.hypotheses, /\n/),
                 goal: f.goal.trim(),
+                ...(f.integers ? { domain: "integer" } : {}),
               }
             : null,
         proof_scoring: f.scoring,
@@ -477,6 +481,20 @@ function ProofSetup({
               )}
             </div>
           )}
+          <label className="flex w-fit items-center gap-3 text-sm">
+            <Switch
+              checked={f.integers}
+              onCheckedChange={(v) => set({ integers: v })}
+              aria-label="Variables are integers"
+            />
+            <span>
+              <span className="font-medium">Variables are integers</span>
+              <span className="text-muted-foreground block text-xs">
+                Number theory: congruences and divisibility, written $n ≡ 1 (mod
+                3)$ or $3 | n$, are checked on every residue class.
+              </span>
+            </span>
+          </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label="Scoring"
