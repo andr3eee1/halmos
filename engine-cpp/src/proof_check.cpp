@@ -5,6 +5,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <numeric>
 #include <set>
 #include <tuple>
 
@@ -391,6 +392,179 @@ struct Checker {
   std::set<std::string> sq_vars;
   std::map<std::string, uint64_t> sqrt_vals;
 
+  // ------------------------------------------------------ trigonometry
+  //
+  // Angles as roots of unity (docs/proof-engine.md, section 4i): each angle
+  // variable v gets a random w_v with e^(iv) = w_v^L, multiples of pi use a
+  // primitive N-th root of unity, so sin 3x = 3 sin x - 4 sin^3 x and
+  // sin(pi/6) = 1/2 hold exactly in the field. The primes must have
+  // p = 1 (mod N).
+  std::set<std::string> angle_vars;
+  int64_t trig_n = 0, trig_l = 1;
+  std::map<uint64_t, uint64_t> omega_of;  // per prime
+  std::map<std::string, uint64_t> angle_vals;
+  std::map<uint64_t, uint64_t> const_roots;
+  // Angles the hypotheses fix from others (A + B + C = pi): their root is
+  // computed, not sampled, in this order.
+  std::vector<std::pair<std::string, AngleForm>> angle_rels;
+
+  // From the root's hypotheses: each linear relation among angles fixes one
+  // angle with coefficient 1 or -1 whose relation uses only sampled angles.
+  void angle_relations() {
+    std::set<std::string> fixed;
+    for (auto& f : state(0).facts) {
+      if (f.line != 0 || f.kind != F_EQ || f.forms.size() != 1) {
+        continue;
+      }
+      AngleForm l, r;
+      if (!expr_angle(*f.forms[0].l, f.forms[0].l->root, l) ||
+          !expr_angle(*f.forms[0].r, f.forms[0].r->root, r)) {
+        continue;
+      }
+      // d = l - r = 0.
+      std::map<std::string, Rat> d;
+      for (auto& vc : l.vars) {
+        rat_add(d[vc.first], vc.second, d[vc.first]);
+      }
+      for (auto& vc : r.vars) {
+        rat_sub(d[vc.first], vc.second, d[vc.first]);
+      }
+      Rat dpi, dc;
+      if (!rat_sub(l.pi, r.pi, dpi) || !rat_sub(l.c, r.c, dc)) {
+        continue;
+      }
+      std::string pick;
+      for (auto& kv : d) {
+        bool unit = kv.second.d == 1 && (kv.second.n == 1 || kv.second.n == -1);
+        if (unit && angle_vars.count(kv.first) && !fixed.count(kv.first)) {
+          pick = kv.first;
+        }
+      }
+      if (pick.empty()) {
+        continue;
+      }
+      // pick = -(d - c * pick) / c, c = +-1.
+      int64_t c = d[pick].n;
+      AngleForm sol;
+      bool ok = true;
+      for (auto& kv : d) {
+        if (kv.first == pick || kv.second.n == 0) {
+          continue;
+        }
+        ok = ok && !fixed.count(kv.first);
+        sol.vars.push_back({kv.first, Rat{-kv.second.n * c, kv.second.d}});
+      }
+      sol.pi = Rat{-dpi.n * c, dpi.d};
+      sol.c = Rat{-dc.n * c, dc.d};
+      if (ok) {
+        fixed.insert(pick);
+        angle_rels.push_back({pick, sol});
+      }
+    }
+  }
+
+  static int64_t lcm64(int64_t a, int64_t b) {
+    int64_t g = std::gcd(a, b);
+    return g == 0 ? 0 : a / g * b;
+  }
+
+  void trig_setup(const std::vector<const Expr*>& all) {
+    bool any = false;
+    int64_t L = 1;
+    std::vector<int64_t> pi_den;
+    for (auto* e : all) {
+      for (size_t id = 0; id < e->n.size(); id++) {
+        const Node& x = e->n[id];
+        if (x.k != N_CALL || !is_trig_call(x.text) || x.kids.size() != 1) {
+          continue;
+        }
+        any = true;
+        AngleForm af;
+        if (!expr_angle(*e, x.kids[0], af)) {
+          continue;
+        }
+        for (auto& vc : af.vars) {
+          angle_vars.insert(vc.first);
+          L = lcm64(L, vc.second.d);
+        }
+        L = lcm64(L, af.c.d);
+        pi_den.push_back(af.pi.d);
+      }
+    }
+    if (!any || L > 720) {
+      return;
+    }
+    int64_t n = 24;
+    for (int64_t d : pi_den) {
+      n = lcm64(n, 2 * L * d);
+      if (n > 100000) {
+        return;  // such angles take values of an arbitrary function
+      }
+    }
+    n = lcm64(n, 2 * L);
+    if (n > 100000) {
+      return;
+    }
+    trig_n = n;
+    trig_l = L;
+  }
+
+  // A primitive N-th root of unity mod p, or 0.
+  uint64_t omega_for(uint64_t p) {
+    if (trig_n == 0 || (p - 1) % (uint64_t)trig_n != 0) {
+      return 0;
+    }
+    auto it = omega_of.find(p);
+    if (it != omega_of.end()) {
+      return it->second;
+    }
+    std::set<int64_t> qs;
+    prime_factors((uint64_t)trig_n, qs);
+    uint64_t found = 0;
+    for (uint64_t a = 2; a < 500 && !found; a++) {
+      uint64_t w = mpow(a, (p - 1) / (uint64_t)trig_n, p);
+      bool ok = true;
+      for (int64_t q : qs) {
+        ok = ok && mpow(w, (uint64_t)(trig_n / q), p) != 1;
+      }
+      if (ok) {
+        found = w;
+      }
+    }
+    omega_of[p] = found;
+    return found;
+  }
+
+  // w for a variable fixed by a substitution (C = pi - A - B), from the
+  // others; false when its angle form does not allow one.
+  bool bound_angle(const Expr& def, uint64_t p, uint64_t& out) {
+    AngleForm af;
+    return expr_angle(def, def.root, af) && form_angle(af, p, out);
+  }
+
+  bool form_angle(const AngleForm& af, uint64_t p, uint64_t& out) {
+    uint64_t acc = 1;
+    for (auto& vc : af.vars) {
+      auto it = angle_vals.find(vc.first);
+      if (it == angle_vals.end() || vc.second.d != 1) {
+        return false;
+      }
+      uint64_t base = vc.second.n < 0 ? minv(it->second, p) : it->second;
+      acc = mmul(acc, mpow(base, (uint64_t)std::llabs(vc.second.n), p), p);
+    }
+    // omega^(r N / (2L)) and unit^s, both with integer exponents.
+    i128 num = (i128)af.pi.n * trig_n, den = (i128)af.pi.d * 2 * trig_l;
+    if (num % den != 0 || af.c.d != 1) {
+      return false;
+    }
+    int64_t k = (int64_t)(num / den);
+    uint64_t om = k < 0 ? minv(ctx.omega, p) : ctx.omega;
+    acc = mmul(acc, mpow(om, (uint64_t)std::llabs(k), p), p);
+    uint64_t un = af.c.n < 0 ? minv(ctx.unit, p) : ctx.unit;
+    out = mmul(acc, mpow(un, (uint64_t)std::llabs(af.c.n), p), p);
+    return true;
+  }
+
   // ------------------------------------------------ existence claims
   //
   // "exists a, b in ZZ: a^2 + b^2 = 5": the proof names the witnesses
@@ -595,6 +769,7 @@ struct Checker {
       vals.push_back({b.name, mred(b.v, p), mred(b.v, p - 1)});
     }
     sqrt_vals.clear();
+    ctx.const_roots = nullptr;
     for (auto& v : s.free) {
       if (sq_vars.count(v)) {
         // x = r^2 as an integer, so its exponent value agrees.
@@ -608,6 +783,43 @@ struct Checker {
       vals.push_back({v, x, x});
     }
     ctx.sqrts = sqrt_vals.empty() ? nullptr : &sqrt_vals;
+    angle_vals.clear();
+    ctx.angles = nullptr;
+    ctx.omega = trig_n ? omega_for(p) : 0;
+    if (ctx.omega) {
+      ctx.trig_n = trig_n;
+      ctx.trig_l = trig_l;
+      ctx.unit = 1 + splitmix64(rng) % (p - 1);
+      for (auto& v : s.free) {
+        if (angle_vars.count(v)) {
+          angle_vals[v] = 1 + splitmix64(rng) % (p - 1);
+        }
+      }
+      for (auto& rel : angle_rels) {
+        uint64_t w;
+        if (form_angle(rel.second, p, w)) {
+          angle_vals[rel.first] = w;
+        } else {
+          angle_vals.erase(rel.first);
+        }
+      }
+      ctx.angles = &angle_vals;
+      const_roots.clear();
+      auto zeta = [&](int64_t k) {
+        uint64_t z = mpow(ctx.omega, (uint64_t)(trig_n / k), p);
+        return madd(z, minv(z, p), p);
+      };
+      if (trig_n % 8 == 0) {
+        const_roots[2] = zeta(8);
+      }
+      if (trig_n % 12 == 0) {
+        const_roots[3] = zeta(12);
+      }
+      if (trig_n % 5 == 0) {
+        const_roots[5] = madd(1, mmul(2, zeta(5), p), p);
+      }
+      ctx.const_roots = &const_roots;
+    }
     ctx.salt = splitmix64(rng);
     ctx.lowers = &lowers;
     for (auto* bd : s.binds) {
@@ -619,6 +831,11 @@ struct Checker {
         return false;
       }
       vals.push_back({bd->var, f, 0});
+      uint64_t w;
+      if (ctx.omega && angle_vars.count(bd->var) &&
+          bound_angle(*bd->def, p, w)) {
+        angle_vals[bd->var] = w;
+      }
     }
     return true;
   }
@@ -5908,10 +6125,20 @@ struct Checker {
     if (!varroots.empty()) {
       root_factor = 1 << std::min<size_t>(varroots.size(), 3);
     }
-    if (sq.empty() && odd.empty()) {
+    // Odd roots need p - 1 prime to their degree; roots of unity need the
+    // opposite. Roots win, and trig falls back to arbitrary values.
+    for (int64_t r : odd) {
+      if (trig_n % r == 0) {
+        trig_n = 0;
+      }
+    }
+    if (sq.empty() && odd.empty() && trig_n == 0) {
       return;
     }
     auto fits = [&](uint64_t p) {
+      if (trig_n && (p - 1) % (uint64_t)trig_n != 0) {
+        return false;
+      }
       for (int64_t r : odd) {
         if ((p - 1) % (uint64_t)r == 0) {
           return false;
@@ -5937,6 +6164,13 @@ struct Checker {
         return;  // such roots are left to review
       }
     }
+    if (trig_n) {
+      m = (uint64_t)lcm64((int64_t)m, trig_n);
+      if (m > 100000000) {
+        trig_n = 0;
+        return;
+      }
+    }
     std::vector<uint64_t> found;
     uint64_t top = ((1ULL << 31) - 2) / m * m + 1;
     for (uint64_t p = top; p > (1ULL << 29) && found.size() < 2; p -= m) {
@@ -5947,6 +6181,8 @@ struct Checker {
     if (found.size() == 2) {
       p1 = found[0];
       p2 = found[1];
+    } else {
+      trig_n = 0;
     }
   }
 
@@ -6615,6 +6851,7 @@ struct Checker {
     for (auto& c : g.claims) {
       exprs_of(c.stmt, all);
     }
+    trig_setup(all);
     choose_primes(all);
     pv.lowers = &lowers;
     for (auto* e : all) {
@@ -6667,6 +6904,12 @@ struct Checker {
         }
         univ.push_back(u);
       }
+    }
+
+    // Angles fixed by the hypotheses (A + B + C = pi) take their root from
+    // the others.
+    if (trig_n) {
+      angle_relations();
     }
 
     // sqrt(ab) = sqrt(a) sqrt(b) needs a, b >= 0: such variables are sampled

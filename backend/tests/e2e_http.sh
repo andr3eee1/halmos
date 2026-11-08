@@ -389,6 +389,15 @@ wait_judged bob "$SX"
 has .submission.verdict halmos "an existence claim proved by witnesses is a HALMOS"
 has .submission.details.goal.witnesses "a = 1, b = 2" "the report names the witnesses"
 
+PT="e2e-$RUN-triple"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PT" '{slug: $s, title: "Triple angle", statement_typst: "Prove that $sin 3x = 3 sin x - 4 sin^3 x$.", kind: "proof", is_public: true}')"
+code 201 "admin creates a trigonometry problem with no proof setup"
+TRIPLE=$'Then $sin 3x = sin(2x + x) = sin 2x cos x + cos 2x sin x$.\nSo $sin 3x = 2 sin x cos^2 x + (1 - 2 sin^2 x) sin x = 3 sin x - 4 sin^3 x$.'
+submit bob "$(jq -nc --arg p "$PT" --arg t "$TRIPLE" '{problem: $p, kind: "proof", payload: $t}')"
+STR="$(field .submission.id)"
+wait_judged bob "$STR"
+has .submission.verdict halmos "a trigonometric identity proved in steps is a HALMOS"
+
 echo "== admin panel"
 req alice GET /api/v1/admin/overview
 code 200 "admin opens the overview"

@@ -45,6 +45,8 @@ struct Repl {
 
 // Typed or pasted symbols that have an ASCII spelling in the grammar.
 static const Repl kMathRepl[] = {
+    {"\xCF\x80", " pi "},         // π
+    {"\xC2\xB0", "*pi/180"},      // ° degrees
     {"\xE2\x88\x92", "-"},        // − minus sign
     {"\xC2\xB7", "*"},            // · middle dot
     {"\xE2\x8B\x85", "*"},        // ⋅ dot operator

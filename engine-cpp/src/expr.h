@@ -139,7 +139,35 @@ struct EvalCtx {
   // with s here: a root of c * x1^e1 * ... is sqrt(c) * s1^e1 * ..., so
   // sqrt(ab) = sqrt(a) sqrt(b) and sqrt(4a) = 2 sqrt(a).
   const std::map<std::string, uint64_t>* sqrts = nullptr;
+  // Trigonometry (docs/proof-engine.md, section 4i). With omega set, an
+  // angle A = sum c_v v + r pi + s (AngleForm) has
+  //   e^(iA) = prod w_v^(c_v L) * omega^(r N / 2) * unit^(s L)
+  // with w_v from angles, omega a primitive N-th root of unity (trig_n = N,
+  // trig_l = L), and sin A = (E - 1/E) / 2i, cos A = (E + 1/E) / 2 with
+  // i = omega^(N/4). Other angles take values of an arbitrary function.
+  const std::map<std::string, uint64_t>* angles = nullptr;
+  uint64_t omega = 0;
+  int64_t trig_n = 0;
+  int64_t trig_l = 1;
+  uint64_t unit = 1;
+  // Square roots of primes fixed by the roots of unity (sqrt 2 = z8 + 1/z8,
+  // sqrt 3 = z12 + 1/z12, sqrt 5 = 1 + 2 (z5 + 1/z5)), so that
+  // sin(pi/4) = sqrt(2)/2 holds with the right sign.
+  const std::map<uint64_t, uint64_t>* const_roots = nullptr;
 };
+
+// sum c_v v + r pi + s, with rational coefficients: sin(2x - pi/3).
+struct AngleForm {
+  std::vector<std::pair<std::string, Rat>> vars;
+  Rat pi{0, 1};
+  Rat c{0, 1};
+};
+
+// The angle form of the subtree at id; false when it is not linear in
+// variables and pi (sin(x^2)).
+bool expr_angle(const Expr& e, int id, AngleForm& out);
+// sin, cos, tan, cot, sec, csc.
+bool is_trig_call(const std::string& name);
 
 const int EXPR_MAX_LEN = 4096;
 const int EXPR_MAX_NODES = 4096;

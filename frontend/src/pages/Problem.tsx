@@ -636,6 +636,15 @@ function ProofGuide() {
               <code className="font-mono">$sum_(i=1)^n i$</code>.
             </li>
             <li>
+              Trigonometry: <code className="font-mono">sin</code>,{" "}
+              <code className="font-mono">cos</code>,{" "}
+              <code className="font-mono">tan</code> and{" "}
+              <code className="font-mono">pi</code>, written{" "}
+              <code className="font-mono">$sin 2x = 2 sin x cos x$</code> or{" "}
+              <code className="font-mono">$sin^2 x$</code>; in a triangle, give{" "}
+              <code className="font-mono">$A + B + C = pi$</code>.
+            </li>
+            <li>
               Existence: name the numbers, then show they work: “Take{" "}
               <code className="font-mono">$a = 1$</code> and{" "}
               <code className="font-mono">$b = 2$</code>. Then{" "}

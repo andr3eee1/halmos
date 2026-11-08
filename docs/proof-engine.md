@@ -25,11 +25,11 @@ Decisions already made:
 Added after v1: number theory (congruences and divisibility over the
 integers, section 4b), inequalities (4c), roots, rationals and sums (4d),
 proofs by contradiction (4e), functional equations and recurrences (4f),
-induction (4g) and existence claims (4h).
+induction (4g), existence claims (4h) and trigonometry (4i).
 
 Still out of scope (each of these goes to human review): geometry,
-trigonometry, logarithms, combinatorics, OCR of photos, hacking. Photo-only
-proofs wait for a reviewer.
+logarithms, combinatorics, OCR of photos, hacking. Photo-only proofs wait
+for a reviewer.
 
 ---
 
@@ -514,8 +514,50 @@ witnesses and showing the property:
   $a^2 + b^2 = 5$" and "Arătați că există numerele naturale $m, n$ astfel
   încât $m^2 - n^2 = 7$" are read as existence goals (section 5).
 
-**Still out of scope:** geometry, trigonometry, logarithms, combinatorics
-(pigeonhole, counting), and existence proved without an explicit witness.
+## 4i. Trigonometry
+
+`sin`, `cos`, `tan` (`tg`), `cot` (`ctg`), `sec`, `csc` (`cosec`) and `pi`
+(`π`) are part of the grammar, written `sin(2x)`, `sin 2x` or `sin^2 x`;
+`30°` is `30·pi/180`.
+
+**Angles as roots of unity.** Each angle variable v gets a random w_v in
+the field, with e^(iv) = w_v^L (L clears the denominators of the angles'
+coefficients, so `sin(x/2)` works), and multiples of π use a primitive N-th
+root of unity ω. For an angle A = Σ c_v·v + r·π + s:
+
+    E = e^(iA) = Π w_v^(c_v L) · ω^(r N / 2) · u^(s L)
+    sin A = (E − 1/E) / 2i,   cos A = (E + 1/E) / 2,   i = ω^(N/4)
+
+(u is the root for one radian). An identity between such values is a
+rational identity in the w's and ω, so the usual random-point tests decide
+it exactly: `sin 3x = 3 sin x − 4 sin^3 x`, the addition formulas,
+`tan(x + y)`, half angles, `sin(π/2 − x) = cos x`. The primes are chosen
+with p ≡ 1 (mod N); N includes 24, and √2, √3 (and √5 when π/5 appears)
+are taken from the roots of unity (√2 = ζ8 + 1/ζ8, √3 = ζ12 + 1/ζ12,
+√5 = 1 + 2(ζ5 + 1/ζ5)) so that `sin(π/4) = √2/2` and `cos(π/5) = (1 + √5)/4`
+hold with the right sign.
+
+**Triangles.** A hypothesis that is a linear relation among angles
+(`A + B + C = pi`) fixes one of them from the others, so
+`sin 2A + sin 2B + sin 2C = 4 sin A sin B sin C` checks; without the
+hypothesis it does not.
+
+**Soundness.** Only what holds for every value is proved:
+- a variable used both as an angle and as a number (`sin x = x`) is two
+  independent values, so no identity mixing them is proved;
+- an angle that is not linear (`sin(x^2)`) takes the values of an arbitrary
+  function, through t = tan(A/2), so `sin^2 + cos^2 = 1` holds for it and
+  nothing more;
+- if the problem also has odd roots, whose primes must avoid p ≡ 1 (mod 3),
+  every angle falls back to that arbitrary model.
+
+A false trigonometric step has no exact counterexample yet, so it goes to
+review rather than being marked wrong. Inequalities with trigonometric
+functions go to review too.
+
+**Still out of scope:** geometry, logarithms, combinatorics (pigeonhole,
+counting), existence proved without an explicit witness, trigonometric
+equations solved for their angles, and trigonometric inequalities.
 
 ## 5. Problem setup
 
@@ -572,7 +614,8 @@ The rules:
   "find", "determine", "compute", other existence statements, uniqueness,
   "infinitely many",
   primes, functions, sequences, polynomials, geometry, sets, limits,
-  extrema, and math using sin, cos, log, exp, max, min, floor and the like.
+  extrema, and math using log, exp, max, min, floor and the like
+  (trigonometric statements are read, section 4i).
 
 The report carries the reading as `spec_from_statement` (goal, hypotheses,
 domain), and the submission page shows it above the lines. A setup made on
