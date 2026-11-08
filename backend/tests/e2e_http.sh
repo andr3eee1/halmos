@@ -186,8 +186,15 @@ BR="$(field .user.rating)"
 req anon GET "/api/v1/users/$C"
 CR="$(field .user.rating)"
 if (( BR > 1500 && CR < 1500 && BR - 1500 == 1500 - CR )); then pass "zero-sum ratings: bob $BR, carol $CR"; else CODE=""; fail "zero-sum ratings: bob $BR, carol $CR"; fi
-req anon GET "/api/v1/leaderboard?limit=100"
-if jq -e --arg b "$B" --arg c "$C" '[.users[].handle] | index($b) as $i | index($c) as $j | $i != null and ($j == null or $i < $j)' <<<"$BODY" >/dev/null; then pass "leaderboard orders by rating"; else fail "leaderboard orders by rating"; fi
+# Every page of the board: a long-lived local stack has many earlier runs.
+BOARD="[]"
+for OFF in 0 100 200 300 400 500 600 700 800 900; do
+  req anon GET "/api/v1/leaderboard?limit=100&offset=$OFF"
+  PAGE="$(jq -c '[.users[].handle]' <<<"$BODY")"
+  [[ "$PAGE" == "[]" ]] && break
+  BOARD="$(jq -c --argjson p "$PAGE" '. + $p' <<<"$BOARD")"
+done
+if jq -e --arg b "$B" --arg c "$C" 'index($b) as $i | index($c) as $j | $i != null and ($j == null or $i < $j)' <<<"$BOARD" >/dev/null; then pass "leaderboard orders by rating"; else fail "leaderboard orders by rating"; fi
 req anon GET "/api/v1/contests/$SLUG/standings"
 has .final true "standings are marked final"
 
