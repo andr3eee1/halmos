@@ -1428,7 +1428,55 @@ struct Checker {
     return o;
   }
 
+  // E | c with c a nonzero integer and E not a number: E is ±d for a
+  // divisor d of c (docs/proof-engine.md, 4p).
+  bool divisor_fact(const Fact& f, Fact& out) {
+    if (f.kind != F_CONG || !f.mod || f.forms.size() != 1) {
+      return false;
+    }
+    Rat l, r, m;
+    if (rat_eval(*f.forms[0].l, {}, l) != 1 ||
+        rat_eval(*f.forms[0].r, {}, r) != 1 || rat_eval(*f.mod, {}, m) == 1) {
+      return false;
+    }
+    Rat c;
+    if (!rat_sub(l, r, c) || c.d != 1 || c.n == 0) {
+      return false;
+    }
+    int64_t n = c.n < 0 ? -c.n : c.n;
+    if (n > 1000000) {
+      return false;
+    }
+    std::vector<int64_t> ds;
+    for (int64_t d = 1; d <= n / d; d++) {
+      if (n % d == 0) {
+        ds.push_back(d);
+        if (d != n / d) {
+          ds.push_back(n / d);
+        }
+      }
+    }
+    if (ds.size() > 48) {
+      return false;
+    }
+    std::sort(ds.begin(), ds.end());
+    out = f;
+    out.kind = F_OR;
+    out.mod = nullptr;
+    out.forms.clear();
+    for (int sign : {-1, 1}) {
+      for (size_t i = 0; i < ds.size(); i++) {
+        int64_t d = sign < 0 ? -ds[ds.size() - 1 - i] : ds[i];
+        out.forms.push_back(Form{f.mod, num_expr(d)});
+      }
+    }
+    return true;
+  }
+
   bool inverse_fact(const Fact& f, Fact& out) {
+    if (f.kind == F_CONG) {
+      return divisor_fact(f, out);
+    }
     if (f.kind != F_EQ || f.forms.size() != 1) {
       return false;
     }
@@ -3715,7 +3763,12 @@ struct Checker {
       return -1;
     }
     // Known congruences modulo a multiple of M, used as equations mod M.
+    // One that reduces to a number k says M | k (n + 1 | n^2 + 1 gives
+    // n + 1 | 2): the claim then holds if it reduces to a multiple of the
+    // gcd of those numbers.
     std::vector<int> from;
+    int64_t kgcd = 0;
+    std::vector<int> kfrom;
     for (auto* x : s.facts) {
       if (x->kind != F_CONG || !x->mod) {
         continue;
@@ -3731,6 +3784,14 @@ struct Checker {
           !ratfun_of(*x->forms[0].l, pv, sub, dl) ||
           !ratfun_of(*x->forms[0].r, pv, sub, dr) || !ratfun_sub(dl, dr, d) ||
           !d.den.empty() || !poly_integral(d.num)) {
+        continue;
+      }
+      Rat k;
+      if (poly_constant(d.num, k)) {
+        if (k.d == 1 && k.n != 0) {
+          kgcd = std::gcd(kgcd, k.n < 0 ? -k.n : k.n);
+          kfrom.push_back(x->line);
+        }
         continue;
       }
       int u;
@@ -3749,10 +3810,18 @@ struct Checker {
       return -1;
     }
     RatFun a, c, d;
-    if (!ratfun_of(*f.l, pv, sub, a) || !ratfun_of(*f.r, pv, sub, c) ||
-        !ratfun_sub(a, c, d) || !d.den.empty() || !poly_is_zero(d.num)) {
+    Rat t;
+    bool vanishes =
+        ratfun_of(*f.l, pv, sub, a) && ratfun_of(*f.r, pv, sub, c) &&
+        ratfun_sub(a, c, d) && d.den.empty() &&
+        (poly_is_zero(d.num) ||
+         (kgcd > 0 && poly_constant(d.num, t) && t.d == 1 && t.n % kgcd == 0));
+    if (!vanishes) {
       why = "could not verify this congruence from the facts known here";
       return -1;
+    }
+    if (!poly_is_zero(d.num)) {
+      from.insert(from.end(), kfrom.begin(), kfrom.end());
     }
     sym_from = from;
     sym_used.assign(used.begin(), used.end());

@@ -28,7 +28,8 @@ proofs by contradiction (4e), functional equations and recurrences (4f),
 induction (4g), existence claims (4h), trigonometry (4i) and logarithms
 (4j), closed forms of sums (4k), geometry by complex numbers (4l), and
 floor, ceil, max and min (4m), congruences modulo a variable with
-Fermat's and Wilson's theorems (4n), and "find all" problems (4o).
+Fermat's and Wilson's theorems (4n), "find all" problems (4o), and
+divisors of a number (4p).
 
 Still out of scope (each of these goes to human review): synthetic
 geometry, counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
@@ -777,6 +778,22 @@ $x$ pentru care …", "Rezolvați ecuația …".
 Exponential equations are inverted like logarithms (4j): `b^E = R` with a
 numeric base b > 0, b ≠ 1 gives `E = log_b R`, so `2^x = 8` then `x = 3`
 checks and `x = 4` is wrong.
+
+## 4p. Divisors of a number
+
+- `E | c` with c a nonzero integer (up to 10^6, at most 48 positive
+  divisors) and E not a number: E is one of ±d for the divisors d of c.
+  So `n + 1 | 2` gives `n + 1 = -2 or n + 1 = -1 or n + 1 = 1 or
+  n + 1 = 2`, and a list that leaves one out is wrong (n = −2).
+- Modulo a variable (4n), a known congruence that reduces to a number k
+  says the modulus divides k: from `n + 1 | n^2 + 1` (modulo n + 1,
+  n^2 + 1 is 2), `n + 1 | 2` and `n + 1 | 4` check, and `n + 1 | 1` is
+  wrong at n = 1.
+
+Together with 4o this settles the usual integer "find all": "Find all
+integers n such that n + 1 divides n^2 + 1" with `n + 1 | 2`, then the
+four values of n + 1, then `n = -3 or n = -2 or n = 0 or n = 1`, each
+checked.
 
 ## 5. Problem setup
 
