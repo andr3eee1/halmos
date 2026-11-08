@@ -100,6 +100,7 @@ enum Tactic {
   T_KNOWN,
   T_RATIONAL,
   T_TELESCOPE,
+  T_ROOTS,
 };
 
 const char* tactic_text(int t) {
@@ -108,7 +109,7 @@ const char* tactic_text(int t) {
       "divide",   "zero_product", "fact",     "cases",       "contradiction",
       "accepted", "residues",     "write_as", "sum",         "product",
       "squares",  "induction",    "instance", "closure",     "known",
-      "rational", "telescoping"};
+      "rational", "telescoping",  "roots"};
   return n[t];
 }
 
@@ -3751,8 +3752,15 @@ struct Checker {
     return -1;
   }
 
-  void poly_scope(const Scope& s, PolyScope& ps) {
+  // seed: variables written as powers of their roots (root_scope).
+  void poly_scope(const Scope& s, PolyScope& ps,
+                  const std::map<int, Poly>* seed = nullptr) {
     ps.sub = param_sub();
+    if (seed) {
+      for (auto& kv : *seed) {
+        ps.sub[kv.first] = kv.second;
+      }
+    }
     for (auto* bd : s.binds) {
       RatFun rf;
       // A definition with a denominator stays an equation below.
@@ -4598,6 +4606,465 @@ struct Checker {
     return true;
   }
 
+  // ------------------------------------------------------------- roots
+  //
+  // Inequalities with roots (docs/proof-engine.md, 4c). Roots of monomials:
+  // a variable under a root is written as a power of a new variable, its
+  // root (a = s^2 needs a >= 0; odd roots need nothing), so sqrt(ab) = st
+  // and a + b >= 2 sqrt(ab) is (s - t)^2 >= 0. Any other square root is
+  // removed by squaring.
+
+  // What the facts say about the sign of variable v: 0 nothing, 1 >= 0,
+  // 2 > 0.
+  int var_sign(const Scope& s, const PolyScope& ps, int v) {
+    int best = 0;
+    for (auto* x : s.facts) {
+      Form o;
+      bool st = false;
+      Poly p;
+      if (!oriented(*x, o, st) || !form_poly(o, ps.sub, false, p) ||
+          p.t.size() != 1) {
+        continue;
+      }
+      const auto& term = *p.t.begin();
+      if (term.first == Mono{{v, 1}} && term.second.n > 0) {
+        best = std::max(best, st ? 2 : 1);
+      }
+    }
+    return best;
+  }
+
+  static bool plain_name(const std::string& n) {
+    return !n.empty() && n.find_first_of("(# ") == std::string::npos;
+  }
+
+  // The scope with each variable under a root of a monomial written as a
+  // power of its root: the exponent is the least that makes every such
+  // root a monomial. False when no variable qualifies.
+  bool root_scope(const Scope& s, const Form& f, const PolyScope& base,
+                  PolyScope& out, std::string& note) {
+    std::vector<const Expr*> es{f.l, f.r};
+    for (auto* x : s.facts) {
+      for (auto& fm : x->forms) {
+        es.push_back(fm.l);
+        es.push_back(fm.r);
+      }
+    }
+    for (auto* bd : s.binds) {
+      es.push_back(bd->def);
+    }
+    std::map<int, int64_t> need;
+    for (auto* e : es) {
+      if (!e) {
+        continue;
+      }
+      for (size_t id = 0; id < e->n.size(); id++) {
+        const Node& x = e->n[id];
+        if (x.k != N_CALL || x.kids.empty() ||
+            (x.text != "sqrt" && x.text != "root")) {
+          continue;
+        }
+        int64_t k = 2;
+        RatFun idx, rad;
+        if (x.text == "root") {
+          Rat c;
+          if (x.kids.size() != 2 ||
+              !ratfun_of(expr_sub(*e, x.kids[0]), pv, base.sub, idx) ||
+              !idx.den.empty() || !poly_constant(idx.num, c) || c.d != 1 ||
+              c.n < 2 || c.n > 6) {
+            continue;
+          }
+          k = c.n;
+        }
+        if (!ratfun_of(expr_sub(*e, x.kids.back()), pv, base.sub, rad) ||
+            !rad.den.empty() || rad.num.t.size() != 1) {
+          continue;
+        }
+        for (auto& ve : rad.num.t.begin()->first) {
+          if (!plain_name(pv.names[ve.first])) {
+            continue;
+          }
+          int64_t want = k / std::gcd(k, (int64_t)ve.second);
+          int64_t& l = need[ve.first];
+          l = l == 0 ? want : std::lcm(l, want);
+        }
+      }
+    }
+    std::map<int, Poly> seed;
+    std::string parts;
+    for (auto& kv : need) {
+      int64_t l = kv.second;
+      int sign = var_sign(s, base, kv.first);
+      if (l < 2 || l > 6 || (l % 2 == 0 && sign == 0)) {
+        continue;
+      }
+      std::string n = pv.names[kv.first];
+      PolySide side;
+      side.nonneg = sign >= 1;
+      side.positive = sign == 2;
+      std::string name = l == 2 ? "sqrt(" + n + ")"
+                                : "root(" + std::to_string(l) + ", " + n + ")";
+      int r = poly_atom(pv, name, side);
+      Poly pw;
+      if (!poly_pow(poly_var(r), (int)l, pw)) {
+        continue;
+      }
+      seed[kv.first] = pw;
+      parts += (parts.empty() ? "" : ", ") + n + " = " + name + "^" +
+               std::to_string(l);
+    }
+    if (seed.empty()) {
+      return false;
+    }
+    poly_scope(s, out, &seed);
+    note = "with " + parts;
+    return true;
+  }
+
+  // R when v is an atom with v^k = R (a root, |x|), nonnegative when k is
+  // even.
+  bool root_side(int v, int k, Poly& r) {
+    for (auto& sd : pv.sides) {
+      if (sd.var != v) {
+        continue;
+      }
+      if (!sd.has_eq || (k % 2 == 0 && !(sd.nonneg || sd.positive))) {
+        return false;
+      }
+      Poly sq;
+      sq.t[Mono{{v, k}}] = Rat{1, 1};
+      if (!poly_sub(sq, sd.eq, r)) {
+        return false;
+      }
+      for (auto& kv : r.t) {
+        for (auto& ve : kv.first) {
+          if (ve.first == v) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // t = A + C v, with the powers of v reduced by v^k = R; false when a
+  // power other than 0 and 1 remains.
+  static bool split_root(const Poly& t, int v, int k, const Poly& r, Poly& a,
+                         Poly& c) {
+    for (auto& kv : t.t) {
+      int e = 0;
+      Mono rest;
+      for (auto& ve : kv.first) {
+        if (ve.first == v) {
+          e = ve.second;
+        } else {
+          rest.push_back(ve);
+        }
+      }
+      Poly term, rp;
+      term.t[rest] = kv.second;
+      if (e % k > 1 || !poly_pow(r, e / k, rp) || !poly_mul(term, rp, term)) {
+        return false;
+      }
+      Poly& dst = e % k == 1 ? c : a;
+      if (!poly_add(dst, term, dst)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // 2 when v is positive, 1 when nonnegative (atoms by their side facts,
+  // variables by the facts), else 0.
+  int sign_of(int v, const Scope& s, const PolyScope& ps) {
+    for (auto& sd : pv.sides) {
+      if (sd.var == v) {
+        return sd.positive ? 2 : (sd.nonneg ? 1 : 0);
+      }
+    }
+    return var_sign(s, ps, v);
+  }
+
+  // p divided by the monomial common to its terms, as far as the variables
+  // of that monomial are positive (or nonnegative, for a claim that is not
+  // strict): st(s - t)^2 >= 0 is (s - t)^2 >= 0.
+  Poly without_content(const Poly& p, bool strict, const Scope& s,
+                       const PolyScope& ps, std::string& note) {
+    if (p.t.empty()) {
+      return p;
+    }
+    std::map<int, int> common;
+    for (auto& ve : p.t.begin()->first) {
+      common[ve.first] = ve.second;
+    }
+    for (auto& kv : p.t) {
+      std::map<int, int> here;
+      for (auto& ve : kv.first) {
+        here[ve.first] = ve.second;
+      }
+      for (auto& c : common) {
+        c.second = std::min(c.second, here.count(c.first) ? here[c.first] : 0);
+      }
+    }
+    Mono m;
+    for (auto& c : common) {
+      int sg = c.second > 0 ? sign_of(c.first, s, ps) : 0;
+      if (sg == 2 || (sg == 1 && !strict)) {
+        m.push_back({c.first, c.second});
+      }
+    }
+    if (m.empty()) {
+      return p;
+    }
+    Poly out;
+    for (auto& kv : p.t) {
+      std::map<int, int> e;
+      for (auto& ve : kv.first) {
+        e[ve.first] = ve.second;
+      }
+      for (auto& ve : m) {
+        e[ve.first] -= ve.second;
+      }
+      Mono rest;
+      for (auto& x : e) {
+        if (x.second > 0) {
+          rest.push_back({x.first, x.second});
+        }
+      }
+      out.t[rest] = kv.second;
+    }
+    note = "dividing by " + mono_text(m, pv) + " > 0";
+    return out;
+  }
+
+  bool nonneg_part(const Poly& p0, bool strict, int depth, const Scope& s,
+                   const PolyScope& ps, const std::vector<Col>& facts,
+                   Cert& out) {
+    std::string note;
+    Poly p = without_content(p0, strict, s, ps, note);
+    Rat k;
+    bool ok;
+    if (poly_constant(p, k)) {
+      out = Cert{};
+      out.tactic = T_SUM;
+      ok = k.n > 0 || (k.n == 0 && !strict);
+    } else {
+      ok = staged(p, strict, 3, s, ps, facts, {}, out) ||
+           by_squaring(p, strict, depth, s, ps, facts, out);
+    }
+    if (ok && !note.empty()) {
+      out.text = note + (out.text.empty() ? "" : ": " + out.text);
+    }
+    return ok;
+  }
+
+  // t >= 0 with t = A + C sqrt(R): A >= 0 and A^2 - R C^2 >= 0 (so
+  // A >= |C sqrt(R)|), or C sqrt(R) >= 0 and R C^2 - A^2 >= 0. Each part
+  // may be squared again. Strict when the squared part is.
+  bool by_squaring(const Poly& t, bool strict, int depth, const Scope& s,
+                   const PolyScope& ps, const std::vector<Col>& facts,
+                   Cert& out) {
+    if (depth <= 0 || over_budget) {
+      return false;
+    }
+    for (int v : poly_vars(t)) {
+      Poly r, a, c;
+      if (!root_side(v, 2, r) || !split_root(t, v, 2, r, a, c) ||
+          poly_is_zero(c)) {
+        continue;
+      }
+      Poly a2, csq, rc2, vc;
+      if (!poly_mul(a, a, a2) || !poly_mul(c, c, csq) ||
+          !poly_mul(r, csq, rc2) || !poly_mul(poly_var(v), c, vc)) {
+        continue;
+      }
+      for (int way = 0; way < 2; way++) {
+        Poly sq;
+        const Poly& first = way == 0 ? a : vc;
+        if (!(way == 0 ? poly_sub(a2, rc2, sq) : poly_sub(rc2, a2, sq))) {
+          continue;
+        }
+        Cert c1, c2;
+        if (!nonneg_part(first, false, depth - 1, s, ps, facts, c1) ||
+            !nonneg_part(sq, strict, depth - 1, s, ps, facts, c2)) {
+          continue;
+        }
+        out = Cert{};
+        out.tactic = T_ROOTS;
+        out.terms = c1.terms + c2.terms;
+        out.from = c1.from;
+        for (int x : c2.from) {
+          if (std::find(out.from.begin(), out.from.end(), x) ==
+              out.from.end()) {
+            out.from.push_back(x);
+          }
+        }
+        out.text = "squaring, " + pv.names[v] + "^2 = " + poly_text(r, pv);
+        for (const Cert* part : {&c1, &c2}) {
+          if (!part->text.empty()) {
+            out.text += "; " + part->text;
+          }
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // p = 0 where the facts hold: p >= 0 and -p >= 0.
+  bool zero_poly(const Poly& p, const Scope& s, const PolyScope& ps,
+                 const std::vector<Col>& facts, Cert& out) {
+    if (poly_is_zero(p)) {
+      return true;
+    }
+    Poly neg;
+    Cert c1, c2;
+    if (!poly_scale(p, Rat{-1, 1}, neg) ||
+        !staged(p, false, 2, s, ps, facts, {}, c1) ||
+        !staged(neg, false, 2, s, ps, facts, {}, c2)) {
+      return false;
+    }
+    out.from = c1.from;
+    out.from.insert(out.from.end(), c2.from.begin(), c2.from.end());
+    return true;
+  }
+
+  // Every even root in t has a radicand the facts show nonnegative, without
+  // the roots' own side facts: an equation such as sqrt(a) sqrt(b) =
+  // sqrt(ab) needs a, b >= 0 from the problem, as in the evaluator.
+  bool radicands_known(const Poly& t, const Scope& s, const PolyScope& ps0,
+                       const std::vector<Col>& facts0) {
+    for (int v : poly_vars(t)) {
+      for (int k : {2, 4, 6}) {
+        Poly r;
+        if (!root_side(v, k, r)) {
+          continue;
+        }
+        Rat c;
+        Cert ignored;
+        if (poly_constant(r, c)
+                ? c.n < 0
+                : !staged(r, false, 3, s, ps0, facts0, {}, ignored)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  // l = r with a root v, v^k = R, written l - r = A + C v: raised to the
+  // k-th power. For k odd, C^k R = (-A)^k is enough (x -> x^k is one to
+  // one); for k even C v and -A also need the same sign. Tried with the
+  // variables as they are, then written as powers of their roots.
+  bool root_equation(int b, const Form& f, Check& out) {
+    if (vacuous(b)) {
+      return false;
+    }
+    Scope s = scope(b);
+    for (int pass = 0; pass < 2; pass++) {
+      PolyScope ps;
+      poly_scope(s, ps);
+      if (pass == 1) {
+        PolyScope rs;
+        std::string note;
+        if (!root_scope(s, f, ps, rs, note)) {
+          return false;
+        }
+        ps = rs;
+      }
+      std::vector<Col> facts = fact_cols(s, ps);
+      PolyScope ps0 = ps;
+      std::vector<Col> facts0 = facts;
+      add_sides(ps, facts, nullptr);
+      Poly t;
+      if (!form_poly(f, ps.sub, true, t) ||
+          !radicands_known(t, s, ps0, facts0)) {
+        continue;
+      }
+      if (pass == 1) {
+        Cert z;
+        if (zero_poly(t, s, ps, facts, z)) {
+          out.tactic = T_ROOTS;
+          out.from = z.from;
+          return true;
+        }
+      }
+      add_sides(ps, facts, &t);
+      for (int v : poly_vars(t)) {
+        for (int k = 2; k <= 6; k++) {
+          Poly r, a, c;
+          if (!root_side(v, k, r) || !split_root(t, v, k, r, a, c) ||
+              poly_is_zero(c)) {
+            continue;
+          }
+          Poly ck, rck, na, nak, diff;
+          if (!poly_pow(c, k, ck) || !poly_mul(r, ck, rck) ||
+              !poly_scale(a, Rat{-1, 1}, na) || !poly_pow(na, k, nak) ||
+              !poly_sub(rck, nak, diff)) {
+            continue;
+          }
+          Cert z;
+          if (!zero_poly(diff, s, ps, facts, z)) {
+            continue;
+          }
+          if (k % 2 == 0) {
+            Poly vc, nvc;
+            Cert s1, s2;
+            bool same = poly_mul(poly_var(v), c, vc) &&
+                        poly_scale(vc, Rat{-1, 1}, nvc) &&
+                        ((nonneg_part(vc, false, 1, s, ps, facts, s1) &&
+                          nonneg_part(na, false, 1, s, ps, facts, s2)) ||
+                         (nonneg_part(nvc, false, 1, s, ps, facts, s1) &&
+                          nonneg_part(a, false, 1, s, ps, facts, s2)));
+            if (!same) {
+              continue;
+            }
+            z.from.insert(z.from.end(), s1.from.begin(), s1.from.end());
+            z.from.insert(z.from.end(), s2.from.begin(), s2.from.end());
+          }
+          out.tactic = T_ROOTS;
+          out.from = z.from;
+          std::sort(out.from.begin(), out.from.end());
+          out.from.erase(std::unique(out.from.begin(), out.from.end()),
+                         out.from.end());
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // The claim t >= 0 (from f) by squaring, then with the variables under
+  // roots written as powers of their roots.
+  bool roots_cert(const Form& f, bool strict, const Scope& s,
+                  const PolyScope& ps, const std::vector<Col>& facts,
+                  const Poly& t, Cert& out) {
+    if (by_squaring(t, strict, 2, s, ps, facts, out)) {
+      return true;
+    }
+    PolyScope rs;
+    std::string note;
+    if (over_budget || !root_scope(s, f, ps, rs, note)) {
+      return false;
+    }
+    std::vector<Col> rfacts = fact_cols(s, rs);
+    add_sides(rs, rfacts, nullptr);
+    Poly rt;
+    if (!claim_poly(f, s, rs, rfacts, rt)) {
+      return false;
+    }
+    add_sides(rs, rfacts, &rt);
+    Cert c;
+    if (!nonneg_part(rt, strict, 2, s, rs, rfacts, c)) {
+      return false;
+    }
+    out = c;
+    out.tactic = T_ROOTS;
+    out.text = note + (c.text.empty() ? "" : ": " + c.text);
+    return true;
+  }
+
   Cert prove_order(int b, const Fact& claim, int line) {
     Cert out;
     if (vacuous(b)) {
@@ -4634,6 +5101,9 @@ struct Checker {
       return Cert{};
     }
     if (fact_combination(s, f, strict, out)) {
+      return out;
+    }
+    if (roots_cert(f, strict, s, ps, facts, t, out)) {
       return out;
     }
     // By cases: every case of an exhaustive split under b proves it.
@@ -6819,6 +7289,9 @@ struct Checker {
                      Step& st) {
     Form f = link.forms[0];
     Check c = verify(b, {f}, cl.line);
+    if (c.tactic == T_NONE && !over_budget) {
+      root_equation(b, f, c);
+    }
     if (c.tactic == T_DIVIDE && !c.divisor_ok) {
       st.link = form_text(f);
       if (divisor_zero(b, c.divisor, st)) {

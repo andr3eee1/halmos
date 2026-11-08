@@ -243,6 +243,71 @@ void test_logs() {
   CHECK_EQ(steps.o.verdict, std::string("halmos"));
 }
 
+// Inequalities and equations with roots (4c): variables under roots of
+// monomials become powers of their roots, other square roots are squared
+// away, and an equation with a root is raised to its power.
+void test_roots() {
+  std::vector<std::string> p2 = {"a > 0", "b > 0"};
+  std::vector<std::string> p3 = {"a > 0", "b > 0", "c > 0"};
+
+  struct Case {
+    std::vector<std::string> hyps;
+    const char* claim;
+  };
+
+  const Case good[] = {
+      {p2, "a + b >= 2 sqrt(a b)"},
+      {p2, "a + 2 b >= 2 sqrt(2 a b)"},
+      {p3, "a + b + c >= 3 root(3, a b c)"},
+      {{"a > 0", "b > 0", "c > 0", "d > 0"},
+       "a + b + c + d >= 4 root(4, a b c d)"},
+      {p2, "sqrt(a b) >= 2 a b/(a + b)"},
+      {{}, "sqrt((a^2 + b^2)/2) >= (a + b)/2"},
+      {p2, "sqrt(a) + sqrt(b) <= sqrt(2(a + b))"},
+      {p2, "sqrt(a) + sqrt(b) >= sqrt(a + b)"},
+      {{}, "sqrt(2) + sqrt(3) < sqrt(10)"},
+      {{"a > 0", "b > 0", "a b = 4"}, "sqrt(a b) = 2"},
+      {{"a > 0", "b > 0", "c > 0", "a b c = 1"}, "root(3, a b c) = 1"},
+  };
+  for (const Case& c : good) {
+    Run r =
+        check(std::string("By AM-GM, $") + c.claim + "$.\n", c.hyps, c.claim);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "root claim not verified: %s\n", c.claim);
+      CHECK(false);
+    }
+  }
+  Run amgm =
+      check("By AM-GM, $a + b >= 2 sqrt(a b)$.\n", p2, "a + b >= 2 sqrt(a b)");
+  CHECK(amgm.has("\"tactic\":\"roots\""));
+  CHECK(amgm.has("(a - b)^2"));
+  Run cube = check("By AM-GM, $a + b + c >= 3 root(3, a b c)$.\n", p3,
+                   "a + b + c >= 3 root(3, a b c)");
+  CHECK(cube.has("a = root(3, a)^3"));
+  // The usual chain: AM-GM, then the constraint.
+  CHECK_EQ(check("By AM-GM, $a + b + c >= 3 root(3, a b c) = 3$.\n",
+                 {"a > 0", "b > 0", "c > 0", "a b c = 1"}, "a + b + c >= 3")
+               .o.verdict,
+           std::string("halmos"));
+  // False ones are wrong, with a point.
+  Run bad = check("Then $a + b >= 3 sqrt(a b)$.\n", p2, "a + b >= 3 sqrt(a b)");
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+  CHECK_EQ(check("Then $a + b > 2 sqrt(a b)$.\n", p2, "a + b > 2 sqrt(a b)")
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK(!check("Then $sqrt(a b) = 3$.\n", {"a > 0", "b > 0", "a b = 4"},
+               "sqrt(a b) = 3")
+             .has("\"status\":\"ok\""));
+  CHECK(!check("Then $sqrt(a b) = -2$.\n", {"a > 0", "b > 0", "a b = 4"},
+               "sqrt(a b) = -2")
+             .has("\"status\":\"ok\""));
+  // Signs are needed: without a, b > 0 AM-GM is false (a = 0, b = -1).
+  CHECK_EQ(
+      check("Then $sqrt(a b) <= (a + b)/2$.\n", {}, "sqrt(a b) <= (a + b)/2")
+          .o.verdict,
+      std::string("wrong_answer"));
+}
+
 // Inequalities with sin, cos and exp: the bounds every real number meets.
 void test_elementary_bounds() {
   const char* good[] = {"2 sin x cos x <= 1", "sin x + cos x <= 2",
@@ -1611,6 +1676,7 @@ void test_check() {
   test_exact_counterexamples();
   test_complex();
   test_elementary_bounds();
+  test_roots();
   test_statement_goals();
   test_irrational();
   test_not_equal();

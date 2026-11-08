@@ -1,6 +1,7 @@
 #include "poly.h"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 namespace hm {
@@ -229,6 +230,97 @@ int atom(PolyVars& vars, const std::string& name, const PolySide& side) {
   return v;
 }
 
+// The k-th root of a nonnegative integer when it is one, or -1.
+int64_t int_root(int64_t n, int64_t k) {
+  if (n < 0) {
+    return -1;
+  }
+  int64_t guess = std::llround(std::pow((double)n, 1.0 / (double)k));
+  for (int64_t r = std::max<int64_t>(0, guess - 1); r <= guess + 1; r++) {
+    i128 p = 1;
+    for (int64_t i = 0; i < k && p <= n; i++) {
+      p *= r;
+    }
+    if (p == n) {
+      return r;
+    }
+  }
+  return -1;
+}
+
+// The k-th root of c when it is rational.
+bool rat_root(Rat c, int64_t k, Rat& out) {
+  bool neg = c.n < 0;
+  if (neg && k % 2 == 0) {
+    return false;
+  }
+  int64_t rn = int_root(neg ? -c.n : c.n, k), rd = int_root(c.d, k);
+  if (rn < 0 || rd <= 0) {
+    return false;
+  }
+  out = Rat{neg ? -rn : rn, rd};
+  return true;
+}
+
+bool nonneg_var(const PolyVars& vars, int v) {
+  for (auto& s : vars.sides) {
+    if (s.var == v) {
+      return s.nonneg || s.positive;
+    }
+  }
+  return false;
+}
+
+// root(k, c m^k) = root(k, c) m, with m a monomial whose variables have a
+// known sign (nonnegative, where k is even and the power odd): for the roots
+// s, t of positive variables, sqrt(s^2 t^2) = st. root(k, c) is c's root
+// when that is rational, otherwise a constant atom.
+bool root_of_monomial(const std::string& fn, const RatFun& arg, int64_t deg,
+                      PolyVars& vars, RatFun& out) {
+  if (!arg.den.empty() || arg.num.t.size() != 1) {
+    return false;
+  }
+  const auto& term = *arg.num.t.begin();
+  Mono m;
+  for (auto& ve : term.first) {
+    if (ve.second % deg != 0) {
+      return false;
+    }
+    int e = (int)(ve.second / deg);
+    if (deg % 2 == 0 && e % 2 == 1 && !nonneg_var(vars, ve.first)) {
+      return false;
+    }
+    m.push_back({ve.first, e});
+  }
+  Rat c = term.second;
+  Rat r;
+  Poly p;
+  if (rat_root(c, deg, r)) {
+    p.t[m] = r;
+    out = RatFun{p, {}};
+    return true;
+  }
+  if (m.empty() || (deg % 2 == 0 && c.n < 0)) {
+    return false;  // a constant root stays the atom it is
+  }
+  std::string cs = "(" + poly_text(poly_const(c), vars) + ")";
+  std::string name = fn == "sqrt"
+                         ? "sqrt(" + cs + ")"
+                         : "root((" + std::to_string(deg) + "), " + cs + ")";
+  PolySide side;
+  side.nonneg = side.positive = c.n > 0;
+  int v = vars.id(name);
+  Poly pw;
+  side.has_eq = poly_pow(poly_var(v), (int)deg, pw) &&
+                poly_sub(pw, poly_const(c), side.eq);
+  v = atom(vars, name, side);
+  m.push_back({v, 1});
+  std::sort(m.begin(), m.end());
+  p.t[m] = Rat{1, 1};
+  out = RatFun{p, {}};
+  return true;
+}
+
 bool rf_call(const Expr& e, int id, PolyVars& vars,
              const std::map<int, Poly>& sub, RatFun& out) {
   const Node& x = e.n[id];
@@ -262,6 +354,9 @@ bool rf_call(const Expr& e, int id, PolyVars& vars,
         return false;
       }
       deg = c.n;
+    }
+    if (x.text != "abs" && root_of_monomial(x.text, arg, deg, vars, out)) {
+      return true;
     }
     side.nonneg = x.text != "root" || deg % 2 == 0;
     Rat ac;
@@ -517,6 +612,10 @@ bool rf_of(const Expr& e, int id, PolyVars& vars,
 }
 
 }  // namespace
+
+int poly_atom(PolyVars& vars, const std::string& name, const PolySide& side) {
+  return atom(vars, name, side);
+}
 
 int PolyVars::id(const std::string& name) {
   for (size_t i = 0; i < names.size(); i++) {

@@ -417,6 +417,16 @@ SO="$(field .submission.id)"
 wait_judged carol "$SO"
 has .submission.verdict halmos "a complex-number proof on the unit circle is a HALMOS"
 
+PAG="e2e-$RUN-amgm-root"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PAG" '{slug: $s, title: "AM-GM", statement_typst: "Let $a, b, c$ be positive real numbers with $a b c = 1$. Prove that $a + b + c >= 3$.", kind: "proof", is_public: true}')"
+code 201 "admin creates an AM-GM problem with no proof setup"
+AMGM=$'By AM-GM, $a + b + c >= 3 root(3, a b c) = 3$.'
+submit dave "$(jq -nc --arg p "$PAG" --arg t "$AMGM" '{problem: $p, kind: "proof", payload: $t}')"
+SA="$(field .submission.id)"
+wait_judged dave "$SA"
+has .submission.verdict halmos "AM-GM with a cube root is a HALMOS"
+has '[.submission.details.steps[].tactic] | index("roots") != null' true "the report names the roots tactic"
+
 echo "== admin panel"
 req alice GET /api/v1/admin/overview
 code 200 "admin opens the overview"
