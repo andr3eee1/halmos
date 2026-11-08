@@ -384,6 +384,47 @@ void test_monotone() {
   CHECK(check("Then $ln a < ln b$.\n", {"a < b"}, "ln a < ln b").o.review);
 }
 
+// The binomial theorem with a symbolic n (4t).
+void test_binomial() {
+  struct Case {
+    std::vector<std::string> hyps;
+    const char* text;
+    const char* goal;
+  };
+
+  const Case good[] = {
+      {{"n in NN"},
+       "sum_(k=0)^n binom(n, k) = (1 + 1)^n = 2^n",
+       "sum_(k=0)^n binom(n, k) = 2^n"},
+      {{"n in NN"},
+       "sum_(k=0)^n binom(n, k) 2^k = 3^n",
+       "sum_(k=0)^n binom(n, k) 2^k = 3^n"},
+      {{"n in NN"},
+       "sum_(k=0)^n binom(n, k) x^k y^(n-k) = (x + y)^n",
+       "sum_(k=0)^n binom(n, k) x^k y^(n-k) = (x + y)^n"},
+      {{"n >= 1"},
+       "sum_(k=0)^n (-1)^k binom(n, k) = (1 - 1)^n = 0",
+       "sum_(k=0)^n (-1)^k binom(n, k) = 0"},
+  };
+  for (const Case& c : good) {
+    Run r = check(std::string("By the binomial theorem, $") + c.text + "$.\n",
+                  c.hyps, c.goal);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "binomial sum not verified: %s\n", c.text);
+      CHECK(false);
+    }
+  }
+  // 0^0 = 1: the alternating sum is 1 at n = 0.
+  Run zero = check("Then $sum_(k=0)^n (-1)^k binom(n, k) = 0$.\n", {"n in NN"},
+                   "sum_(k=0)^n (-1)^k binom(n, k) = 0");
+  CHECK_EQ(zero.o.verdict, std::string("wrong_answer"));
+  CHECK(zero.has("\"n\":\"0\""));
+  CHECK_EQ(check("Then $sum_(k=0)^n binom(n, k) = 3^n$.\n", {"n in NN"},
+                 "sum_(k=0)^n binom(n, k) = 3^n")
+               .o.verdict,
+           std::string("wrong_answer"));
+}
+
 // gcd and lcm: divisibility facts, Euclid's algorithm (4s).
 void test_gcd() {
   auto nt = [](const char* text, const char* goal) {
@@ -2149,6 +2190,7 @@ void test_check() {
   test_monotone();
   test_extremum();
   test_gcd();
+  test_binomial();
   test_statement_goals();
   test_irrational();
   test_not_equal();

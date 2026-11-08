@@ -3550,6 +3550,218 @@ struct Checker {
                why) == 1;
   }
 
+  // ------------------------------------------------ the binomial theorem
+  //
+  // sum_(k=0)^n c binom(n, k) X^k Y^(n - k) = c (X + Y)^n, with c, X, Y free
+  // of k (docs/proof-engine.md, 4t). Matched on the parsed tree: binom(n,
+  // k) is n!/(k! (n - k)!). With X + Y = 0 the claim also needs n >= 1
+  // (0^0 = 1).
+
+  // The factors of a product or quotient: numerator and denominator.
+  static void factors(const Expr& e, int id, bool top, std::vector<int>& num,
+                      std::vector<int>& den) {
+    const Node& x = e.n[id];
+    if (x.k == N_MUL) {
+      for (int k : x.kids) {
+        factors(e, k, top, num, den);
+      }
+    } else if (x.k == N_DIV) {
+      factors(e, x.kids[0], top, num, den);
+      factors(e, x.kids[1], !top, num, den);
+    } else {
+      (top ? num : den).push_back(id);
+    }
+  }
+
+  // n - k and m agree, as numbers, at a few points.
+  bool same_difference(const Expr& e, int m, const Expr& h,
+                       const std::string& k) {
+    std::set<std::string> fv;
+    vars_rec(e, m, fv);
+    vars_rec(h, h.root, fv);
+    fv.insert(k);
+    for (int trial = 0; trial < 4; trial++) {
+      RatVals v;
+      int i = 0;
+      for (auto& name : fv) {
+        v.push_back({name, Rat{(int64_t)(3 + 7 * trial + 5 * i++), 1}});
+      }
+      Rat a, hv, kv;
+      if (rat_eval(expr_sub(e, m), v, a) != 1 || rat_eval(h, v, hv) != 1) {
+        return false;
+      }
+      for (auto& kvp : v) {
+        if (kvp.first == k) {
+          kv = kvp.second;
+        }
+      }
+      Rat d;
+      if (!rat_sub(hv, kv, d) || rat_cmp(d, a) != 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // e is 0^E (its base a number equal to 0) with E >= 1 by the facts.
+  bool zero_power(int b, const Expr& e) {
+    const Node& x = e.n[e.root];
+    Rat base;
+    if (x.k != N_POW || rat_eval(expr_sub(e, x.kids[0]), {}, base) != 1 ||
+        base.n != 0) {
+      return false;
+    }
+    Fact pos;
+    pos.kind = F_ORD;
+    pos.op = R_GE;
+    pos.forms = {Form{own(expr_sub(e, x.kids[1])), num_expr(1)}};
+    return prove_fact(b, pos);
+  }
+
+  // A number side 0 or a power of zero, on both sides: 0^n = 0 for n >= 1.
+  bool power_of_zero(int b, const Form& f, Check& out) {
+    auto is_zero = [&](const Expr& e) {
+      Rat v;
+      return (rat_eval(e, {}, v) == 1 && v.n == 0) || zero_power(b, e);
+    };
+    if (!zero_power(b, *f.l) && !zero_power(b, *f.r)) {
+      return false;
+    }
+    if (!is_zero(*f.l) || !is_zero(*f.r)) {
+      return false;
+    }
+    out.tactic = T_KNOWN;
+    out.note = "a power of zero with a positive exponent";
+    return true;
+  }
+
+  bool binomial_sum(int b, const Form& f, Check& out) {
+    for (int side = 0; side < 2; side++) {
+      const Expr& s = *(side == 0 ? f.l : f.r);
+      const Expr* q = side == 0 ? f.r : f.l;
+      const Node& x = s.n[s.root];
+      if (x.k != N_SUM || x.kids.size() != 3) {
+        continue;
+      }
+      const std::string k = x.text;
+      Rat lo;
+      if (rat_eval(expr_sub(s, x.kids[0]), {}, lo) != 1 || lo.n != 0) {
+        continue;
+      }
+      Expr h = expr_sub(s, x.kids[1]);
+      std::vector<int> num, den;
+      factors(s, x.kids[2], true, num, den);
+      auto free_of_k = [&](int id) {
+        std::set<std::string> fv;
+        vars_rec(s, id, fv);
+        return !fv.count(k);
+      };
+      auto fact_arg = [&](int id) {
+        const Node& y = s.n[id];
+        return y.k == N_PROD && y.text == "#f" ? y.kids[1] : -1;
+      };
+      // n! on top; k! and (n - k)! below.
+      int top = -1, kf = -1, nkf = -1;
+      std::vector<int> rest_num, rest_den;
+      for (int id : num) {
+        int a = fact_arg(id);
+        if (top < 0 && a >= 0 && canon_rec(s, a) == canon_rec(h, h.root)) {
+          top = id;
+        } else {
+          rest_num.push_back(id);
+        }
+      }
+      for (int id : den) {
+        int a = fact_arg(id);
+        if (kf < 0 && a >= 0 && s.n[a].k == N_VAR && s.n[a].text == k) {
+          kf = id;
+        } else if (nkf < 0 && a >= 0 && same_difference(s, a, h, k)) {
+          nkf = id;
+        } else {
+          rest_den.push_back(id);
+        }
+      }
+      if (top < 0 || kf < 0 || nkf < 0) {
+        continue;
+      }
+      // The rest: X^k, Y^(n - k), and factors free of k.
+      Expr xs, ys;
+      bool have_x = false, have_y = false, ok = true;
+      std::vector<int> consts;
+      for (int id : rest_num) {
+        const Node& y = s.n[id];
+        if (free_of_k(id)) {
+          consts.push_back(id);
+          continue;
+        }
+        if (y.k != N_POW || !free_of_k(y.kids[0])) {
+          ok = false;
+          break;
+        }
+        int ex = y.kids[1];
+        if (!have_x && s.n[ex].k == N_VAR && s.n[ex].text == k) {
+          xs = expr_sub(s, y.kids[0]);
+          have_x = true;
+        } else if (!have_y && same_difference(s, ex, h, k)) {
+          ys = expr_sub(s, y.kids[0]);
+          have_y = true;
+        } else {
+          ok = false;
+          break;
+        }
+      }
+      for (int id : rest_den) {
+        ok = ok && free_of_k(id);
+      }
+      if (!ok) {
+        continue;
+      }
+      if (!have_x) {
+        xs = *num_expr(1);
+      }
+      if (!have_y) {
+        ys = *num_expr(1);
+      }
+      // c (X + Y)^n, with c the factors free of k.
+      Expr expect = join(join(xs, ys, N_ADD), h, N_POW);
+      for (int id : consts) {
+        expect = join(expect, expr_sub(s, id), N_MUL);
+      }
+      for (int id : rest_den) {
+        expect = join(expect, expr_sub(s, id), N_DIV);
+      }
+      // X + Y = 0: 0^n is 1 at n = 0, so n >= 1 is needed; then the
+      // other side must be 0 (or a power of zero).
+      Rat sum;
+      Expr xy = join(xs, ys, N_ADD);
+      if (rat_eval(xy, {}, sum) == 1 && sum.n == 0) {
+        Fact pos;
+        pos.kind = F_ORD;
+        pos.op = R_GE;
+        pos.forms = {Form{own(h), num_expr(1)}};
+        Rat qv;
+        bool nil =
+            (rat_eval(*q, {}, qv) == 1 && qv.n == 0) || zero_power(b, *q);
+        if (!prove_fact(b, pos) || !nil || !consts.empty() ||
+            !rest_den.empty()) {
+          continue;
+        }
+        out.tactic = T_KNOWN;
+        out.note = "the binomial theorem";
+        return true;
+      }
+      Check c = verify(b, {Form{q, own(expect)}}, INT_MAX);
+      if (c.tactic == T_NONE || c.tactic == T_DIVIDE) {
+        continue;
+      }
+      out.tactic = T_KNOWN;
+      out.note = "the binomial theorem";
+      out.from = c.from;
+      return true;
+    }
+    return false;
+  }
+
   // ----------------------------------------------------------- gcd, lcm
   //
   // docs/proof-engine.md, 4s. gcd(A, B) and lcm(A, B) of integers are
@@ -8664,6 +8876,12 @@ struct Checker {
     }
     if (c.tactic == T_NONE && !over_budget) {
       or_elimination(b, f, c);
+    }
+    if (c.tactic == T_NONE && !over_budget) {
+      binomial_sum(b, f, c);
+    }
+    if (c.tactic == T_NONE && !over_budget) {
+      power_of_zero(b, f, c);
     }
     if (c.tactic == T_DIVIDE && !c.divisor_ok) {
       st.link = form_text(f);
