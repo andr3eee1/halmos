@@ -115,6 +115,7 @@ const SYMBOLS: Record<string, string> = {
   not: "\\neg",
   approx: "\\approx",
   equiv: "\\equiv",
+  nequiv: "\\not\\equiv",
   prop: "\\propto",
   emptyset: "\\emptyset",
   quad: "\\quad",

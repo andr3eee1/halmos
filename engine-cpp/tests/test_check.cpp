@@ -384,6 +384,38 @@ void test_monotone() {
   CHECK(check("Then $ln a < ln b$.\n", {"a < b"}, "ln a < ln b").o.review);
 }
 
+// Not congruent, disjunctions of congruences, equations modulo a
+// variable (4b, 4n).
+void test_nt_more() {
+  auto nt = [](const char* text, std::vector<std::string> hyps,
+               const char* goal) {
+    return spec_run(text, make_spec(std::move(hyps), goal, true));
+  };
+  CHECK_EQ(
+      nt("Then $n^2 ≢ 2 (mod 3)$.\n", {}, "n^2 nequiv 2 (mod 3)").o.verdict,
+      std::string("halmos"));
+  CHECK_EQ(
+      nt("Then $n^2 ≢ 1 (mod 3)$.\n", {}, "n^2 nequiv 1 (mod 3)").o.verdict,
+      std::string("wrong_answer"));
+  // Every residue satisfies one alternative.
+  CHECK(nt("Then $n^2 ≡ 0 (mod 4)$ or $n^2 ≡ 1 (mod 4)$.\n", {}, "n = n")
+            .has("\"tactic\":\"residues\""));
+  Run two = nt("Then $n^2 ≡ 0 (mod 4)$ or $n^2 ≡ 2 (mod 4)$.\n", {}, "n = n");
+  CHECK_EQ(two.o.verdict, std::string("wrong_answer"));
+  CHECK(two.has("\"n\":\"1\""));
+  // "$0$ or $1$" in words is not a disjunction of relations; the residue
+  // argument goes through.
+  CHECK_EQ(
+      nt("Squares are $0$ or $1$ modulo $4$, so $x^2 + y^2 ≢ 3 (mod 4)$, a "
+         "contradiction.\n",
+         {"x^2 + y^2 = 3"}, "0 = 1")
+          .o.verdict,
+      std::string("halmos"));
+  // An equation holds modulo anything: a b = 6 gives a | 6.
+  CHECK_EQ(nt("Since $a b = 6$, $a | 6$.\n", {"a b = 6"}, "a | 6").o.verdict,
+           std::string("halmos"));
+}
+
 // The binomial theorem with a symbolic n (4t).
 void test_binomial() {
   struct Case {
@@ -2205,6 +2237,7 @@ void test_check() {
   test_extremum();
   test_gcd();
   test_binomial();
+  test_nt_more();
   test_statement_goals();
   test_irrational();
   test_not_equal();

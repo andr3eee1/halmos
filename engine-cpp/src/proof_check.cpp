@@ -1823,7 +1823,8 @@ struct Checker {
         f.kind = F_NE;
         break;
       case R_CONG:
-        f.kind = F_CONG;
+      case R_NCONG:
+        f.kind = a.op == R_CONG ? F_CONG : F_NCONG;
         f.mod = &c.modulus;
         break;
       case R_DIV:
@@ -4270,6 +4271,24 @@ struct Checker {
     // Moduli are compared before any fact is applied: n := 0 would turn
     // gcd(n, n + 1) into another number.
     const std::map<int, Poly> sub0 = sub;
+    // Equations hold modulo M too (a b = 6 gives a | 6): an equation that
+    // reduces to a number k says M | k, one with a variable of coefficient
+    // 1 is used to remove it.
+    std::vector<std::pair<int64_t, int>> eq_consts;
+    for (auto* x : s.facts) {
+      if (x->kind != F_EQ || x->forms.size() != 1) {
+        continue;
+      }
+      RatFun dl, dr, d;
+      Rat k;
+      if (!rf_sub(*x->forms[0].l, sub0, dl) ||
+          !rf_sub(*x->forms[0].r, sub0, dr) || !ratfun_sub(dl, dr, d) ||
+          !d.den.empty() || !poly_integral(d.num) || !poly_constant(d.num, k) ||
+          k.d != 1 || k.n == 0) {
+        continue;
+      }
+      eq_consts.push_back({k.n < 0 ? -k.n : k.n, x->line});
+    }
     // Known congruences modulo a multiple of M, used as equations mod M.
     // One that reduces to a number k says M | k (n + 1 | n^2 + 1 gives
     // n + 1 | 2): the claim then holds if it reduces to a multiple of the
@@ -4277,6 +4296,10 @@ struct Checker {
     std::vector<int> from;
     int64_t kgcd = 0;
     std::vector<int> kfrom;
+    for (auto& ec : eq_consts) {
+      kgcd = std::gcd(kgcd, ec.first);
+      kfrom.push_back(ec.second);
+    }
     for (auto* x : s.facts) {
       if (x->kind != F_CONG || !x->mod) {
         continue;
@@ -4535,6 +4558,104 @@ struct Checker {
       st.rhs = negated ? "a nonzero residue" : "0";
     }
     return found;
+  }
+
+  // A disjunction whose alternatives are congruences (or divisibility)
+  // with number moduli: every residue class satisfies one of them. A
+  // class where none holds is a counterexample.
+  bool cong_disjunction(int b, const ProofClaim& cl, Step& st) {
+    struct Alt {
+      Form f;
+      int64_t m;
+      bool neg;
+    };
+
+    std::vector<Alt> alts;
+    std::vector<const Expr*> exprs;
+    int64_t w = 1;
+    for (auto& ch : cl.stmt.any) {
+      if (ch.terms.size() != 2 || ch.ops.size() != 1) {
+        return false;
+      }
+      int op = ch.ops[0];
+      Alt a;
+      if (op == R_CONG || op == R_NCONG) {
+        a.f = Form{&ch.terms[0], &ch.terms[1]};
+        a.m = ch.has_mod ? const_int(&ch.modulus) : 0;
+        a.neg = op == R_NCONG;
+      } else if (op == R_DIV || op == R_NDIV) {
+        a.f = Form{&ch.terms[1], zero};
+        a.m = const_int(&ch.terms[0]);
+        a.neg = op == R_NDIV;
+      } else {
+        return false;
+      }
+      if (a.m == 0) {
+        return false;
+      }
+      a.m = a.m < 0 ? -a.m : a.m;
+      w = lcm_of(w, a.m);
+      exprs.push_back(a.f.l);
+      exprs.push_back(a.f.r);
+      alts.push_back(a);
+    }
+    if (vacuous(b)) {
+      st.status = ST_OK;
+      st.tactic = T_CONTRADICTION;
+      return true;
+    }
+    Scope s = scope(b);
+    std::set<std::string> fv;
+    for (auto* e : exprs) {
+      vars_rec(*e, e->root, fv);
+    }
+    int64_t wm = working_modulus(s, w, fv.size());
+    std::string why;
+    int r = all_residues(
+        s, exprs, wm,
+        [&](const RatVals& v) {
+          for (auto& a : alts) {
+            int64_t res = residue(a.f, v, a.m);
+            if (res < 0) {
+              return -1;
+            }
+            if (a.neg ? res != 0 : res == 0) {
+              return 1;
+            }
+          }
+          return 0;
+        },
+        why);
+    if (r == 1) {
+      st.status = ST_OK;
+      st.tactic = T_RESIDUES;
+      st.mod = w;
+      return true;
+    }
+    // An integer point where no alternative holds.
+    RatVals v;
+    bool found = search(
+        b,
+        [&](const RatVals& vals) {
+          for (auto& a : alts) {
+            int64_t res = residue(a.f, vals, a.m);
+            if (res < 0 || (a.neg ? res != 0 : res == 0)) {
+              return false;
+            }
+          }
+          return true;
+        },
+        v);
+    if (found) {
+      st.status = ST_WRONG;
+      st.witness = vals_json(v);
+      return true;
+    }
+    st.status = ST_REVIEW;
+    st.reason = why.empty() ? "could not verify this disjunction of "
+                              "congruences from the facts known here"
+                            : why;
+    return true;
   }
 
   // A claim with congruences or divisibility. '=' links in a congruence
@@ -8793,8 +8914,12 @@ struct Checker {
         return;
       }
     }
+    // "n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)": by residues.
+    if (stmt.any.size() > 1 && cong_disjunction(b, cl, st)) {
+      return;
+    }
     for (int op : stmt.any[0].ops) {
-      if (op == R_CONG || op == R_DIV || op == R_NDIV) {
+      if (op == R_CONG || op == R_DIV || op == R_NDIV || op == R_NCONG) {
         number_claim(b, cl, st);
         return;
       }
@@ -9122,7 +9247,7 @@ struct Checker {
     return st.kind == S_CHAIN && st.any.size() == 1 &&
            st.any[0].terms.size() == 2 &&
            (st.any[0].ops[0] == R_CONG || st.any[0].ops[0] == R_DIV ||
-            st.any[0].ops[0] == R_NDIV);
+            st.any[0].ops[0] == R_NDIV || st.any[0].ops[0] == R_NCONG);
   }
 
   // A single inequality between two expressions (a goal or a milestone).

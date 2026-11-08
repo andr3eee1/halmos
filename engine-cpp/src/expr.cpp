@@ -263,6 +263,11 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
         i += w.size();
         continue;
       }
+      if (rel && w == "nequiv") {
+        out.push_back({T_REL, "!equiv", 0, pos});
+        i += w.size();
+        continue;
+      }
       if (rel && w == "mod") {
         out.push_back({T_MOD, w, 0, pos});
         i += w.size();
@@ -3231,13 +3236,16 @@ int expr_rat(const Expr& e, const RatVals& v, Rat& out) {
 
 const char* rel_op_text(int op) {
   static const char* t[] = {"=",  "!=",    "<", "<=", ">",
-                            ">=", "equiv", "|", "!|"};
-  return op >= 0 && op <= R_NDIV ? t[op] : "?";
+                            ">=", "equiv", "|", "!|", "!equiv"};
+  return op >= 0 && op <= R_NCONG ? t[op] : "?";
 }
 
 static int rel_op_of(const std::string& s) {
   if (s == "equiv") {
     return R_CONG;
+  }
+  if (s == "!equiv") {
+    return R_NCONG;
   }
   if (s == "|") {
     return R_DIV;
@@ -3342,6 +3350,54 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err,
   }
   // A congruence ends with its modulus, "(mod m)" or "mod m"; it is cut off
   // here and attached to the congruence chain below.
+  // "a equiv b (mod m) or c equiv d (mod m)": a modulus per alternative,
+  // each written "(mod m)" right before its "or" or the end.
+  std::vector<std::pair<int, Expr>> seg_mods;
+  {
+    int mods = 0;
+    for (auto& k : t) {
+      mods += k.k == T_MOD;
+    }
+    while (mods > 1) {
+      size_t i = 0;
+      while (i < t.size() && t[i].k != T_MOD) {
+        i++;
+      }
+      if (i == t.size()) {
+        break;
+      }
+      if (i == 0 || !(t[i - 1].k == T_OP && t[i - 1].op == '(')) {
+        err = {t[i].pos, "write each modulus as (mod m)"};
+        return false;
+      }
+      int depth = 1;
+      size_t j = i + 1;
+      while (j < t.size() && depth > 0) {
+        depth += t[j].k == T_OP && t[j].op == '(';
+        depth -= t[j].k == T_OP && t[j].op == ')';
+        if (depth > 0) {
+          j++;
+        }
+      }
+      if (j >= t.size() || j + 1 >= t.size() ||
+          !(t[j + 1].k == T_OR || t[j + 1].k == T_END)) {
+        err = {t[i].pos, "each (mod m) ends its alternative"};
+        return false;
+      }
+      int seg = 0, d = 0;
+      for (size_t k = 0; k < i; k++) {
+        d += t[k].k == T_OP && t[k].op == '(';
+        d -= t[k].k == T_OP && t[k].op == ')';
+        seg += d == 0 && t[k].k == T_OR;
+      }
+      Expr m;
+      if (!parse_range(t, i + 1, j, t[j].pos, m, err, opts)) {
+        return false;
+      }
+      seg_mods.push_back({seg, std::move(m)});
+      t.erase(t.begin() + (i - 1), t.begin() + (j + 1));
+    }
+  }
   Expr modulus;
   bool has_mod = false;
   for (size_t i = 0; i < t.size(); i++) {
@@ -3405,7 +3461,7 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err,
       has_in |= k.k == T_IN;
     }
   }
-  if (has_mod && !has_rel) {
+  if ((has_mod || !seg_mods.empty()) && !has_rel) {
     err = {0, "(mod m) only follows a congruence (equiv)"};
     return false;
   }
@@ -3507,7 +3563,7 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err,
   bool any_cong = false;
   for (auto& c : s.any) {
     for (int op : c.ops) {
-      any_cong |= op == R_CONG;
+      any_cong |= op == R_CONG || op == R_NCONG;
       if ((op == R_DIV || op == R_NDIV) && c.ops.size() != 1) {
         err = {
             c.term_pos[0],
@@ -3516,10 +3572,32 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err,
       }
     }
   }
-  if (any_cong && !has_mod) {
+  if (any_cong && !has_mod && seg_mods.empty()) {
     err = {(int)src.size(),
            "a congruence needs its modulus: a equiv b (mod m)"};
     return false;
+  }
+  if (!seg_mods.empty()) {
+    for (auto& sm : seg_mods) {
+      if (sm.first >= (int)s.any.size()) {
+        err = {0, "a modulus without its congruence"};
+        return false;
+      }
+      s.any[sm.first].has_mod = true;
+      s.any[sm.first].modulus = std::move(sm.second);
+    }
+    for (auto& c : s.any) {
+      bool cong = false;
+      for (int op : c.ops) {
+        cong = cong || op == R_CONG || op == R_NCONG;
+      }
+      if (cong != c.has_mod) {
+        err = {0, cong ? "each congruence needs its modulus: a equiv b (mod m)"
+                       : "(mod m) only follows a congruence (equiv)"};
+        return false;
+      }
+    }
+    return true;
   }
   if (has_mod && !any_cong) {
     err = {0, "(mod m) only follows a congruence (equiv)"};
@@ -3567,6 +3645,7 @@ bool chain_closure(const Chain& c, RelAtom& out) {
       case R_NE:
       case R_DIV:
       case R_NDIV:
+      case R_NCONG:
         return false;
       case R_LT:
         up = true;
