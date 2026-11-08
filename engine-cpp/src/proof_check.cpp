@@ -2578,34 +2578,108 @@ struct Checker {
       if (params.count(p.first)) {
         continue;
       }
-      o += (first ? "" : ",") + json_quote(p.first) + ":" +
-           json_quote(rat_text(p.second));
+      std::string val = rat_text(p.second);
+      if (half_now.count(p.first)) {
+        // The angle whose half has tangent t.
+        val = p.second.n == 0                         ? "0"
+              : (p.second.d == 1 && p.second.n == 1)  ? "pi/2"
+              : (p.second.d == 1 && p.second.n == -1) ? "-pi/2"
+                                                      : "2 arctan(" + val + ")";
+      }
+      o += (first ? "" : ",") + json_quote(p.first) + ":" + json_quote(val);
       first = false;
     }
     return o + "}";
+  }
+
+  // ---------------------------------------- trigonometric counterexamples
+  //
+  // A variable that appears only inside sin, cos, ... can be any angle; at
+  // x = 2 arctan t with t rational, every sine and cosine of an integer
+  // combination of such angles (and of multiples of pi/2) is rational, so
+  // the exact search can refute a false trigonometric step.
+  std::set<std::string> half_now;
+
+  void trig_only_scan(const Expr& e, int id, bool inside,
+                      std::set<std::string>& ins, std::set<std::string>& outs) {
+    const Node& x = e.n[id];
+    if (x.k == N_VAR) {
+      (inside ? ins : outs).insert(x.text);
+      return;
+    }
+    bool trig = x.k == N_CALL && is_trig_call(x.text);
+    for (int k : x.kids) {
+      trig_only_scan(e, k, inside || trig, ins, outs);
+    }
+  }
+
+  std::set<std::string> half_angle_vars(int b, const std::vector<Form>& forms) {
+    std::set<std::string> ins, outs;
+    auto add = [&](const Expr* e) {
+      trig_only_scan(*e, e->root, false, ins, outs);
+    };
+    for (auto& f : forms) {
+      add(f.l);
+      add(f.r);
+    }
+    Scope s = scope(b);
+    for (auto* k : s.facts) {
+      for (auto& fm : k->forms) {
+        add(fm.l);
+        add(fm.r);
+      }
+    }
+    for (auto* bd : s.binds) {
+      add(bd->def);
+      outs.insert(bd->var);
+    }
+    std::set<std::string> half;
+    for (auto& v : ins) {
+      if (!outs.count(v)) {
+        half.insert(v);
+      }
+    }
+    return half;
+  }
+
+  // Runs a counterexample search with half-angle values switched on.
+  template <class F>
+  bool with_half_angles(int b, const std::vector<Form>& forms, F search_fn) {
+    half_now = trig_n || !angle_vars.empty() ? half_angle_vars(b, forms)
+                                             : std::set<std::string>();
+    expr_half_angles(half_now.empty() ? nullptr : &half_now);
+    bool found = search_fn();
+    expr_half_angles(nullptr);
+    if (!found) {
+      half_now.clear();
+    }
+    return found;
   }
 
   // A point where every disjunct is defined and false.
   bool counterexample(int b, const std::vector<Form>& forms, Step& st) {
     RatVals v;
     Rat lhs, rhs;
-    bool found = search(
-        b,
-        [&](const RatVals& vals) {
-          for (auto& f : forms) {
-            Rat a, c;
-            if (rat_eval(*f.l, vals, a) != 1 || rat_eval(*f.r, vals, c) != 1 ||
-                rat_cmp(a, c) == 0) {
-              return false;
+    bool found = with_half_angles(b, forms, [&]() {
+      return search(
+          b,
+          [&](const RatVals& vals) {
+            for (auto& f : forms) {
+              Rat a, c;
+              if (rat_eval(*f.l, vals, a) != 1 ||
+                  rat_eval(*f.r, vals, c) != 1 || rat_cmp(a, c) == 0) {
+                return false;
+              }
+              lhs = a;
+              rhs = c;
             }
-            lhs = a;
-            rhs = c;
-          }
-          return true;
-        },
-        v);
+            return true;
+          },
+          v);
+    });
     if (found) {
       st.witness = vals_json(v);
+      half_now.clear();
       if (forms.size() == 1) {
         st.lhs = rat_text(lhs);
         st.rhs = rat_text(rhs);

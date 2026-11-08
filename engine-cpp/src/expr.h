@@ -179,6 +179,11 @@ bool expr_angle(const Expr& e, int id, AngleForm& out);
 bool is_trig_call(const std::string& name);
 // ln, log (with its base first), exp.
 bool is_log_call(const std::string& name);
+// For exact counterexamples with trigonometry: while set, the rational value
+// t of each of these variables in expr_rat stands for the angle 2 arctan t,
+// so that sin = 2t/(1+t^2) and cos = (1-t^2)/(1+t^2) are exact. Only for
+// variables that appear nowhere but inside sin, cos, ... (thread-local).
+void expr_half_angles(const std::set<std::string>* vars);
 
 const int EXPR_MAX_LEN = 4096;
 const int EXPR_MAX_NODES = 4096;

@@ -2748,6 +2748,156 @@ static int64_t igcd(int64_t a, int64_t b) {
   return a;
 }
 
+static thread_local const std::set<std::string>* g_half_angles = nullptr;
+
+void expr_half_angles(const std::set<std::string>* vars) {
+  g_half_angles = vars;
+}
+
+// Prime exponents of a positive rational: numerator up, denominator down.
+static bool rat_primes(Rat q, std::map<uint64_t, int64_t>& out) {
+  if (q.n <= 0) {
+    return false;
+  }
+  for (int side = 0; side < 2; side++) {
+    uint64_t n = (uint64_t)(side == 0 ? q.n : q.d);
+    for (uint64_t d = 2; d * d <= n; d++) {
+      if (d > 1000000) {
+        return false;
+      }
+      while (n % d == 0) {
+        n /= d;
+        out[d] += side == 0 ? 1 : -1;
+      }
+    }
+    if (n > 1) {
+      out[n] += side == 0 ? 1 : -1;
+    }
+  }
+  return true;
+}
+
+// log_b x exactly, when x is a rational power of b (log_4 2 = 1/2); else -1.
+static int rat_log(Rat b, Rat x, Rat& out) {
+  std::map<uint64_t, int64_t> eb, ex;
+  if (!rat_primes(b, eb) || !rat_primes(x, ex)) {
+    return -1;
+  }
+  bool have = false;
+  Rat r{0, 1};
+  for (auto& kv : eb) {
+    if (kv.second != 0) {
+      if (!rat_make(ex[kv.first], kv.second, r)) {
+        return -1;
+      }
+      have = true;
+      break;
+    }
+  }
+  if (!have) {
+    return -1;  // base 1
+  }
+  std::set<uint64_t> ps;
+  for (auto& kv : eb) {
+    ps.insert(kv.first);
+  }
+  for (auto& kv : ex) {
+    ps.insert(kv.first);
+  }
+  for (uint64_t pr : ps) {
+    Rat t;
+    if (!rat_mul(r, Rat{eb[pr], 1}, t) || t.d != 1 || t.n != ex[pr]) {
+      return -1;
+    }
+  }
+  out = r;
+  return 1;
+}
+
+// Gaussian rationals for e^(iA) at half-angle points.
+struct GRat {
+  Rat re, im;
+};
+
+static bool gmul(GRat a, GRat b, GRat& o) {
+  Rat x, y, z, w;
+  return rat_mul(a.re, b.re, x) && rat_mul(a.im, b.im, y) &&
+         rat_mul(a.re, b.im, z) && rat_mul(a.im, b.re, w) &&
+         rat_sub(x, y, o.re) && rat_add(z, w, o.im);
+}
+
+// sin, cos, ... at a point where each angle variable's value t means
+// 2 arctan t; -1 when the angle is not an integer combination of such
+// variables and multiples of pi/2.
+static int rat_trig(const Expr& e, const Node& x, const RatVals& v, Rat& out) {
+  if (!g_half_angles) {
+    return -1;
+  }
+  AngleForm af;
+  if (!expr_angle(e, x.kids[0], af) || af.c.n != 0) {
+    return -1;
+  }
+  Rat twice;
+  if (!rat_mul(af.pi, Rat{2, 1}, twice) || twice.d != 1) {
+    return -1;
+  }
+  GRat acc{{1, 1}, {0, 1}};
+  // e^(i pi k / 2) = i^k
+  int64_t k = ((twice.n % 4) + 4) % 4;
+  static const GRat units[4] = {
+      {{1, 1}, {0, 1}}, {{0, 1}, {1, 1}}, {{-1, 1}, {0, 1}}, {{0, 1}, {-1, 1}}};
+  acc = units[k];
+  for (auto& vc : af.vars) {
+    if (!g_half_angles->count(vc.first) || vc.second.d != 1 ||
+        vc.second.n > 12 || vc.second.n < -12) {
+      return -1;
+    }
+    const Rat* t = nullptr;
+    for (auto& p : v) {
+      if (p.first == vc.first) {
+        t = &p.second;
+      }
+    }
+    if (!t) {
+      return -1;
+    }
+    Rat t2, d, re, im;
+    if (!rat_mul(*t, *t, t2) || !rat_add(Rat{1, 1}, t2, d) ||
+        !rat_sub(Rat{1, 1}, t2, re) || !rat_div(re, d, re) ||
+        !rat_mul(Rat{2, 1}, *t, im) || !rat_div(im, d, im)) {
+      return -1;
+    }
+    GRat ev{re, Rat{vc.second.n < 0 ? -im.n : im.n, im.d}};
+    for (int64_t j = 0; j < (vc.second.n < 0 ? -vc.second.n : vc.second.n);
+         j++) {
+      if (!gmul(acc, ev, acc)) {
+        return -1;
+      }
+    }
+  }
+  const Rat& s = acc.im;
+  const Rat& c = acc.re;
+  Rat num = s, den{1, 1};
+  if (x.text == "cos") {
+    num = c;
+  } else if (x.text == "tan") {
+    den = c;
+  } else if (x.text == "cot") {
+    num = c;
+    den = s;
+  } else if (x.text == "sec") {
+    num = Rat{1, 1};
+    den = c;
+  } else if (x.text == "csc") {
+    num = Rat{1, 1};
+    den = s;
+  }
+  if (den.n == 0) {
+    return 0;
+  }
+  return rat_div(num, den, out) ? 1 : -1;
+}
+
 int expr_rat_at(const Expr& e, int id, const RatVals& v, Rat& out) {
   const Node& x = e.n[id];
   switch (x.k) {
@@ -2862,6 +3012,9 @@ int expr_rat_at(const Expr& e, int id, const RatVals& v, Rat& out) {
       return 1;
     }
     case N_CALL: {
+      if (is_trig_call(x.text) && x.kids.size() == 1) {
+        return rat_trig(e, x, v, out);
+      }
       if (x.text == "sqrt" || x.text == "root") {
         Rat k{2, 1}, a;
         int r;
@@ -2891,6 +3044,26 @@ int expr_rat_at(const Expr& e, int id, const RatVals& v, Rat& out) {
       }
       if (x.text == "abs") {
         out = Rat{args[0].n < 0 ? -args[0].n : args[0].n, args[0].d};
+        return 1;
+      }
+      if (x.text == "log" && args.size() == 2) {
+        if (args[0].n <= 0 || args[1].n <= 0) {
+          return 0;
+        }
+        return rat_log(args[0], args[1], out);
+      }
+      if (x.text == "ln" && args.size() == 1) {
+        if (args[0].n <= 0) {
+          return 0;
+        }
+        if (args[0].n == 1 && args[0].d == 1) {
+          out = Rat{0, 1};
+          return 1;
+        }
+        return -1;
+      }
+      if (x.text == "exp" && args.size() == 1 && args[0].n == 0) {
+        out = Rat{1, 1};
         return 1;
       }
       if (x.text == "gcd" || x.text == "lcm") {

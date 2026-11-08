@@ -552,9 +552,14 @@ hypothesis it does not.
 - if the problem also has odd roots, whose primes must avoid p ≡ 1 (mod 3),
   every angle falls back to that arbitrary model.
 
-A false trigonometric step has no exact counterexample yet, so it goes to
-review rather than being marked wrong. Inequalities with trigonometric
-functions go to review too.
+**Counterexamples.** A variable that appears only inside sin, cos, … can
+be any angle. At x = 2·arctan t with t rational, sin x = 2t/(1+t²) and
+cos x = (1−t²)/(1+t²), and the sine and cosine of any integer combination
+of such angles and of multiples of π/2 stay rational (exact Gaussian
+arithmetic). So the exact search refutes a false step with a real point:
+`sin 2x = 2 sin x` is wrong at x = π/2, `tan 2x = 2 tan x` at x = 2·arctan 2.
+An angle that is also used as a number has no such point, and the step goes
+to review. Inequalities with trigonometric functions go to review too.
 
 ## 4j. Logarithms
 
@@ -582,7 +587,9 @@ proved. Any other argument (`ln(x + 1)`, `ln(a + b)`) is a value of an
 arbitrary function, so nothing is assumed about it. The variables' own
 values are independent of their logarithms, so a step that needs both
 (solving `log_2 x = 3` for x) goes to review, as do inequalities with
-logarithms and false logarithmic steps.
+logarithms. Exact values: `log_b x` is computed when x is a rational power
+of b (`log_4 2 = 1/2`, `log_2 2^n = n`), `ln 1 = 0` and `exp 0 = 1`, so a
+false step such as `log_2 8 = 4` is wrong, with the values shown.
 
 ## 4k. Closed forms of sums
 

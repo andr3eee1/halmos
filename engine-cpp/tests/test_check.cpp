@@ -243,6 +243,33 @@ void test_logs() {
   CHECK_EQ(steps.o.verdict, std::string("halmos"));
 }
 
+// False trigonometric and logarithmic steps are wrong, with exact
+// counterexamples: angles 2 arctan t, logs of rational powers.
+void test_exact_counterexamples() {
+  Run r = check("Then $sin 2x = 2 sin x$.\n", {}, "sin 2x = 2 sin x");
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  CHECK(r.has("\"witness\":{\"x\":\"pi/2\"}"));
+  r = check("Then $sin(x + y) = sin x + sin y$.\n", {},
+            "sin(x + y) = sin x + sin y");
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  r = check("Then $tan(2x) = 2 tan x$.\n", {}, "tan(2x) = 2 tan x");
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  CHECK(r.has("arctan"));
+  CHECK_EQ(check("Then $log_2 8 = 4$.\n", {}, "log_2 8 = 4").o.verdict,
+           std::string("wrong_answer"));
+  CHECK_EQ(check("Then $lg 1000 = 2$.\n", {}, "lg 1000 = 2").o.verdict,
+           std::string("wrong_answer"));
+  // An angle that is also a number is not a free angle: no counterexample
+  // is claimed for it, the step goes to review.
+  r = check("Then $sin x = x$.\n", {}, "sin x = x");
+  CHECK(r.o.review);
+  // True identities stay verified.
+  CHECK_EQ(
+      check("Then $sin 2x = 2 sin x cos x$.\n", {}, "sin 2x = 2 sin x cos x")
+          .o.verdict,
+      std::string("halmos"));
+}
+
 // Closed forms of sums and products, checked by telescoping (4k).
 void test_sums() {
   struct Case {
@@ -1516,6 +1543,7 @@ void test_check() {
   test_trig();
   test_logs();
   test_sums();
+  test_exact_counterexamples();
   test_statement_goals();
   test_irrational();
   test_not_equal();
