@@ -1404,6 +1404,67 @@ struct Checker {
     // A new substitution changes every fact; otherwise only the new one
     // can create a contradiction.
     check_contradiction(b, bound ? nullptr : &st.facts.back());
+    Fact inv;
+    if (!inverting && inverse_fact(st.facts.back(), inv)) {
+      inverting = true;
+      add_fact(b, inv);
+      inverting = false;
+    }
+  }
+
+  // Logarithms and exponentials undone (docs/proof-engine.md, 4j): with
+  // log_b E = R the proof also knows E = b^R, with ln E = R that
+  // E = exp(R), and with exp(A) = R that A = ln R. Each holds wherever
+  // the first side is defined, so log_2 x = 3 gives x = 2^3 = 8.
+  bool inverting = false;
+
+  static Expr call1(const char* fn, const Expr& arg) {
+    Expr o = arg;
+    o.n.push_back(Node(N_CALL, fn, {arg.root}));
+    o.root = (int)o.n.size() - 1;
+    return o;
+  }
+
+  bool inverse_fact(const Fact& f, Fact& out) {
+    if (f.kind != F_EQ || f.forms.size() != 1) {
+      return false;
+    }
+    for (int side = 0; side < 2; side++) {
+      const Expr* e = side == 0 ? f.forms[0].l : f.forms[0].r;
+      const Expr* other = side == 0 ? f.forms[0].r : f.forms[0].l;
+      const Node& x = e->n[e->root];
+      if (x.k != N_CALL) {
+        continue;
+      }
+      Expr lhs, rhs;
+      const Node& y = other->n[other->root];
+      // log_b E = log_b F (or ln E = ln F): E = F, logarithms being one
+      // to one.
+      bool same_log =
+          y.k == N_CALL && y.text == x.text && y.kids.size() == x.kids.size() &&
+          (x.text == "ln" ||
+           (x.text == "log" && x.kids.size() == 2 &&
+            canon_rec(*e, x.kids[0]) == canon_rec(*other, y.kids[0])));
+      if (same_log) {
+        lhs = expr_sub(*e, x.kids.back());
+        rhs = expr_sub(*other, y.kids.back());
+      } else if (x.text == "log" && x.kids.size() == 2) {
+        lhs = expr_sub(*e, x.kids[1]);
+        rhs = join(expr_sub(*e, x.kids[0]), *other, N_POW);
+      } else if (x.text == "ln" && x.kids.size() == 1) {
+        lhs = expr_sub(*e, x.kids[0]);
+        rhs = call1("exp", *other);
+      } else if (x.text == "exp" && x.kids.size() == 1) {
+        lhs = expr_sub(*e, x.kids[0]);
+        rhs = call1("ln", *other);
+      } else {
+        continue;
+      }
+      out = f;
+      out.forms = {Form{own(lhs), own(rhs)}};
+      return true;
+    }
+    return false;
   }
 
   // "v = E" with v a lone variable not in E becomes a substitution.
@@ -4838,11 +4899,39 @@ struct Checker {
     return out;
   }
 
+  // p with every square root and |x| of it to at most the first power:
+  // sqrt(R)^2 = R, |x|^2 = x^2.
+  Poly roots_reduced(const Poly& p0) {
+    Poly p = p0;
+    for (int round = 0; round < 3; round++) {
+      bool changed = false;
+      for (int v : poly_vars(p)) {
+        Poly r, a, c, vc, next;
+        bool high = false;
+        for (auto& kv : p.t) {
+          for (auto& ve : kv.first) {
+            high = high || (ve.first == v && ve.second >= 2);
+          }
+        }
+        if (!high || !root_side(v, 2, r) || !split_root(p, v, 2, r, a, c) ||
+            !poly_mul(poly_var(v), c, vc) || !poly_add(a, vc, next)) {
+          continue;
+        }
+        p = next;
+        changed = true;
+      }
+      if (!changed) {
+        break;
+      }
+    }
+    return p;
+  }
+
   bool nonneg_part(const Poly& p0, bool strict, int depth, const Scope& s,
                    const PolyScope& ps, const std::vector<Col>& facts,
                    Cert& out) {
     std::string note;
-    Poly p = without_content(p0, strict, s, ps, note);
+    Poly p = without_content(roots_reduced(p0), strict, s, ps, note);
     Rat k;
     bool ok;
     if (poly_constant(p, k)) {
@@ -4862,12 +4951,13 @@ struct Checker {
   // t >= 0 with t = A + C sqrt(R): A >= 0 and A^2 - R C^2 >= 0 (so
   // A >= |C sqrt(R)|), or C sqrt(R) >= 0 and R C^2 - A^2 >= 0. Each part
   // may be squared again. Strict when the squared part is.
-  bool by_squaring(const Poly& t, bool strict, int depth, const Scope& s,
+  bool by_squaring(const Poly& t0, bool strict, int depth, const Scope& s,
                    const PolyScope& ps, const std::vector<Col>& facts,
                    Cert& out) {
     if (depth <= 0 || over_budget) {
       return false;
     }
+    Poly t = roots_reduced(t0);
     for (int v : poly_vars(t)) {
       Poly r, a, c;
       if (!root_side(v, 2, r) || !split_root(t, v, 2, r, a, c) ||
