@@ -17,6 +17,7 @@ import {
   useApi,
 } from "@/components/common";
 import { ProofReport } from "@/components/ProofReport";
+import { ProofStructure } from "@/components/ProofStructure";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -114,6 +115,7 @@ export function ReviewDetailPage() {
   });
   const acceptAction = useAction();
   const gradeAction = useAction();
+  const rejudgeAction = useAction();
   const s = loaded.data?.submission;
   const reload = loaded.reload;
 
@@ -164,6 +166,14 @@ export function ReviewDetailPage() {
       setAccept(new Set());
       reload();
       return "Accepted. The judge is checking the proof again.";
+    });
+  }
+
+  async function rejudge() {
+    await rejudgeAction.run(async () => {
+      await api.post(`/admin/submissions/${s!.id}/rejudge`, {});
+      reload();
+      return "Re-queued. The structure appears once the judge is done.";
     });
   }
 
@@ -401,6 +411,30 @@ export function ReviewDetailPage() {
           )}
         </div>
       </div>
+
+      {report?.steps && (
+        <Panel title="Structure">
+          {report.graph ? (
+            <ProofStructure graph={report.graph} steps={report.steps} />
+          ) : (
+            <div className="grid justify-items-start gap-3">
+              <p className="text-muted-foreground text-sm">
+                This report is older than the structure view. Judge the proof
+                again to see how the parser read it.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={rejudge}
+                disabled={rejudgeAction.busy || !!pending}
+              >
+                Judge again
+              </Button>
+              <Result action={rejudgeAction} />
+            </div>
+          )}
+        </Panel>
+      )}
     </>
   );
 }

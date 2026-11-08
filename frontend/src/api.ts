@@ -357,6 +357,57 @@ export interface ProofReport {
   reason?: string;
   error?: string;
   review?: { by: string; verdict: Verdict; score: number; note: string };
+  // The parse tree; only staff get it.
+  graph?: ProofGraph;
+}
+
+// The proof as the parser read it (engine-cpp/src/proof_parse.cpp).
+// Expressions are S-expressions: "(+ (^ a 2) 1)".
+export type ProofGraphStatement =
+  | { kind: "expr"; expr: string }
+  | { kind: "mem"; expr: string; set: string; negated: boolean }
+  | { kind: "decl"; vars: string[]; set: string | null }
+  | {
+      kind: "chain";
+      any: {
+        terms: string[];
+        links: [number, number, string][];
+        closure: [number, number, string] | null;
+        modulus?: string;
+        member?: string;
+      }[];
+    };
+
+export interface ProofGraph {
+  branches: {
+    id: number;
+    parent: number | null;
+    depth: number;
+    group: number | null;
+    line: number;
+    kind: number; // 0 case, 1 contradiction, 2 base case, 3 inductive step
+    label: string;
+  }[];
+  groups: {
+    id: number;
+    kind: number; // 0 cases, 1 contradiction, 2 induction
+    parent: number;
+    branches: number[];
+    close_line: number | null;
+  }[];
+  claims: {
+    line: number;
+    col: number;
+    role: "assume" | "case" | "derive";
+    branch: number;
+    arrow: boolean;
+    marker?: boolean;
+    math: string;
+    cite: string | null;
+    statement: ProofGraphStatement;
+  }[];
+  qed_line: number | null;
+  errors: { line: number; col: number; message: string }[];
 }
 
 export interface ProofReview {

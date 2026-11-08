@@ -426,6 +426,9 @@ SA="$(field .submission.id)"
 wait_judged dave "$SA"
 has .submission.verdict halmos "AM-GM with a cube root is a HALMOS"
 has '[.submission.details.steps[].tactic] | index("roots") != null' true "the report names the roots tactic"
+has '.submission.details.graph' null "contestants do not get the parse tree"
+req alice GET "/api/v1/submissions/$SA"
+has '.submission.details.graph.claims[0].math' "a + b + c >= 3 root(3, a b c) = 3" "staff get the parse tree of the proof"
 
 echo "== admin panel"
 req alice GET /api/v1/admin/overview
