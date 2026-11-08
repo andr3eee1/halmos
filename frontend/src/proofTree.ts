@@ -5,13 +5,25 @@
 
 import type { ProofGraph, ProofGraphStatement } from "@/api";
 
-export type AstKind = "rel" | "op" | "fn" | "var" | "num" | "logic";
+export type AstKind =
+  | "rel"
+  | "op"
+  | "fn"
+  | "var"
+  | "num"
+  | "logic"
+  // The whole proof: its root, its blocks (cases, contradiction,
+  // induction) and its claims.
+  | "proof"
+  | "block"
+  | "claim";
 
 export interface AstNode {
   label: string; // as displayed
   raw: string; // as the engine wrote it
   kind: AstKind;
   kids: AstNode[];
+  claim?: number; // a claim node: its index in graph.claims
 }
 
 const OPS: Record<string, string> = {
@@ -184,6 +196,54 @@ export function labelWidth(label: string): number {
   return Math.max(28, [...label].length * 7.4 + 18);
 }
 
+const GAP_X = 28;
+const GAP_Y = 8;
+
+// The same tree growing to the right: leaves top to bottom, each parent
+// centered beside its children, each child just past its parent's box.
+// For long proofs, which are many claims tall but few levels deep.
+export function layoutRight(t: AstNode): {
+  root: Placed;
+  width: number;
+  height: number;
+} {
+  const heights = new Map<AstNode, number>();
+  function measure(n: AstNode): number {
+    const kids = n.kids.map(measure);
+    const sum = kids.reduce((a, b) => a + b, 0) + GAP_Y * (kids.length - 1);
+    const h = Math.max(NODE_H, kids.length ? sum : 0);
+    heights.set(n, h);
+    return h;
+  }
+  let right = 0;
+  function place(n: AstNode, top: number, left: number): Placed {
+    const w = labelWidth(n.label);
+    const h = heights.get(n)!;
+    const kidsH =
+      n.kids.reduce((a, k) => a + heights.get(k)!, 0) +
+      GAP_Y * Math.max(0, n.kids.length - 1);
+    let at = top + (h - kidsH) / 2;
+    const kids = n.kids.map((k) => {
+      const p = place(k, at, left + w + GAP_X);
+      at += heights.get(k)! + GAP_Y;
+      return p;
+    });
+    // The proof and its blocks read like an outline, level with their first
+    // child; an expression's node sits in the middle of its operands.
+    const outline = n.kind === "proof" || n.kind === "block";
+    const y = !kids.length
+      ? top + (h - NODE_H) / 2
+      : outline
+        ? kids[0].y
+        : (kids[0].y + kids[kids.length - 1].y) / 2;
+    right = Math.max(right, left + w);
+    return { node: n, x: left + w / 2, y, w, kids };
+  }
+  const height = measure(t);
+  const root = place(t, 0, 0);
+  return { root, width: right, height };
+}
+
 // A tidy layout: leaves left to right, each parent centered over its
 // children, each subtree as wide as its widest level needs.
 export function layout(t: AstNode): {
@@ -252,4 +312,109 @@ export function branchItems(g: ProofGraph, branch: number): OutlineItem[] {
     (a, b) =>
       a.line - b.line || (a.type === b.type ? 0 : a.type === "group" ? 1 : -1),
   );
+}
+
+// ------------------------------------------------------ the whole proof
+
+const CLAIM_CHARS = 30;
+
+// Typed math with its relations and sets as symbols, for one-line labels:
+// "a >= 0", "x in ZZ", "sqrt(2)" read "a ≥ 0", "x ∈ ℤ", "√(2)".
+export function prettyMath(s: string): string {
+  return s
+    .replace(/<=>/g, "⇔")
+    .replace(/=>/g, "⇒")
+    .replace(/>=/g, "≥")
+    .replace(/<=/g, "≤")
+    .replace(/!=/g, "≠")
+    .replace(/\bnotin\b/g, "∉")
+    .replace(/\bin\b/g, "∈")
+    .replace(/\b(NN|ZZ|QQ|RR|CC)\b/g, (m) => SETS[m] ?? m)
+    .replace(/\bsqrt\b/g, "√")
+    .replace(/\bpi\b/g, "π")
+    .replace(/ \* /g, " · ");
+}
+
+function shortened(s: string): string {
+  const cs = [...s];
+  return cs.length > CLAIM_CHARS
+    ? `${cs.slice(0, CLAIM_CHARS - 1).join("")}…`
+    : s;
+}
+
+// The whole proof as one tree: blocks of cases, contradiction and induction,
+// the claims in each, and under each claim (when `expanded` says so) its
+// expression tree. A block with a single branch is one node.
+export function wholeProofTree(
+  g: ProofGraph,
+  expanded: (claim: number) => boolean,
+): AstNode {
+  function branch(id: number): AstNode[] {
+    return branchItems(g, id).map((it) =>
+      it.type === "claim" ? claimNode(it.index) : groupNode(it.id),
+    );
+  }
+  function claimNode(i: number): AstNode {
+    const c = g.claims[i];
+    return {
+      label: shortened(`${c.line}  ${prettyMath(c.math)}`),
+      raw: c.math,
+      kind: "claim",
+      claim: i,
+      kids: expanded(i) ? [statementTree(c.statement)] : [],
+    };
+  }
+  function branchName(b: number): string {
+    const br = g.branches[b];
+    const name = BRANCH_KIND[br.kind] ?? "Branch";
+    return `${name}${br.kind === 0 && br.label ? ` ${br.label}` : ""} · line ${br.line}`;
+  }
+  function groupNode(id: number): AstNode {
+    const gr = g.groups[id];
+    const name = GROUP_KIND[gr.kind] ?? "Group";
+    if (gr.branches.length === 1) {
+      const b = gr.branches[0];
+      return {
+        label: `${name} · line ${g.branches[b].line}`,
+        raw: "block",
+        kind: "block",
+        kids: branch(b),
+      };
+    }
+    return {
+      label: name,
+      raw: "block",
+      kind: "block",
+      kids: gr.branches.map((b) => ({
+        label: branchName(b),
+        raw: "branch",
+        kind: "block" as const,
+        kids: branch(b),
+      })),
+    };
+  }
+  return { label: "Proof", raw: "proof", kind: "proof", kids: branch(0) };
+}
+
+// The claims a claim's step uses, by index: for each line it cites, the
+// last claim on that line written before it.
+export function dependencies(
+  g: ProofGraph,
+  from: Map<number, number[]>,
+): [number, number][] {
+  const edges: [number, number][] = [];
+  for (const [target, lines] of from) {
+    for (const line of lines) {
+      let src = -1;
+      g.claims.forEach((c, i) => {
+        if (c.line === line && i < target) {
+          src = i;
+        }
+      });
+      if (src >= 0) {
+        edges.push([src, target]);
+      }
+    }
+  }
+  return edges;
 }

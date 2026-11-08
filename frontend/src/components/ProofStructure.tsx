@@ -1,7 +1,8 @@
-// For staff: the proof as the parser read it. On the left, an outline of
+// For staff: the proof as the parser read it, two ways. "Whole proof" draws
+// everything as one tree (ProofWhole). "Claim by claim" has an outline of
 // branches (cases, contradiction, induction) and the claims in each, with
-// the status the judge gave them; on the right, the selected claim's
-// expression tree. Built from the report's `graph` (src/proofTree.ts).
+// the status the judge gave them, and the selected claim's expression tree.
+// Built from the report's `graph` (src/proofTree.ts).
 
 import { GitBranch, ListTree } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -9,42 +10,78 @@ import { useMemo, useState } from "react";
 import type { ProofGraph, ProofStep } from "@/api";
 import { Tex } from "@/components/common";
 import { STATUS } from "@/components/ProofReport";
+import { ProofWhole, stepFor } from "@/components/ProofWhole";
+import { Legend, TreeSvg } from "@/components/TreeSvg";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   BRANCH_KIND,
   GROUP_KIND,
-  NODE_H,
   branchItems,
   layout,
   statementTree,
   treeSize,
-  type AstKind,
   type AstNode,
-  type Placed,
 } from "@/proofTree";
 import { typstMathToLatex } from "@/typst";
 
 type Claim = ProofGraph["claims"][number];
 
-// Node colours by kind, from the theme's tier palette (light and dark).
-const KIND: Record<AstKind, { color: string; label: string }> = {
-  rel: { color: "var(--foreground)", label: "relation" },
-  logic: { color: "var(--foreground)", label: "or" },
-  op: { color: "var(--tier-proposition)", label: "operator" },
-  fn: { color: "var(--tier-theorem)", label: "function" },
-  var: { color: "var(--tier-corollary)", label: "variable" },
-  num: { color: "var(--tier-axiom)", label: "number" },
-};
+type View = "whole" | "claims";
 
-function stepFor(c: Claim, steps: ProofStep[] | undefined) {
+export function ProofStructure({
+  graph,
+  steps,
+}: {
+  graph: ProofGraph;
+  steps?: ProofStep[];
+}) {
+  const [view, setView] = useState<View>("whole");
+  if (!graph.claims.length) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        The parser found no math in this proof.
+      </p>
+    );
+  }
+  const views: [View, string][] = [
+    ["whole", "Whole proof"],
+    ["claims", "Claim by claim"],
+  ];
   return (
-    steps?.find((s) => s.line === c.line && s.col === c.col) ??
-    steps?.find((s) => s.line === c.line && s.math === c.math)
+    <div className="grid min-w-0 gap-4">
+      <div
+        role="group"
+        aria-label="Structure view"
+        className="bg-muted inline-flex w-fit rounded-md p-0.5"
+      >
+        {views.map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={view === v}
+            onClick={() => setView(v)}
+            className={cn(
+              "rounded px-3 py-1 text-sm",
+              view === v
+                ? "bg-background font-medium shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === "whole" ? (
+        <ProofWhole graph={graph} steps={steps} />
+      ) : (
+        <ClaimByClaim graph={graph} steps={steps} />
+      )}
+    </div>
   );
 }
 
-export function ProofStructure({
+function ClaimByClaim({
   graph,
   steps,
 }: {
@@ -58,14 +95,6 @@ export function ProofStructure({
     ),
   );
   const claim = graph.claims[selected];
-
-  if (!graph.claims.length) {
-    return (
-      <p className="text-muted-foreground text-sm">
-        The parser found no math in this proof.
-      </p>
-    );
-  }
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -287,97 +316,16 @@ function ClaimTree({ claim, step }: { claim: Claim; step?: ProofStep }) {
   );
 }
 
-function Legend({ tree }: { tree: AstNode }) {
-  const used = new Set<AstKind>();
-  (function walk(n: AstNode) {
-    used.add(n.kind);
-    n.kids.forEach(walk);
-  })(tree);
-  return (
-    <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      {(Object.keys(KIND) as AstKind[])
-        .filter((k) => used.has(k) && k !== "logic")
-        .map((k) => (
-          <li key={k} className="flex items-center gap-1.5">
-            <span
-              className="size-2.5 rounded-sm border"
-              style={{
-                borderColor: KIND[k].color,
-                background: `color-mix(in srgb, ${KIND[k].color} 14%, transparent)`,
-              }}
-            />
-            {KIND[k].label}
-          </li>
-        ))}
-    </ul>
-  );
-}
-
-const PAD = 8;
-
 function AstView({ tree }: { tree: AstNode }) {
   const { root, width, height } = useMemo(() => layout(tree), [tree]);
-  const nodes: Placed[] = [];
-  (function walk(p: Placed) {
-    nodes.push(p);
-    p.kids.forEach(walk);
-  })(root);
   return (
     <div className="bg-muted/20 overflow-x-auto rounded-md border">
-      <svg
-        role="img"
-        aria-label="Expression tree"
-        width={width + 2 * PAD}
-        height={height + 2 * PAD}
-        viewBox={`${-PAD} ${-PAD} ${width + 2 * PAD} ${height + 2 * PAD}`}
-        className="mx-auto block"
-      >
-        <g fill="none" stroke="var(--border)" strokeWidth={1.5}>
-          {nodes.flatMap((p) =>
-            p.kids.map((k, i) => {
-              const y1 = p.y + NODE_H;
-              const y2 = k.y;
-              const mid = (y1 + y2) / 2;
-              return (
-                <path
-                  key={`${p.x},${p.y}-${i}`}
-                  d={`M${p.x},${y1} C${p.x},${mid} ${k.x},${mid} ${k.x},${y2}`}
-                />
-              );
-            }),
-          )}
-        </g>
-        {nodes.map((p, i) => {
-          const k = KIND[p.node.kind];
-          return (
-            <g key={i} transform={`translate(${p.x - p.w / 2},${p.y})`}>
-              <title>
-                {k.label}: {p.node.raw}
-              </title>
-              <rect
-                width={p.w}
-                height={NODE_H}
-                rx={p.node.kind === "var" || p.node.kind === "num" ? 13 : 5}
-                fill={`color-mix(in srgb, ${k.color} 12%, var(--background))`}
-                stroke={k.color}
-                strokeWidth={p.node.kind === "rel" ? 1.6 : 1.1}
-              />
-              <text
-                x={p.w / 2}
-                y={NODE_H / 2}
-                dominantBaseline="central"
-                textAnchor="middle"
-                fill="var(--foreground)"
-                fontFamily="var(--font-mono)"
-                fontSize={12.5}
-                fontWeight={p.node.kind === "rel" ? 600 : 400}
-              >
-                {p.node.label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+      <TreeSvg
+        root={root}
+        width={width}
+        height={height}
+        label="Expression tree"
+      />
     </div>
   );
 }

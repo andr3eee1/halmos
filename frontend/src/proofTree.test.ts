@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { ProofGraph } from "@/api";
 import {
   branchItems,
+  dependencies,
+  layoutRight,
+  prettyMath,
+  wholeProofTree,
   layout,
   membership,
   parseSexpr,
@@ -80,6 +84,90 @@ describe("membership", () => {
     expect(membership(false, "ZZ")).toBe("∈ ℤ");
     expect(membership(true, "QQ")).toBe("∉ ℚ");
     expect(membership(false, "NN*")).toBe("∈ ℕ*");
+  });
+});
+
+describe("prettyMath", () => {
+  it("writes relations and sets as symbols", () => {
+    expect(prettyMath("a >= 0 and b != 1")).toBe("a ≥ 0 and b ≠ 1");
+    expect(prettyMath("x in ZZ, sqrt(2) notin QQ")).toBe("x ∈ ℤ, √(2) ∉ ℚ");
+    expect(prettyMath("x^2 = 4 => x = 2")).toBe("x^2 = 4 ⇒ x = 2");
+  });
+});
+
+describe("wholeProofTree", () => {
+  const g: ProofGraph = {
+    branches: [
+      {
+        id: 0,
+        parent: null,
+        depth: 0,
+        group: null,
+        line: 0,
+        kind: 0,
+        label: "",
+      },
+      { id: 1, parent: 0, depth: 1, group: 0, line: 2, kind: 1, label: "" },
+    ],
+    groups: [{ id: 0, kind: 1, parent: 0, branches: [1], close_line: 3 }],
+    claims: [
+      {
+        line: 1,
+        col: 1,
+        role: "derive",
+        branch: 0,
+        arrow: false,
+        math: "a = 1",
+        cite: null,
+        statement: {
+          kind: "chain",
+          any: [{ terms: ["a", "1"], links: [[0, 1, "="]], closure: null }],
+        },
+      },
+      {
+        line: 2,
+        col: 1,
+        role: "case",
+        branch: 1,
+        arrow: false,
+        math: "b = a",
+        cite: null,
+        statement: {
+          kind: "chain",
+          any: [{ terms: ["b", "a"], links: [[0, 1, "="]], closure: null }],
+        },
+      },
+    ],
+    qed_line: null,
+    errors: [],
+  };
+
+  it("nests blocks and claims, with expressions under the claims", () => {
+    const t = wholeProofTree(g, () => true);
+    expect(t.kind).toBe("proof");
+    expect(t.kids.map((k) => k.kind)).toEqual(["claim", "block"]);
+    expect(t.kids[1].label).toBe("Contradiction · line 2");
+    expect(t.kids[1].kids[0]).toMatchObject({ kind: "claim", claim: 1 });
+    expect(t.kids[0].kids[0].label).toBe("=");
+  });
+
+  it("folds claims", () => {
+    const t = wholeProofTree(g, (i) => i !== 0);
+    expect(t.kids[0].kids).toHaveLength(0);
+  });
+
+  it("lays out to the right, children past their parent", () => {
+    const { root, width, height } = layoutRight(wholeProofTree(g, () => true));
+    const claim = root.kids[0];
+    expect(claim.x - claim.w / 2).toBeGreaterThan(root.x + root.w / 2);
+    expect(root.y).toBe(claim.y);
+    expect(width).toBeGreaterThan(0);
+    expect(height).toBeGreaterThan(0);
+  });
+
+  it("links a step to the claims on the lines it uses", () => {
+    expect(dependencies(g, new Map([[1, [1]]]))).toEqual([[0, 1]]);
+    expect(dependencies(g, new Map([[0, [2]]]))).toEqual([]);
   });
 });
 
