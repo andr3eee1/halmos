@@ -133,6 +133,7 @@ const SYMBOLS: Record<string, string> = {
   ctg: "\\operatorname{ctg}",
   log: "\\log",
   ln: "\\ln",
+  lg: "\\lg",
   exp: "\\exp",
   gcd: "\\gcd",
   lcm: "\\operatorname{lcm}",

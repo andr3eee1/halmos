@@ -99,6 +99,7 @@ enum Tactic {
   T_CLOSURE,
   T_KNOWN,
   T_RATIONAL,
+  T_TELESCOPE,
 };
 
 const char* tactic_text(int t) {
@@ -107,7 +108,7 @@ const char* tactic_text(int t) {
       "divide",   "zero_product", "fact",     "cases",       "contradiction",
       "accepted", "residues",     "write_as", "sum",         "product",
       "squares",  "induction",    "instance", "closure",     "known",
-      "rational"};
+      "rational", "telescoping"};
   return n[t];
 }
 
@@ -391,6 +392,11 @@ struct Checker {
   // squares, x = s^2, with s their root (EvalCtx::sqrts).
   std::set<std::string> sq_vars;
   std::map<std::string, uint64_t> sqrt_vals;
+  // Logarithms (section 4j): positive variables under ln get a value ln x
+  // of their own, variables under exp a value e^v, and e one too.
+  std::set<std::string> log_vars, expfn_vars;
+  bool any_exp = false;
+  std::map<std::string, uint64_t> log_vals, exp_vals;
 
   // ------------------------------------------------------ trigonometry
   //
@@ -783,6 +789,19 @@ struct Checker {
       vals.push_back({v, x, x});
     }
     ctx.sqrts = sqrt_vals.empty() ? nullptr : &sqrt_vals;
+    log_vals.clear();
+    exp_vals.clear();
+    for (auto& v : s.free) {
+      if (log_vars.count(v)) {
+        log_vals[v] = splitmix64(rng) % p;
+      }
+      if (expfn_vars.count(v)) {
+        exp_vals[v] = 1 + splitmix64(rng) % (p - 1);
+      }
+    }
+    ctx.logs = log_vars.empty() ? nullptr : &log_vals;
+    ctx.exps = expfn_vars.empty() ? nullptr : &exp_vals;
+    ctx.euler = any_exp ? 1 + splitmix64(rng) % (p - 1) : 0;
     angle_vals.clear();
     ctx.angles = nullptr;
     ctx.omega = trig_n ? omega_for(p) : 0;
@@ -2212,6 +2231,12 @@ struct Checker {
     } else if (!univ.empty() && instance(b, forms[0], c)) {
       return c;
     }
+    if (forms.size() == 1 && telescoping(b, forms[0], c)) {
+      return c;
+    }
+    if (forms.size() == 1 && sum_rewrite(b, forms[0], line, c)) {
+      return c;
+    }
     // By cases: every case of an exhaustive split under b proves it.
     for (int gid = (int)g.groups.size() - 1; gid >= 0; gid--) {
       const ProofGroup& gr = g.groups[gid];
@@ -2241,6 +2266,167 @@ struct Checker {
       c.cases_note = why;
     }
     return c;
+  }
+
+  // e with every subtree whose canonical text is `target` replaced by
+  // `with`; changed says whether any was.
+  void replace_rec(const Expr& e, int id, const std::string& target,
+                   const Expr& with, Expr& out, int& root, bool& changed) {
+    if (canon_rec(e, id) == target) {
+      int off = (int)out.n.size();
+      for (const Node& x : with.n) {
+        Node y(x.k, x.text, x.kids);
+        for (auto& k : y.kids) {
+          k += off;
+        }
+        out.n.push_back(std::move(y));
+      }
+      root = with.root + off;
+      changed = true;
+      return;
+    }
+    const Node& x = e.n[id];
+    std::vector<int> kids;
+    for (int k : x.kids) {
+      int r;
+      replace_rec(e, k, target, with, out, r, changed);
+      kids.push_back(r);
+    }
+    out.n.push_back(Node(x.k, x.text, kids));
+    root = (int)out.n.size() - 1;
+  }
+
+  Expr replaced(const Expr& e, const std::string& target, const Expr& with,
+                bool& changed) {
+    Expr out;
+    replace_rec(e, e.root, target, with, out, out.root, changed);
+    return out;
+  }
+
+  // A proven closed form "sum ... = F" is a rewrite rule: the claim with
+  // that very sum replaced by F, checked again. So two known sums combine:
+  // "1^3 + ... + n^3 = (1 + ... + n)^2" from both closed forms.
+  bool sum_rewrite(int b, const Form& f, int line, Check& c) {
+    if (rewrite_depth > 0) {
+      return false;
+    }
+    Scope s = scope(b);
+    Form cur = f;
+    std::vector<int> from;
+    bool any = false;
+    for (auto* k : s.facts) {
+      if (k->kind != F_EQ || k->forms.size() != 1) {
+        continue;
+      }
+      for (int side = 0; side < 2; side++) {
+        const Expr& se = *(side == 0 ? k->forms[0].l : k->forms[0].r);
+        const Expr& fe = *(side == 0 ? k->forms[0].r : k->forms[0].l);
+        int sk = se.n[se.root].k;
+        if ((sk != N_SUM && sk != N_PROD) || expr_has(fe, fe.root, sk)) {
+          continue;
+        }
+        std::string target = canon_rec(se, se.root);
+        bool changed = false;
+        Expr l = replaced(*cur.l, target, fe, changed);
+        Expr r = replaced(*cur.r, target, fe, changed);
+        if (changed) {
+          cur = Form{own(l), own(r)};
+          from.push_back(k->line);
+          any = true;
+        }
+      }
+    }
+    if (!any) {
+      return false;
+    }
+    rewrite_depth++;
+    Check cc = verify(b, {cur}, line);
+    rewrite_depth--;
+    if (cc.tactic == T_NONE || cc.tactic == T_DIVIDE) {
+      return false;
+    }
+    c.tactic = T_REWRITE;
+    c.from = from;
+    for (int x : cc.from) {
+      c.from.push_back(x);
+    }
+    return true;
+  }
+
+  int rewrite_depth = 0;
+
+  // a <kind> b as one expression: b's nodes appended after a's.
+  static Expr join(const Expr& a, const Expr& b, int kind) {
+    Expr o = a;
+    int off = (int)o.n.size();
+    for (const Node& x : b.n) {
+      Node y(x.k, x.text, x.kids);
+      for (auto& k : y.kids) {
+        k += off;
+      }
+      o.n.push_back(std::move(y));
+    }
+    o.n.push_back(Node(kind, "", {a.root, b.root + off}));
+    o.root = (int)o.n.size() - 1;
+    return o;
+  }
+
+  // A closed form for a sum or a product (docs/proof-engine.md, 4k):
+  // S(n) = sum_(i=a)^(n+c) f(i) equals F(n) when F(n) - F(n-1) = f(n+c)
+  // identically and F at the first n (a single term) is f(a), for integer
+  // n from there on; for a product, F(n) = F(n-1) f(n+c). That is the
+  // induction, done once. The goal itself stated this way is not a proof.
+  bool telescoping(int b, const Form& f, Check& c) {
+    Fact gf;
+    gf.kind = F_EQ;
+    gf.forms = {f};
+    if (fact_is_goal(gf)) {
+      return false;
+    }
+    for (int side = 0; side < 2; side++) {
+      const Expr& se = *(side == 0 ? f.l : f.r);
+      const Expr& fe = *(side == 0 ? f.r : f.l);
+      const Node& s = se.n[se.root];
+      if ((s.k != N_SUM && s.k != N_PROD) || expr_has(fe, fe.root, N_SUM) ||
+          expr_has(fe, fe.root, N_PROD)) {
+        continue;
+      }
+      bool prod = s.k == N_PROD;
+      Expr lower = expr_sub(se, s.kids[0]);
+      Expr upper = expr_sub(se, s.kids[1]);
+      Rat lo;
+      AngleForm uf;
+      if (expr_rat(lower, {}, lo) != 1 || lo.d != 1 ||
+          !expr_angle(upper, upper.root, uf) || uf.vars.size() != 1 ||
+          uf.vars[0].second.n != 1 || uf.vars[0].second.d != 1 ||
+          uf.pi.n != 0 || uf.c.d != 1) {
+        continue;
+      }
+      const std::string& n = uf.vars[0].first;
+      if (!ints.count(n)) {
+        continue;
+      }
+      int64_t n0 = lo.n - uf.c.n;  // the n with a single term
+      Fact from;
+      from.kind = F_ORD;
+      from.op = R_GE;
+      from.forms = {Form{var_expr(n), num_expr(n0)}};
+      if (!prove_fact(b, from)) {
+        continue;
+      }
+      Expr body = expr_sub(se, s.kids[2]);
+      Expr step = expr_subst(body, {{s.text, &upper}});
+      Expr prev = expr_subst(fe, {{n, lin_comb({{1, var_expr(n)}}, -1, 1)}});
+      Expr rhs = join(prev, step, prod ? N_MUL : N_ADD);
+      Expr base_f = expr_subst(fe, {{n, num_expr(n0)}});
+      Expr base_t = expr_subst(body, {{s.text, num_expr(lo.n)}});
+      if (identically_zero(raw, Term{{Form{&fe, &rhs}}, nullptr}) &&
+          identically_zero(raw, Term{{Form{&base_f, &base_t}}, nullptr})) {
+        c.tactic = T_TELESCOPE;
+        return true;
+      }
+    }
+    return false;
   }
 
   // ----------------------------------------------------- counterexamples
@@ -6915,12 +7101,19 @@ struct Checker {
     // sqrt(ab) = sqrt(a) sqrt(b) needs a, b >= 0: such variables are sampled
     // as squares from here on.
     {
-      std::set<std::string> under;
+      std::set<std::string> under, log_under, exp_under;
       auto scan = [&](const Expr& e) {
         for (size_t id = 0; id < e.n.size(); id++) {
           const Node& x = e.n[id];
           if (x.k == N_CALL && x.text == "sqrt" && !x.kids.empty()) {
             expr_free_vars(e, x.kids.back(), under);
+          } else if (x.k == N_CALL && (x.text == "ln" || x.text == "log")) {
+            for (int k : x.kids) {
+              expr_free_vars(e, k, log_under);
+            }
+          } else if (x.k == N_CALL && x.text == "exp" && !x.kids.empty()) {
+            any_exp = true;
+            expr_free_vars(e, x.kids[0], exp_under);
           }
         }
       };
@@ -6960,6 +7153,24 @@ struct Checker {
         nn.forms = {Form{var_expr(v), zero}};
         if (prove_fact(0, nn)) {
           sq_vars.insert(v);
+        }
+      }
+      // ln x splits only for x > 0: the rule is false for negative x.
+      for (auto& v : log_under) {
+        if (params.count(v)) {
+          continue;
+        }
+        Fact pos;
+        pos.kind = F_ORD;
+        pos.op = R_GT;
+        pos.forms = {Form{var_expr(v), zero}};
+        if (prove_fact(0, pos)) {
+          log_vars.insert(v);
+        }
+      }
+      for (auto& v : exp_under) {
+        if (!params.count(v)) {
+          expfn_vars.insert(v);
         }
       }
     }

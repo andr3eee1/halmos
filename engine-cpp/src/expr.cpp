@@ -110,10 +110,16 @@ static std::string trig_name(const std::string& w) {
   return w;
 }
 
+// ln, lg (base 10), log (natural; log_b for base b) and exp, written with
+// or without parentheses.
+static bool is_log_word(const std::string& w) {
+  return w == "ln" || w == "lg" || w == "log" || w == "exp";
+}
+
 static bool is_func_word(const std::string& w) {
   return w == "frac" || w == "sqrt" || w == "root" || w == "gcd" ||
          w == "lcm" || w == "abs" || w == "binom" || w == "pi" ||
-         is_trig_word(w);
+         is_trig_word(w) || is_log_word(w);
 }
 
 static bool declared(const ParseOpts* o, const std::string& name) {
@@ -215,11 +221,18 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
         i = k + 1;
         continue;
       }
+      // log_2 x, log_(a)(b): a logarithm with its base as a subscript.
+      if (s.compare(i, 4, "log_") == 0 && i + 4 < n) {
+        out.push_back({T_FUNC, "log_", 0, pos});
+        out.push_back({T_OP, "", '_', pos + 3});
+        i += 4;
+        continue;
+      }
       std::string w = word_at(s, i);
       size_t after = skip_space(s, i + w.size());
       if (!w.empty() && is_func_word(w) &&
           ((after < n && s[after] == '(') || w == "sqrt" || w == "pi" ||
-           is_trig_word(w))) {
+           is_trig_word(w) || is_log_word(w))) {
         out.push_back({T_FUNC, w, 0, pos});
         i += w.size();
         continue;
@@ -496,6 +509,68 @@ static bool p_args(PS& p, std::vector<int>& args) {
   return true;
 }
 
+// The argument of a function written like sin x: parenthesized, or the next
+// term up to the next function or operator ("sin 2x cos x").
+static int p_fn_arg(PS& p, const std::string& name) {
+  if (is_op(peek(p), '(')) {
+    std::vector<int> args;
+    if (!p_args(p, args)) {
+      return -1;
+    }
+    if (args.size() != 1) {
+      if (p.i > 0 && is_op(p.t[p.i - 1], ')')) {
+        p.i--;
+      }
+      perr(p, name + " takes one argument");
+      return -1;
+    }
+    return args[0];
+  }
+  int arg = p_atom(p);
+  if (arg < 0) {
+    return -1;
+  }
+  while (peek(p).k == T_IDENT || peek(p).k == T_NUM) {
+    int next = p_atom(p);
+    if (next < 0) {
+      return -1;
+    }
+    arg = mk(p, N_MUL, "", {arg, next});
+  }
+  return arg;
+}
+
+// ln x, lg x, log x, log_b x, exp x. Stored as ln(x), log(b, x), exp(x):
+// lg is log(10, x), and log without a base is the natural logarithm.
+static int p_log(PS& p, const std::string& name) {
+  int base = -1;
+  if (name == "log_") {
+    p.i++;  // '_'
+    base = p_atom(p);
+    if (base < 0) {
+      return -1;
+    }
+  } else if (name == "lg") {
+    base = mk(p, N_NUM, "10", {});
+  }
+  int power = -1;
+  if (is_op(peek(p), '^')) {
+    p.i++;
+    power = p_atom(p);
+    if (power < 0) {
+      return -1;
+    }
+  }
+  int arg = p_fn_arg(p, name == "log_" ? "log" : name);
+  if (arg < 0) {
+    return -1;
+  }
+  int node = name == "exp" ? mk(p, N_CALL, "exp", {arg})
+             : base >= 0   ? mk(p, N_CALL, "log", {base, arg})
+                           : mk(p, N_CALL, "ln", {arg});
+  return power < 0 ? node : mk(p, N_POW, "", {node, power});
+}
+
 // sin x, sin(2x), sin 2x, sin^2 x: the function of the next term, up to the
 // next function or operator.
 static int p_trig(PS& p, const std::string& name) {
@@ -546,6 +621,9 @@ static int p_call(PS& p) {
   }
   if (is_trig_word(name)) {
     return p_trig(p, name);
+  }
+  if (is_log_word(name) || name == "log_") {
+    return p_log(p, name);
   }
   std::vector<int> args;
   if (is_op(peek(p), '(')) {
@@ -2065,8 +2143,280 @@ static bool ev_trig(EC& c, const std::string& f, int kid, uint64_t& out) {
   return true;
 }
 
+bool is_log_call(const std::string& name) {
+  return name == "ln" || name == "log" || name == "exp";
+}
+
+// c * x1^e1 * ... with integer exponents of either sign, for logarithms.
+static bool log_monomial(const Expr& e, int id, Rat& c,
+                         std::map<std::string, int64_t>& ex, int64_t sign,
+                         int depth) {
+  if (depth > 64) {
+    return false;
+  }
+  const Node& x = e.n[id];
+  Rat q;
+  switch (x.k) {
+    case N_NUM:
+      if (expr_rat_at(e, id, {}, q) != 1 || q.n == 0) {
+        return false;
+      }
+      return sign > 0 ? rat_mul(c, q, c) : rat_div(c, q, c);
+    case N_VAR:
+      ex[x.text] += sign;
+      return true;
+    case N_MUL:
+      for (int k : x.kids) {
+        if (!log_monomial(e, k, c, ex, sign, depth + 1)) {
+          return false;
+        }
+      }
+      return true;
+    case N_DIV:
+      return log_monomial(e, x.kids[0], c, ex, sign, depth + 1) &&
+             log_monomial(e, x.kids[1], c, ex, -sign, depth + 1);
+    case N_NEG:
+      return rat_mul(c, Rat{-1, 1}, c) &&
+             log_monomial(e, x.kids[0], c, ex, sign, depth + 1);
+    case N_POW: {
+      Rat k;
+      std::set<std::string> fv;
+      expr_free_vars(e, x.kids[1], fv);
+      if (!fv.empty() || expr_rat_at(e, x.kids[1], {}, k) != 1 || k.d != 1 ||
+          k.n < -16 || k.n > 16) {
+        return false;
+      }
+      for (int64_t i = 0; i < (k.n < 0 ? -k.n : k.n); i++) {
+        if (!log_monomial(e, x.kids[0], c, ex, k.n < 0 ? -sign : sign,
+                          depth + 1)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+// ln of a positive rational constant: the sum of its primes' logs.
+static bool ln_const(EC& c, Rat q, uint64_t& out) {
+  if (q.n <= 0) {
+    return false;
+  }
+  static const uint64_t tag = hstr("ln-prime");
+  uint64_t acc = 0;
+  for (int side = 0; side < 2; side++) {
+    uint64_t n = (uint64_t)(side == 0 ? q.n : q.d);
+    for (uint64_t d = 2; d * d <= n; d++) {
+      if (d > 1000000) {
+        return false;
+      }
+      while (n % d == 0) {
+        n /= d;
+        uint64_t l = hcomb(hcomb(salt_of(c), tag), d) % c.p;
+        acc = side == 0 ? madd(acc, l, c.p) : msub(acc, l, c.p);
+      }
+    }
+    if (n > 1) {
+      uint64_t l = hcomb(hcomb(salt_of(c), tag), n) % c.p;
+      acc = side == 0 ? madd(acc, l, c.p) : msub(acc, l, c.p);
+    }
+  }
+  out = acc;
+  return true;
+}
+
+// ln of a monomial in positive variables, or false.
+static bool ln_monomial(EC& c, int kid, uint64_t& out) {
+  if (!c.ctx) {
+    return false;
+  }
+  Rat k{1, 1};
+  std::map<std::string, int64_t> ex;
+  if (!log_monomial(*c.e, kid, k, ex, 1, 0) || k.n <= 0) {
+    return false;
+  }
+  uint64_t acc;
+  if (!ln_const(c, k, acc)) {
+    return false;
+  }
+  for (auto& ve : ex) {
+    if (!c.ctx->logs) {
+      return false;
+    }
+    auto it = c.ctx->logs->find(ve.first);
+    if (it == c.ctx->logs->end()) {
+      return false;
+    }
+    uint64_t t = mmul(it->second, mred(ve.second, c.p), c.p);
+    acc = madd(acc, t, c.p);
+  }
+  out = acc;
+  return true;
+}
+
+static bool ev_ln(EC& c, int kid, uint64_t& out) {
+  const Node& a = c.e->n[kid];
+  // ln(exp A) = A.
+  if (a.k == N_CALL && a.text == "exp" && a.kids.size() == 1) {
+    return ev(c, a.kids[0], out);
+  }
+  if (ln_monomial(c, kid, out)) {
+    return true;
+  }
+  uint64_t v;
+  if (!ev(c, kid, v)) {
+    return false;
+  }
+  if (c.degenerate || v == 0) {
+    c.degenerate = true;
+    out = 0;
+    return true;
+  }
+  static const uint64_t tag = hstr("ln");
+  out = hcomb(hcomb(salt_of(c), tag), v) % c.p;
+  return true;
+}
+
+// exp of a combination of variables, ln's of positive monomials and
+// integers, scaled by s; false when the argument is not one.
+static bool exp_rec(EC& c, int id, Rat s, uint64_t& acc, int depth) {
+  if (depth > 64) {
+    return false;
+  }
+  const Node& x = c.e->n[id];
+  const uint64_t p = c.p;
+  auto power = [&](uint64_t b, Rat k) {
+    if (k.d != 1 || b % p == 0) {
+      return false;
+    }
+    uint64_t base = k.n < 0 ? minv(b % p, p) : b % p;
+    acc = mmul(acc, mpow(base, (uint64_t)(k.n < 0 ? -k.n : k.n), p), p);
+    return true;
+  };
+  auto constant = [&](int k, Rat& q) {
+    std::set<std::string> fv;
+    expr_free_vars(*c.e, k, fv);
+    return fv.empty() && !expr_has(*c.e, k, N_CALL) &&
+           expr_rat_at(*c.e, k, {}, q) == 1;
+  };
+  Rat q, t;
+  switch (x.k) {
+    case N_NUM:
+      return c.ctx->euler && expr_rat_at(*c.e, id, {}, q) == 1 &&
+             rat_mul(q, s, t) && power(c.ctx->euler, t);
+    case N_VAR: {
+      if (!c.ctx->exps) {
+        return false;
+      }
+      auto it = c.ctx->exps->find(x.text);
+      return it != c.ctx->exps->end() && power(it->second, s);
+    }
+    case N_CALL: {
+      if (x.text != "ln" || x.kids.size() != 1 || !c.ctx->logs) {
+        return false;
+      }
+      // exp(k ln m) = m^k for a positive monomial m.
+      Rat k{1, 1};
+      std::map<std::string, int64_t> ex;
+      if (!log_monomial(*c.e, x.kids[0], k, ex, 1, 0) || k.n <= 0) {
+        return false;
+      }
+      for (auto& ve : ex) {
+        if (!c.ctx->logs->count(ve.first)) {
+          return false;
+        }
+      }
+      uint64_t m;
+      if (!ev(c, x.kids[0], m)) {
+        return false;
+      }
+      return power(m, s);
+    }
+    case N_ADD:
+    case N_SUB: {
+      Rat s2 = x.k == N_SUB ? Rat{-s.n, s.d} : s;
+      for (size_t k = 0; k < x.kids.size(); k++) {
+        if (!exp_rec(c, x.kids[k], k == 0 ? s : s2, acc, depth + 1)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    case N_NEG:
+      return exp_rec(c, x.kids[0], Rat{-s.n, s.d}, acc, depth + 1);
+    case N_MUL: {
+      int rest = -1;
+      t = s;
+      for (int k : x.kids) {
+        if (constant(k, q)) {
+          if (!rat_mul(t, q, t)) {
+            return false;
+          }
+        } else if (rest < 0) {
+          rest = k;
+        } else {
+          return false;
+        }
+      }
+      if (rest < 0) {
+        return c.ctx->euler && power(c.ctx->euler, t);
+      }
+      return exp_rec(c, rest, t, acc, depth + 1);
+    }
+    case N_DIV:
+      return constant(x.kids[1], q) && q.n != 0 && rat_div(s, q, t) &&
+             exp_rec(c, x.kids[0], t, acc, depth + 1);
+    default:
+      return false;
+  }
+}
+
+static bool ev_expfn(EC& c, int kid, uint64_t& out) {
+  uint64_t acc = 1;
+  if (c.ctx && exp_rec(c, kid, Rat{1, 1}, acc, 0)) {
+    out = acc;
+    return true;
+  }
+  uint64_t v;
+  if (!ev(c, kid, v)) {
+    return false;
+  }
+  if (c.degenerate) {
+    out = 0;
+    return true;
+  }
+  static const uint64_t tag = hstr("exp");
+  out = hcomb(hcomb(salt_of(c), tag), v) % c.p;
+  if (out == 0) {
+    out = 1;
+  }
+  return true;
+}
+
 static bool ev_call(EC& c, int id, uint64_t& out) {
   const Node& x = c.e->n[id];
+  if (x.text == "ln" && x.kids.size() == 1) {
+    return ev_ln(c, x.kids[0], out);
+  }
+  if (x.text == "exp" && x.kids.size() == 1) {
+    return ev_expfn(c, x.kids[0], out);
+  }
+  if (x.text == "log" && x.kids.size() == 2) {
+    // log_b x = ln x / ln b; base 1 is undefined.
+    uint64_t lb, lx;
+    if (!ev_ln(c, x.kids[0], lb) || !ev_ln(c, x.kids[1], lx)) {
+      return false;
+    }
+    if (c.degenerate || lb == 0) {
+      c.degenerate = true;
+      out = 0;
+      return true;
+    }
+    out = mmul(lx, minv(lb, c.p), c.p);
+    return true;
+  }
   if (x.text == "pi" && x.kids.empty()) {
     // pi as a number: a value of its own, the same everywhere at a point.
     static const uint64_t tag = hstr("pi");

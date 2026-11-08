@@ -645,6 +645,14 @@ function ProofGuide() {
               <code className="font-mono">$A + B + C = pi$</code>.
             </li>
             <li>
+              Logarithms: <code className="font-mono">ln</code>,{" "}
+              <code className="font-mono">lg</code>,{" "}
+              <code className="font-mono">$log_2 8$</code>,{" "}
+              <code className="font-mono">exp</code>; give{" "}
+              <code className="font-mono">$x &gt; 0$</code> before using{" "}
+              <code className="font-mono">$ln(x y) = ln x + ln y$</code>.
+            </li>
+            <li>
               Existence: name the numbers, then show they work: “Take{" "}
               <code className="font-mono">$a = 1$</code> and{" "}
               <code className="font-mono">$b = 2$</code>. Then{" "}

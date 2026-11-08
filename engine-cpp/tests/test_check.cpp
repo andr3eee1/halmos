@@ -191,6 +191,99 @@ void test_trig() {
   CHECK_EQ(steps.o.verdict, std::string("halmos"));
 }
 
+// Logarithms and exp (docs/proof-engine.md, 4j).
+void test_logs() {
+  struct Case {
+    std::vector<std::string> hyps;
+    const char* claim;
+  };
+
+  std::vector<Case> good = {
+      {{"a > 0", "b > 0"}, "ln(a b) = ln a + ln b"},
+      {{"a > 0", "b > 0"}, "ln(a/b) = ln a - ln b"},
+      {{"a > 0"}, "ln(a^3) = 3 ln a"},
+      {{}, "log_2 8 = 3"},
+      {{}, "lg 1000 = 3"},
+      {{}, "log_4 2 = 1/2"},
+      {{"a > 0", "b > 0", "a != 1", "b != 1"}, "log_a b * log_b a = 1"},
+      {{"a > 0", "b > 0", "a != 1"}, "log_a b = ln b / ln a"},
+      {{"a > 0", "b > 0", "a != 1"}, "log_(a^2) b = (log_a b)/2"},
+      {{"x > 0"}, "exp(ln x) = x"},
+      {{"x > 0"}, "exp(2 ln x) = x^2"},
+      {{}, "exp(x + y) = exp(x) exp(y)"},
+      {{}, "ln(exp(x)) = x"},
+  };
+  for (auto& c : good) {
+    Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.claim);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "log identity not verified: %s\n", c.claim);
+      CHECK(false);
+    }
+  }
+  // False without positivity, or simply false: never verified.
+  std::vector<Case> bad = {
+      {{}, "ln(a b) = ln a + ln b"},
+      {{}, "ln(x^2) = 2 ln x"},
+      {{}, "ln(x + 1) = ln x + 1"},
+      {{"a > 0", "b > 0"}, "ln(a + b) = ln a + ln b"},
+      {{}, "log_2 8 = 4"},
+  };
+  for (auto& c : bad) {
+    Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.claim);
+    if (r.has("\"status\":\"ok\"")) {
+      fprintf(stderr, "log claim wrongly verified: %s\n", c.claim);
+      CHECK(false);
+    }
+  }
+  // A proof in steps.
+  Run steps = check(
+      "Then $log_a (b c) = ln(b c) / ln a = (ln b + ln c) / ln a$.\n"
+      "So $log_a (b c) = log_a b + log_a c$.\n",
+      {"a > 0", "b > 0", "c > 0", "a != 1"}, "log_a (b c) = log_a b + log_a c");
+  CHECK_EQ(steps.o.verdict, std::string("halmos"));
+}
+
+// Closed forms of sums and products, checked by telescoping (4k).
+void test_sums() {
+  struct Case {
+    const char* claim;
+  };
+
+  const char* known[] = {
+      "sum_(i=1)^n i^2 = n(n+1)(2n+1)/6",
+      "sum_(i=1)^n i^3 = (n(n+1)/2)^2",
+      "sum_(i=0)^(n-1) 2^i = 2^n - 1",
+      "sum_(i=1)^n 1/(i(i+1)) = 1 - 1/(n+1)",
+      "prod_(i=1)^n (1 + 1/i) = n + 1",
+      "1 + 3 + ... + (2n - 1) = n^2",
+  };
+  for (const char* k : known) {
+    ProofSpec s = make_spec({"n >= 1"}, "n >= 0", true);
+    Run r = spec_run(std::string("Then $") + k + "$.\n", s);
+    if (!r.has("\"tactic\":\"telescoping\"")) {
+      fprintf(stderr, "closed form not verified: %s\n", k);
+      CHECK(false);
+    }
+  }
+  // A false closed form is wrong, with a counterexample.
+  ProofSpec s = make_spec({"n >= 1"}, "n >= 0", true);
+  CHECK_EQ(spec_run("Then $sum_(i=1)^n i^2 = n^3/3$.\n", s).o.verdict,
+           std::string("wrong_answer"));
+  // The goal itself, stated as a known formula, is not a proof.
+  Run g = spec_run("Then $1 + 2 + ... + n = n(n+1)/2$.\n",
+                   make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2", true));
+  CHECK(g.o.review);
+  // Known closed forms combine by rewriting: Nicomachus' theorem.
+  Run nic = spec_run(
+      "We know $1 + 2 + ... + n = n(n+1)/2$.\n"
+      "Also $1^3 + 2^3 + ... + n^3 = (n(n+1)/2)^2$.\n"
+      "Hence $1^3 + 2^3 + ... + n^3 = (1 + 2 + ... + n)^2$.\n",
+      make_spec({"n >= 1"}, "1^3 + 2^3 + ... + n^3 = (1 + 2 + ... + n)^2",
+                true));
+  CHECK_EQ(nic.o.verdict, std::string("halmos"));
+  CHECK(nic.has("\"tactic\":\"rewrite\",\"from\":[1,2]"));
+}
+
 // Existence claims: the proof names witnesses of the right kind and states
 // the property.
 void test_existence() {
@@ -1328,6 +1421,10 @@ std::string inferred(const std::string& statement) {
 }
 
 void test_statement_goals() {
+  // Logarithms too.
+  CHECK_EQ(inferred("Prove that $log_2 8 = 3$."),
+           std::string("{\"goal\":\"log_2 8 = 3\",\"hypotheses\":[],"
+                       "\"domain\":\"real\"}"));
   // Trigonometry is modelled, so trig statements are read.
   CHECK_EQ(inferred("Prove that $sin 3x = 3 sin x - 4 sin^3 x$."),
            std::string("{\"goal\":\"sin 3x = 3 sin x - 4 sin^3 x\","
@@ -1417,6 +1514,8 @@ void test_check() {
   test_variable_roots();
   test_existence();
   test_trig();
+  test_logs();
+  test_sums();
   test_statement_goals();
   test_irrational();
   test_not_equal();

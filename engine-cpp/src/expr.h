@@ -154,6 +154,15 @@ struct EvalCtx {
   // sqrt 3 = z12 + 1/z12, sqrt 5 = 1 + 2 (z5 + 1/z5)), so that
   // sin(pi/4) = sqrt(2)/2 holds with the right sign.
   const std::map<uint64_t, uint64_t>* const_roots = nullptr;
+  // Logarithms (docs/proof-engine.md, section 4j): ln of a monomial
+  // c * x1^e1 * ... in variables known to be positive is
+  // e1 ln x1 + ... + ln c, with ln x from logs and ln of each prime of c a
+  // value of its own; exp of a combination of variables, ln's and integers
+  // is the matching product, with e^v from exps and e from euler. Anything
+  // else is a value of an arbitrary function.
+  const std::map<std::string, uint64_t>* logs = nullptr;
+  const std::map<std::string, uint64_t>* exps = nullptr;
+  uint64_t euler = 0;
 };
 
 // sum c_v v + r pi + s, with rational coefficients: sin(2x - pi/3).
@@ -168,6 +177,8 @@ struct AngleForm {
 bool expr_angle(const Expr& e, int id, AngleForm& out);
 // sin, cos, tan, cot, sec, csc.
 bool is_trig_call(const std::string& name);
+// ln, log (with its base first), exp.
+bool is_log_call(const std::string& name);
 
 const int EXPR_MAX_LEN = 4096;
 const int EXPR_MAX_NODES = 4096;
