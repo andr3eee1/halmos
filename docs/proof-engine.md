@@ -25,11 +25,12 @@ Decisions already made:
 Added after v1: number theory (congruences and divisibility over the
 integers, section 4b), inequalities (4c), roots, rationals and sums (4d),
 proofs by contradiction (4e), functional equations and recurrences (4f),
-induction (4g), existence claims (4h) and trigonometry (4i).
+induction (4g), existence claims (4h), trigonometry (4i) and logarithms
+(4j), and closed forms of sums (4k).
 
 Still out of scope (each of these goes to human review): geometry,
-logarithms, combinatorics, OCR of photos, hacking. Photo-only proofs wait
-for a reviewer.
+counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
+reviewer.
 
 ---
 
@@ -555,9 +556,61 @@ A false trigonometric step has no exact counterexample yet, so it goes to
 review rather than being marked wrong. Inequalities with trigonometric
 functions go to review too.
 
-**Still out of scope:** geometry, logarithms, combinatorics (pigeonhole,
-counting), existence proved without an explicit witness, trigonometric
-equations solved for their angles, and trigonometric inequalities.
+## 4j. Logarithms
+
+`ln x`, `log x` (natural), `lg x` (base 10), `log_b x` (`log_2 8`,
+`log_(a)(b c)`), `exp(x)` and powers (`ln^2 x`) are part of the grammar.
+
+**ln as a homomorphism on monomials.** A positive variable under a
+logarithm gets a value ln x of its own at each point, and each prime has a
+value ln p. The logarithm of a monomial c·x1^e1·… in such variables, with
+c > 0, is e1·ln x1 + … + ln c, ln c being the sum of its primes' values. So
+`ln(ab) = ln a + ln b`, `ln(a/b) = ln a − ln b`, `ln(a^3) = 3 ln a`,
+`log_2 8 = 3`, `lg 1000 = 3`, `log_a b · log_b a = 1` and
+`log_(a^2) b = (log_a b)/2` hold exactly; `log_b x = ln x / ln b`, and base 1
+is undefined.
+
+**exp as a homomorphism on sums.** Each variable under exp has a value e^v,
+and e one of its own. exp of a combination of variables, logarithms of
+positive monomials and integers, with integer weights, is the matching
+product: `exp(x + y) = exp(x)·exp(y)`, `exp(ln x) = x`, `exp(2 ln x) = x^2`;
+and `ln(exp A) = A`.
+
+**Soundness.** A variable counts as positive only when the hypotheses give
+it (`x > 0`): without that, `ln(x^2) = 2 ln x` is false (x = −1) and is not
+proved. Any other argument (`ln(x + 1)`, `ln(a + b)`) is a value of an
+arbitrary function, so nothing is assumed about it. The variables' own
+values are independent of their logarithms, so a step that needs both
+(solving `log_2 x = 3` for x) goes to review, as do inequalities with
+logarithms and false logarithmic steps.
+
+## 4k. Closed forms of sums
+
+A step `sum_(i=a)^(n+c) f(i) = F(n)` (or an ellipsis `1 + 3 + ... + (2n-1)
+= n^2`, or a product) with n an integer is checked by telescoping, tactic
+`telescoping`:
+
+- F(n) − F(n−1) = f(n + c) identically (for a product, F(n) = F(n−1)·f(n+c));
+- F at the first n, where the sum has one term, equals f(a);
+- the facts give n at least that first value.
+
+That is the induction done once, so sums of squares and cubes, geometric
+series, telescoping fractions and products check in one step. A false
+closed form is wrong, with a counterexample from exact sums. Following the
+olympiad rule, the goal itself stated as a known formula is not a proof and
+goes to review; a known formula used on the way is fine.
+
+A proven closed form is then a rewrite rule: a later claim with that very
+sum replaced by its closed form is checked again (tactic `rewrite`, citing
+the lines), so `1^3 + ... + n^3 = (1 + ... + n)^2` follows from the two
+known sums.
+
+**Still out of scope:** geometry, counting arguments (pigeonhole, double
+counting, bijections), sums that do not telescope to a closed form in one
+step (binomial identities over k with n inside the summand),
+existence proved without an explicit witness, trigonometric and
+logarithmic equations solved for their unknown, and inequalities with
+trigonometric or logarithmic functions.
 
 ## 5. Problem setup
 
@@ -614,8 +667,8 @@ The rules:
   "find", "determine", "compute", other existence statements, uniqueness,
   "infinitely many",
   primes, functions, sequences, polynomials, geometry, sets, limits,
-  extrema, and math using log, exp, max, min, floor and the like
-  (trigonometric statements are read, section 4i).
+  extrema, and math using max, min, floor and the like (trigonometric and
+  logarithmic statements are read, sections 4i and 4j).
 
 The report carries the reading as `spec_from_statement` (goal, hypotheses,
 domain), and the submission page shows it above the lines. A setup made on

@@ -88,6 +88,8 @@ export function tacticText(s: ProofStep): string {
   switch (s.tactic) {
     case "identity":
       return "identity";
+    case "telescoping":
+      return "a known sum: each term is the difference of the closed form";
     case "rewrite":
       return `rewrites ${src}`;
     case "combination":

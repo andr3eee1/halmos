@@ -398,6 +398,15 @@ STR="$(field .submission.id)"
 wait_judged bob "$STR"
 has .submission.verdict halmos "a trigonometric identity proved in steps is a HALMOS"
 
+PL="e2e-$RUN-log"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PL" '{slug: $s, title: "Logarithms", statement_typst: "Let $a, b, c$ be positive real numbers with $a != 1$. Prove that $log_a (b c) = log_a b + log_a c$.", kind: "proof", is_public: true}')"
+code 201 "admin creates a logarithm problem with no proof setup"
+LOGS=$'Then $log_a (b c) = ln(b c) / ln a = (ln b + ln c) / ln a$.\nSo $log_a (b c) = log_a b + log_a c$.'
+submit bob "$(jq -nc --arg p "$PL" --arg t "$LOGS" '{problem: $p, kind: "proof", payload: $t}')"
+SL="$(field .submission.id)"
+wait_judged bob "$SL"
+has .submission.verdict halmos "a logarithm identity proved in steps is a HALMOS"
+
 echo "== admin panel"
 req alice GET /api/v1/admin/overview
 code 200 "admin opens the overview"
