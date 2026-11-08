@@ -825,6 +825,13 @@ checks and `x = 4` is wrong.
   n^2 + 1 is 2), `n + 1 | 2` and `n + 1 | 4` check, and `n + 1 | 1` is
   wrong at n = 1.
 
+A disjunction claim that keeps some alternatives of a known disjunction
+holds when each one it leaves out contradicts the facts: from the
+divisors of 6 with a b = 6 and 0 < a < b, `a = 1 or a = 2` checks (a = 3
+gives b = 2 < a), and so does the factor-pair "find all" built on it. A
+goal is also met through definitions: `d = 1` with d = gcd(n, n + 1)
+states gcd(n, n + 1) = 1.
+
 Together with 4o this settles the usual integer "find all": "Find all
 integers n such that n + 1 divides n^2 + 1" with `n + 1 | 2`, then the
 four values of n + 1, then `n = -3 or n = -2 or n = 0 or n = 1`, each

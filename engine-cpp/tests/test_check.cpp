@@ -411,6 +411,27 @@ void test_nt_more() {
          {"x^2 + y^2 = 3"}, "0 = 1")
           .o.verdict,
       std::string("halmos"));
+  // Factor pairs: the divisors of 6, the ones a < b leaves.
+  ProofSpec pairs = make_spec({"a b = 6", "a > 0", "b > 0", "a < b"}, "", true);
+  pairs.goal = "";
+  pairs.find = {"a", "b"};
+  Run fp = spec_run(
+      "Since $a b = 6$, $a | 6$, so $a = 1$ or $a = 2$.\n"
+      "Case 1: $a = 1$. Then $b = 6$.\n"
+      "Case 2: $a = 2$. Then $b = 3$.\n",
+      pairs);
+  CHECK_EQ(fp.o.verdict, std::string("halmos"));
+  CHECK(fp.has("\"answer\":\"a = 1, b = 6 or a = 2, b = 3\""));
+  CHECK_EQ(
+      spec_run("Since $a b = 6$, $a | 6$, so $a = 1$.\nThen $b = 6$.\n", pairs)
+          .o.verdict,
+      std::string("wrong_answer"));
+  // The goal through a definition: d = 1 with d = gcd(n, n + 1).
+  CHECK_EQ(nt("Let $d = gcd(n, n + 1)$. Then $d | n$ and $d | n + 1$, so "
+              "$d | 1$. Since $d >= 0$, $d = 1$.\n",
+              {"n >= 1"}, "gcd(n, n + 1) = 1")
+               .o.verdict,
+           std::string("halmos"));
   // An equation holds modulo anything: a b = 6 gives a | 6.
   CHECK_EQ(nt("Since $a b = 6$, $a | 6$.\n", {"a b = 6"}, "a | 6").o.verdict,
            std::string("halmos"));
