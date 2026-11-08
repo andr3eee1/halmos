@@ -246,6 +246,47 @@ void test_logs() {
 // Inequalities and equations with roots (4c): variables under roots of
 // monomials become powers of their roots, other square roots are squared
 // away, and an equation with a root is raised to its power.
+// Logarithm and exponential equations give their inverse (4j); |x| is
+// squared away like a root (4c).
+void test_log_abs() {
+  CHECK_EQ(check("Since $log_2 x = 3$, $x = 2^3 = 8$.\n",
+                 {"x > 0", "log_2 x = 3"}, "x = 8")
+               .o.verdict,
+           std::string("halmos"));
+  Run nine = check("Since $log_2 x = 3$, $x = 9$.\n", {"x > 0", "log_2 x = 3"},
+                   "x = 9");
+  CHECK_EQ(nine.o.verdict, std::string("wrong_answer"));
+  CHECK(nine.has("\"x\":\"8\""));
+  CHECK_EQ(check("Then $log_3 x = 2$, so $x = 3^2 = 9$.\n",
+                 {"x > 0", "log_3 x + 1 = 3"}, "x = 9")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(check("Since $ln x = 0$, $x = 1$.\n", {"x > 0", "ln x = 0"}, "x = 1")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(
+      check("Since $exp(a) = 1$, $a = ln 1 = 0$.\n", {"exp(a) = 1"}, "a = 0")
+          .o.verdict,
+      std::string("halmos"));
+  CHECK_EQ(
+      check("Then $x = y$.\n", {"x > 0", "y > 0", "log_2 x = log_2 y"}, "x = y")
+          .o.verdict,
+      std::string("halmos"));
+  // Triangle inequalities.
+  CHECK_EQ(check("Then $abs(a + b) <= abs(a) + abs(b)$.\n", {},
+                 "abs(a + b) <= abs(a) + abs(b)")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(check("Then $abs(a - b) >= abs(a) - abs(b)$.\n", {},
+                 "abs(a - b) >= abs(a) - abs(b)")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(check("Then $abs(a + b) <= abs(a) + abs(b) - 1$.\n", {},
+                 "abs(a + b) <= abs(a) + abs(b) - 1")
+               .o.verdict,
+           std::string("wrong_answer"));
+}
+
 void test_roots() {
   std::vector<std::string> p2 = {"a > 0", "b > 0"};
   std::vector<std::string> p3 = {"a > 0", "b > 0", "c > 0"};
@@ -1677,6 +1718,7 @@ void test_check() {
   test_complex();
   test_elementary_bounds();
   test_roots();
+  test_log_abs();
   test_statement_goals();
   test_irrational();
   test_not_equal();

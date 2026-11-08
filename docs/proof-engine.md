@@ -323,7 +323,10 @@ written, with `sqrt(x)` and `root(k, x)` (k up to 6):
   t = A + C·v (powers of v reduced by v² = R), t ≥ 0 follows from A ≥ 0 and
   A² − R·C² ≥ 0, or from C·v ≥ 0 and R·C² − A² ≥ 0. Each part may be squared
   again, so `sqrt(a) + sqrt(b) <= sqrt(2(a + b))`, `sqrt((a^2 + b^2)/2) >=
-  (a + b)/2` and `sqrt(2) + sqrt(3) < sqrt(10)` check.
+  (a + b)/2` and `sqrt(2) + sqrt(3) < sqrt(10)` check. Absolute values are
+  square roots too (|x|² = x²): the triangle inequality `abs(a + b) <=
+  abs(a) + abs(b)` and `abs(a - b) >= abs(a) - abs(b)` check; with three
+  terms, write it in two steps.
 - *Positive factors:* a monomial common to every term, with positive
   variables, is divided out: GM-HM, `sqrt(ab) >= 2ab/(a + b)`, is
   st(s − t)² ≥ 0, so (s − t)² ≥ 0.
@@ -621,9 +624,13 @@ and `ln(exp A) = A`.
 it (`x > 0`): without that, `ln(x^2) = 2 ln x` is false (x = −1) and is not
 proved. Any other argument (`ln(x + 1)`, `ln(a + b)`) is a value of an
 arbitrary function, so nothing is assumed about it. The variables' own
-values are independent of their logarithms, so a step that needs both
-(solving `log_2 x = 3` for x) goes to review, as do inequalities with
-logarithms (exp, though, is known to be positive). Exact values: `log_b x` is computed when x is a rational power
+values are independent of their logarithms, except as the proof's own
+equations tie them: an equation with a logarithm or exponential on one
+side also gives its inverse, wherever that side is defined. `log_b E = R`
+gives `E = b^R`, `ln E = R` gives `E = exp(R)`, `exp(A) = R` gives
+`A = ln R`, and `log_b E = log_b F` gives `E = F`. So `log_2 x = 3`, then
+`x = 2^3 = 8` checks, and `x = 9` is wrong at x = 8. Inequalities with
+logarithms go to review (exp, though, is known to be positive). Exact values: `log_b x` is computed when x is a rational power
 of b (`log_4 2 = 1/2`, `log_2 2^n = n`), `ln 1 = 0` and `exp 0 = 1`, so a
 false step such as `log_2 8 = 4` is wrong, with the values shown.
 
