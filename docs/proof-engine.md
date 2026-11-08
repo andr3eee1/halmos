@@ -604,6 +604,15 @@ arithmetic). So the exact search refutes a false step with a real point:
 An angle that is also used as a number has no such point, and the step goes
 to review.
 
+**Equations on an interval.** From `sin x = s` (or cos, tan) with x
+bounded by numbers on both sides (`0 <= x < 2 pi`), a claim
+`x = c1 or x = c2 ...` checks when it lists exactly the solutions in the
+interval, computed numerically (tactic `numeric`): `x = pi/6 or
+x = 5 pi/6` for sin x = 1/2 on [0, 2π). With 4o this settles such "find
+all" problems; a listed value that is not a solution is wrong, and a
+missing one goes to review. Equations with x unbounded (x = π/6 + 2kπ)
+are not checked yet.
+
 **Inequalities.** For each sine and cosine in an inequality the prover knows
 −1 ≤ sin A ≤ 1, −1 ≤ cos A ≤ 1 and sin²A + cos²A = 1 (true for every real
 A), and exp A > 0. So `2 sin x cos x <= 1` (a square plus the identity),
