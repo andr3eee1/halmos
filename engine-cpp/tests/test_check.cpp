@@ -632,6 +632,20 @@ void test_find_all() {
                     find({"abs(x) = 2"}))
                .o.verdict,
            std::string("halmos"));
+  // No solution: the proof makes the conditions contradictory.
+  CHECK_EQ(spec_run("Since $x^2 >= 0$, $x^2 + 1 >= 1 > 0$, a contradiction. So "
+                    "the equation has no real solution.\n",
+                    find({"x^2 + 1 = 0"}))
+               .o.verdict,
+           std::string("halmos"));
+  Run none =
+      spec_run("The equation has no real solution.\n", find({"x^2 - 1 = 0"}));
+  CHECK_EQ(none.o.verdict, std::string("wrong_answer"));
+  CHECK(none.has("\"x\":\"1\""));
+  CHECK_EQ(
+      spec_run("The equation has no real solution.\n", find({"x^2 + 1 = 0"}))
+          .o.verdict,
+      std::string("unproven_goal"));
   // Statements.
   CHECK_EQ(inferred_spec("Find all real numbers $x$ such that "
                          "$x^2 - 5x + 6 = 0$."),

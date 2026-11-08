@@ -792,6 +792,11 @@ $x$ pentru care …", "Rezolvați ecuația …".
   branch must derive its values, and each tuple is checked; one that
   fails a condition is wrong. One unknown works the same way (|x| = 2 by
   the sign of x gives x = 2 or x = −2).
+- **No solution**: a proof that says so ("no (real) solution", "nu are
+  soluții", "nu există", "empty set") and has no answer claim must make
+  the conditions contradictory at its top level (the goal becomes 0 = 1).
+  If the conditions have a solution at a small point, the answer is wrong
+  there (x^2 = 1, "no solution": wrong at x = 1).
 - A proof that states no answer of this form goes to review.
 - The report shows the answer and whether every value was checked.
 
