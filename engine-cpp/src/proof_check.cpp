@@ -9170,6 +9170,22 @@ struct Checker {
   std::vector<std::pair<std::string, const Expr*>> find_tuple;
 
   // The answer claim: the last one that sets the unknown to constants.
+  // "There is no solution": the answer is the empty set (4o).
+  bool find_none = false;
+
+  bool says_no_solution() {
+    std::string t = proof_fold_prose(in.text);
+    for (const char* p :
+         {"no solution", "no real solution", "no integer solution", "no such",
+          "has no solutions", "nu are solutii", "nu are solutie", "nu exista",
+          "nicio solutie", "niciun", "empty set", "multimea vida"}) {
+      if (t.find(p) != std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // A system: for each unknown, the last claim that sets it (alone, or in
   // a chain with other unknowns) to a number.
   // Answers given by cases: the last case split at the top level of the
@@ -9946,11 +9962,18 @@ struct Checker {
       // "Find all x": the proof's answer is the goal (4o).
       std::string why;
       if (!pick_answer(goal_src, why)) {
-        ProofCheckOut o;
-        o.review = true;
-        o.report =
-            "{\"engine\":\"proof/1\",\"reason\":" + json_quote(why) + "}";
-        return o;
+        if (!says_no_solution()) {
+          ProofCheckOut o;
+          o.review = true;
+          o.report =
+              "{\"engine\":\"proof/1\",\"reason\":" + json_quote(why) + "}";
+          return o;
+        }
+        // "No solution": the proof must make the conditions contradictory,
+        // which is exactly when 0 = 1 holds at the top level.
+        find_none = true;
+        find_var = in.spec.find[0];
+        goal_src = "0 = 1";
       }
       find_goal = true;
     }
@@ -9990,8 +10013,8 @@ struct Checker {
     } else if (equations_only(goal)) {
       for (auto& c : goal.any) {
         goal_eq.push_back(Form{&c.terms[0], &c.terms[1]});
-        if (find_goal && find_gid >= 0) {
-          // answers by cases: set up below
+        if (find_goal && (find_gid >= 0 || find_none)) {
+          // answers by cases: set up below; no solution: nothing to check
         } else if (find_goal && in.spec.find.size() == 1) {
           const Expr& l = c.terms[0];
           bool var_left =
@@ -10528,6 +10551,37 @@ struct Checker {
         break;
       }
     }
+    // "No solution" while the conditions have one: the answer is wrong.
+    if (find_goal && find_none && !vacuous(0)) {
+      RatVals v;
+      if (search(
+              0,
+              [](const RatVals&) {
+                return true;
+              },
+              v)) {
+        if (steps.empty()) {
+          // The answer was said in words only: a step for it, on the last
+          // line of the proof.
+          std::string text = in.text;
+          while (!text.empty() && text.back() == '\n') {
+            text.pop_back();
+          }
+          Step said;
+          said.line = 1 + (int)std::count(text.begin(), text.end(), '\n');
+          said.col = 1;
+          said.math = "no solution";
+          steps.push_back(said);
+        }
+        Step& last = steps.back();
+        last.status = ST_WRONG;
+        last.witness = vals_json(v);
+        last.reason =
+            "the conditions have a solution here, so \"no "
+            "solution\" is wrong";
+        find_why = last.reason;
+      }
+    }
     bool any_review = false, any_parse = parse_line != INT_MAX;
     const Step* first_wrong = nullptr;
     std::vector<int> wrong_lines;
@@ -10778,6 +10832,9 @@ struct Checker {
       if (!ext_why.empty()) {
         r += ",\"reason\":" + json_quote(ext_why);
       }
+    }
+    if (find_goal && find_none) {
+      find_answer = "no solution";
     }
     if (find_goal) {
       r += ",\"answer\":" + json_quote(find_answer);
