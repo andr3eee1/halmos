@@ -727,6 +727,14 @@ logarithmic equations solved for their unknown, and inequalities with
 logarithms or with trigonometric bounds beyond |sin|, |cos| <= 1 and
 sin² + cos² = 1.
 
+**Not congruent and "or".** `a nequiv b (mod m)` (also ≢) says a − b is
+not a multiple of m; it is checked on residues like a congruence. A
+disjunction of congruences, each with its own `(mod m)`, holds when every
+residue class satisfies one alternative (`n^2 ≡ 0 (mod 4) or n^2 ≡ 1
+(mod 4)`); a class where none holds is a counterexample. Math joined by
+"or" in words is one disjunction only when both sides are relations:
+"squares are $0$ or $1$ modulo $4$" stays prose.
+
 ## 4n. Congruences modulo a variable; primes
 
 A modulus that is not a number (`mod m`, `mod p`, `n + 1 | ...`) is
@@ -740,6 +748,8 @@ decided by algebra, tactic `modulo`:
   `a^2 ≡ b^2` and `a^k ≡ b^k` (k ≥ 0), `a ≡ b (mod 2m)` then
   `a ≡ b (mod m)`, `m | a` and `m | b` then `m | a + b`, and
   `n + 1 | n^2 - 1` check.
+- Equations hold modulo M as well: one that reduces to a number k says
+  M | k, so `a b = 6` gives `a | 6`.
 - Every term must be an integer: integer variables, +, −, ·, and powers
   whose exponents the facts show nonnegative. The modulus, or a number
   known only modulo it, may not appear in an exponent, a function or a

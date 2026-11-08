@@ -236,7 +236,18 @@ void expr_sum_lowers(const Expr& e, std::map<uint64_t, int64_t>& lowers);
 
 // R_CONG: A ≡ B (mod m), modulus in Chain::modulus. R_DIV: A | B (A divides
 // B). R_NDIV: A ∤ B.
-enum RelOp { R_EQ, R_NE, R_LT, R_LE, R_GT, R_GE, R_CONG, R_DIV, R_NDIV };
+enum RelOp {
+  R_EQ,
+  R_NE,
+  R_LT,
+  R_LE,
+  R_GT,
+  R_GE,
+  R_CONG,
+  R_DIV,
+  R_NDIV,
+  R_NCONG,  // A ≢ B (mod m), "nequiv"
+};
 
 // terms[0] ops[0] terms[1] ops[1] terms[2] ...
 struct Chain {

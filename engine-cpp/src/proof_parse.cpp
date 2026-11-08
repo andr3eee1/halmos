@@ -45,37 +45,38 @@ struct Repl {
 
 // Typed or pasted symbols that have an ASCII spelling in the grammar.
 static const Repl kMathRepl[] = {
-    {"\xCF\x80", " pi "},         // π
-    {"\xC2\xB0", "*pi/180"},      // ° degrees
-    {"\xE2\x88\x92", "-"},        // − minus sign
-    {"\xC2\xB7", "*"},            // · middle dot
-    {"\xE2\x8B\x85", "*"},        // ⋅ dot operator
-    {"\xC3\x97", "*"},            // × times
-    {"\xE2\x89\xA4", "<="},       // ≤
-    {"\xE2\x89\xA5", ">="},       // ≥
-    {"\xE2\x89\xA0", "!="},       // ≠
-    {"\xE2\x87\x92", "=>"},       // ⇒
-    {"\xE2\x87\x94", "<=>"},      // ⇔
-    {"\xE2\x88\x88", " in "},     // ∈
-    {"\xE2\x84\x9D", "RR"},       // ℝ
-    {"\xE2\x84\xA4", "ZZ"},       // ℤ
-    {"\xE2\x84\x95", "NN"},       // ℕ
-    {"\xE2\x84\x9A", "QQ"},       // ℚ
-    {"\xE2\x84\x82", "CC"},       // ℂ
-    {"\xE2\x84\x99", "PP"},       // ℙ
-    {"\xC2\xB2", "^2"},           // ²
-    {"\xC2\xB3", "^3"},           // ³
-    {"\xE2\x89\xA1", " equiv "},  // ≡
-    {"\xE2\x88\xA3", "|"},        // ∣ divides
-    {"\xE2\x88\xA4", "!|"},       // ∤ does not divide
-    {"\xE2\x88\x89", " notin "},  // ∉
-    {"\xE2\x88\x9A", " sqrt "},   // √
-    {"\xE2\x88\x91", "sum"},      // ∑
-    {"\xE2\x88\x8F", "prod"},     // ∏
-    {"\xE2\x80\xA6", "..."},      // … ellipsis
-    {"\xE2\x8B\xAF", "..."},      // ⋯ midline ellipsis
-    {"\xE2\x86\x92", "->"},       // →
-    {"{", "("},                   // LaTeX-style groups: a_{n+1}
+    {"\xCF\x80", " pi "},          // π
+    {"\xC2\xB0", "*pi/180"},       // ° degrees
+    {"\xE2\x88\x92", "-"},         // − minus sign
+    {"\xC2\xB7", "*"},             // · middle dot
+    {"\xE2\x8B\x85", "*"},         // ⋅ dot operator
+    {"\xC3\x97", "*"},             // × times
+    {"\xE2\x89\xA4", "<="},        // ≤
+    {"\xE2\x89\xA5", ">="},        // ≥
+    {"\xE2\x89\xA0", "!="},        // ≠
+    {"\xE2\x87\x92", "=>"},        // ⇒
+    {"\xE2\x87\x94", "<=>"},       // ⇔
+    {"\xE2\x88\x88", " in "},      // ∈
+    {"\xE2\x84\x9D", "RR"},        // ℝ
+    {"\xE2\x84\xA4", "ZZ"},        // ℤ
+    {"\xE2\x84\x95", "NN"},        // ℕ
+    {"\xE2\x84\x9A", "QQ"},        // ℚ
+    {"\xE2\x84\x82", "CC"},        // ℂ
+    {"\xE2\x84\x99", "PP"},        // ℙ
+    {"\xC2\xB2", "^2"},            // ²
+    {"\xC2\xB3", "^3"},            // ³
+    {"\xE2\x89\xA1", " equiv "},   // ≡
+    {"\xE2\x89\xA2", " nequiv "},  // ≢
+    {"\xE2\x88\xA3", "|"},         // ∣ divides
+    {"\xE2\x88\xA4", "!|"},        // ∤ does not divide
+    {"\xE2\x88\x89", " notin "},   // ∉
+    {"\xE2\x88\x9A", " sqrt "},    // √
+    {"\xE2\x88\x91", "sum"},       // ∑
+    {"\xE2\x88\x8F", "prod"},      // ∏
+    {"\xE2\x80\xA6", "..."},       // … ellipsis
+    {"\xE2\x8B\xAF", "..."},       // ⋯ midline ellipsis
+    {"\xE2\x86\x92", "->"},        // →
+    {"{", "("},                    // LaTeX-style groups: a_{n+1}
     {"}", ")"},
 };
 
@@ -582,6 +583,7 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
 
 static bool has_rel(const std::string& s) {
   return s.find_first_of("=<>|") != std::string::npos ||
+         s.find("equiv") != std::string::npos ||
          s.find(" in ") != std::string::npos ||
          s.find(" notin ") != std::string::npos;
 }
@@ -1094,7 +1096,8 @@ struct Parser {
         continue;
       }
       if (j > 0 && !segs.empty() && pw[j].size() == 1 &&
-          (pw[j][0].w == "or" || pw[j][0].w == "sau")) {
+          (pw[j][0].w == "or" || pw[j][0].w == "sau") &&
+          has_rel(segs.back().n.s) && has_rel(n.s)) {
         Norm& prev = segs.back().n;
         for (char c : std::string(" or ")) {
           prev.s += c;
