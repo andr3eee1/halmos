@@ -8405,6 +8405,8 @@ struct Checker {
     if (over_budget) {
       r += ",\"budget_exhausted\":true";
     }
+    // The parse tree, for staff (the API strips it for everyone else).
+    r += ",\"graph\":" + proof_graph_json(g);
     o.report = r + "}";
     return o;
   }
