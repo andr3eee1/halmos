@@ -534,6 +534,11 @@ of a product of such variables splits: `sqrt(a)·sqrt(b) = sqrt(ab)`,
 reads as written. Without the signs the rule is false (`sqrt(-1)·sqrt(-1)
 != sqrt(1)`), and such a step goes to review.
 
+**Several base cases** may be shown on one line ("Base cases: $a_1 = 1$
+and $a_2 = 3$"): each small value whose statement the base case shows
+counts. A step from k and k + 1 to k + 2 needs two consecutive base cases,
+and says which one is missing.
+
 ## 4h. Existence claims
 
 A goal `exists a, b in ZZ: a^2 + b^2 = 5` (also `NN`, `NN*` for positive
@@ -759,6 +764,11 @@ decided by algebra, tactic `modulo`:
   `n + 1 | n^2 - 1` check.
 - Equations hold modulo M as well: one that reduces to a number k says
   M | k, so `a b = 6` gives `a | 6`.
+- **Polynomials** (a problem not over the integers): `A | B` is
+  divisibility of polynomials over the rationals. A needs a variable v to
+  the first power with a number as coefficient; B with v set to A's root
+  must be 0 where the facts hold. So `x - 1 | x^3 - 1`, `2x + 1 | 4x^2 - 1`
+  and, from p(1) = 0, `x - 1 | p(x)` check ("the factor theorem").
 - Every term must be an integer: integer variables, +, −, ·, and powers
   whose exponents the facts show nonnegative. The modulus, or a number
   known only modulo it, may not appear in an exponent, a function or a

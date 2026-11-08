@@ -4379,6 +4379,62 @@ struct Checker {
     return true;
   }
 
+  // M | B as polynomials over the rationals (docs/proof-engine.md, 4n):
+  // M has a variable v to the first power with a number as coefficient,
+  // and B with v set to M's root is 0 where the facts hold (x - 1 | x^3 -
+  // 1; p(1) = 0 gives x - 1 | p(x)).
+  bool polynomial_divides(int b, const Form& f, const Expr* mod) {
+    Scope s = scope(b);
+    PolyScope ps;
+    poly_scope(s, ps);
+    RatFun mr;
+    if (!ratfun_of(*mod, pv, ps.sub, mr) || !mr.den.empty() ||
+        poly_degree(mr.num) < 1) {
+      return false;
+    }
+    for (int v : poly_vars(mr.num)) {
+      if (!plain_name(pv.names[v])) {
+        continue;
+      }
+      Rat c{0, 1};
+      bool linear = true;
+      for (auto& kv : mr.num.t) {
+        for (auto& ve : kv.first) {
+          if (ve.first != v) {
+            continue;
+          }
+          if (kv.first.size() != 1 || ve.second != 1) {
+            linear = false;
+          } else {
+            c = kv.second;
+          }
+        }
+      }
+      if (!linear || c.n == 0) {
+        continue;
+      }
+      Poly cv, rest, def;
+      Rat inv;
+      if (!poly_scale(poly_var(v), c, cv) || !poly_sub(mr.num, cv, rest) ||
+          !rat_div(Rat{-1, 1}, c, inv) || !poly_scale(rest, inv, def)) {
+        continue;
+      }
+      std::map<int, Poly> sub = ps.sub;
+      std::map<int, Poly> one{{v, def}};
+      bool ok = true;
+      for (auto& kv : sub) {
+        ok = ok && poly_subst(kv.second, one, kv.second);
+      }
+      sub[v] = def;
+      RatFun a, c2, d;
+      if (ok && rf_sub(*f.l, sub, a) && rf_sub(*f.r, sub, c2) &&
+          ratfun_sub(a, c2, d) && poly_is_zero(d.num)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // 1 verified, -1 undecided (`why` says why).
   int symbolic_congruence(int b, const Form& f0, const Expr* mod,
                           std::string& why) {
@@ -4409,6 +4465,11 @@ struct Checker {
     }
     if (!integral(b, *f.l, f.l->root) || !integral(b, *f.r, f.r->root) ||
         !integral(b, *mod, mod->root)) {
+      // Not integers: divisibility of polynomials (the factor theorem).
+      if (!in.spec.integers && polynomial_divides(b, f, mod)) {
+        sym_used = {"the factor theorem"};
+        return 1;
+      }
       why = "a congruence modulo " + infix(*mod) +
             " is checked for integers only";
       return -1;
@@ -8621,33 +8682,37 @@ struct Checker {
       if (g.branches[x].kind != B_BASE) {
         continue;
       }
-      int64_t c = 0;
-      bool have = false;
+      // The values this base case checks: the one it names, or every small
+      // value whose statement it shows ("Base cases: a_1 = 1 and a_2 = 3").
+      std::vector<int64_t> here;
       for (auto& bv : d.base) {
         if (bv.first == x) {
-          c = bv.second;
-          have = true;
+          here.push_back(bv.second);
         }
       }
-      for (int64_t t = 0; !have && t <= 5; t++) {
-        if (stated(x, target_at(d, num_expr(t), 0))) {
-          c = t;
-          have = true;
+      for (int64_t t = 0; here.empty() && t <= 5; t++) {
+        for (int64_t u = t; u <= 5; u++) {
+          if (stated(x, target_at(d, num_expr(u), 0))) {
+            here.push_back(u);
+          }
         }
+        break;
       }
-      if (!have) {
+      if (here.empty()) {
         return review("the base case does not say which value of " + d.var +
                       " it checks; write \"Base case: $" + d.var + " = 1$\"");
       }
-      Fact tc = target_at(d, num_expr(c), g.branches[x].line);
-      if (!stated(x, tc) && !prove_fact(x, tc)) {
-        if (over_budget) {
-          return review("the proof is too large to check automatically");
+      for (int64_t c : here) {
+        Fact tc = target_at(d, num_expr(c), g.branches[x].line);
+        if (!stated(x, tc) && !prove_fact(x, tc)) {
+          if (over_budget) {
+            return review("the proof is too large to check automatically");
+          }
+          return review("the base case " + d.var + " = " + std::to_string(c) +
+                        " is not verified");
         }
-        return review("the base case " + d.var + " = " + std::to_string(c) +
-                      " is not verified");
+        vals.push_back(c);
       }
-      vals.push_back(c);
     }
     // No base case: if the first value the problem allows is true, the
     // proof only skipped checking it (a rule takes a point).
