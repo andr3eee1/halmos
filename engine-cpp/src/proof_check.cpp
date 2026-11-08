@@ -8513,6 +8513,12 @@ struct Checker {
     if (induction_claim(ci, st)) {
       return;
     }
+    // The point of equality of a minimum is a choice, not a deduction.
+    if (ext_points.count({cl.line, cl.col})) {
+      st.status = ST_NOTE;
+      st.reason = "the point where the bound is attained";
+      return;
+    }
     if (cl.stmt.kind == S_DECL) {
       declare(b, cl.stmt, cl.line);
       st.status = ST_NOTE;
@@ -9194,6 +9200,175 @@ struct Checker {
     return result;
   }
 
+  // ------------------------------------------------- minimum, maximum
+  //
+  // "Find the minimum of E" (proof_spec.minimize, or maximize;
+  // docs/proof-engine.md, 4r). The proof's answer is its last top-level
+  // claim E ... >= m (<= m for a maximum) with m a number: that bound
+  // becomes the goal. The value must also be attained: the point the
+  // proof gives after "equality" ("with equality for x = 1") is checked
+  // in the conditions and must give E = m. Without such a point the bound
+  // alone is not the minimum, and a rule takes points.
+  bool ext_goal = false, ext_max = false;
+  const Expr* ext_expr = nullptr;
+  const Expr* ext_value = nullptr;
+  std::string ext_answer, ext_why;
+  std::vector<std::pair<std::string, const Expr*>> ext_witness;
+  std::set<std::pair<int, int>> ext_points;  // (line, col) of the witness
+  int ext_line = 0;
+  int ext_attained = -1;  // 1 shown, 0 wrong, -1 not given
+
+  static std::string fold_line(const std::string& s) {
+    return proof_fold_prose(s);
+  }
+
+  bool pick_extremum(std::string& src, std::string& why) {
+    ext_max = !in.spec.maximize.empty();
+    const std::string& want = ext_max ? in.spec.maximize : in.spec.minimize;
+    Expr e;
+    ExprErr pe;
+    if (!expr_parse(want, e, pe)) {
+      why = "the expression to optimize does not parse";
+      return false;
+    }
+    ext_expr = own(e);
+    std::string ce = canon_rec(e, e.root);
+    ProofGraph pg;
+    proof_parse(in.text, pg, &popts);
+    // The prose of each line, for "equality".
+    std::vector<std::string> lines{""};
+    size_t at = 0;
+    while (at <= in.text.size()) {
+      size_t nl = in.text.find('\n', at);
+      lines.push_back(fold_line(in.text.substr(
+          at, nl == std::string::npos ? std::string::npos : nl - at)));
+      if (nl == std::string::npos) {
+        break;
+      }
+      at = nl + 1;
+    }
+    std::set<std::string> vars;
+    vars_rec(e, e.root, vars);
+    for (auto& p : in.params) {
+      vars.erase(p.name);
+    }
+    const ProofClaim* bound = nullptr;
+    for (size_t i = pg.claims.size(); i-- > 0;) {
+      const ProofClaim& c = pg.claims[i];
+      const std::string& prose =
+          c.line < (int)lines.size() ? lines[c.line] : lines[0];
+      bool equality = prose.find("equal") != std::string::npos ||
+                      prose.find("egalitat") != std::string::npos ||
+                      prose.find("attain") != std::string::npos ||
+                      prose.find("achiev") != std::string::npos ||
+                      prose.find("atins") != std::string::npos ||
+                      prose.find("atinge") != std::string::npos;
+      if (c.stmt.kind != S_CHAIN || c.stmt.any.size() != 1) {
+        continue;
+      }
+      const Chain& ch = c.stmt.any[0];
+      // The point: "x = 1" (or x = y = 1) on a line about equality.
+      if (equality) {
+        std::map<std::string, std::string> pinned;
+        int l = 0, col = 0;
+        pins_of(c, vars, pinned, l, col);
+        if (!pinned.empty()) {
+          ext_points.insert({c.line, c.col});
+          for (auto& kv : pinned) {
+            bool have = false;
+            for (auto& w : ext_witness) {
+              have = have || w.first == kv.first;
+            }
+            Expr ve;
+            ExprErr pe2;
+            std::string val = kv.second.substr(kv.second.find('=') + 2);
+            if (!have && expr_parse(val, ve, pe2)) {
+              ext_witness.push_back({kv.first, own(ve)});
+            }
+          }
+          continue;
+        }
+      }
+      // The bound: E ... >= m, the relations all = and >= (or <=).
+      if (bound || c.branch != 0 || ch.terms.size() < 2 ||
+          canon_rec(ch.terms[0], ch.terms[0].root) != ce) {
+        continue;
+      }
+      bool ok = true;
+      for (int op : ch.ops) {
+        ok = ok && (op == R_EQ || op == (ext_max ? R_LE : R_GE));
+      }
+      std::set<std::string> fv;
+      vars_rec(ch.terms.back(), ch.terms.back().root, fv);
+      for (auto& p : in.params) {
+        fv.erase(p.name);
+      }
+      if (ok && fv.empty()) {
+        bound = &c;
+        ext_line = c.line;
+        ext_value = own(ch.terms.back());
+      }
+    }
+    if (!bound) {
+      why = std::string("the proof does not state its answer as ") + infix(e) +
+            (ext_max ? " <= " : " >= ") + "a number";
+      return false;
+    }
+    src = infix(e) + (ext_max ? " <= " : " >= ") + infix(*ext_value);
+    ext_answer =
+        std::string(ext_max ? "maximum " : "minimum ") + infix(*ext_value);
+    // Every variable of E needs a value at the point.
+    if (!ext_witness.empty()) {
+      for (auto& v : vars) {
+        bool have = false;
+        for (auto& w : ext_witness) {
+          have = have || w.first == v;
+        }
+        if (!have) {
+          ext_witness.clear();
+          ext_why = "the point of equality does not give " + v;
+          break;
+        }
+      }
+    }
+    return true;
+  }
+
+  // The point is allowed and gives E = m: 1, 0 (ext_why), -1 undecided.
+  int attained(const std::vector<Statement>& hyps) {
+    std::map<std::string, const Expr*> sub;
+    for (auto& w : ext_witness) {
+      sub[w.first] = w.second;
+    }
+    for (auto& p : in.params) {
+      sub[p.name] = num_expr(p.v);
+    }
+    for (auto& h : hyps) {
+      for (const Fact& f : facts_of(h, 0)) {
+        int t = closed_truth(subst_fact(f, sub, 0));
+        if (t == 0) {
+          ext_why = "the point of equality does not satisfy " + fact_text(f);
+          return 0;
+        }
+        if (t < 0) {
+          ext_why = "could not check the point of equality in " + fact_text(f);
+          return -1;
+        }
+      }
+    }
+    Fact eq;
+    eq.kind = F_EQ;
+    eq.forms = {Form{own(expr_subst(*ext_expr, sub)), ext_value}};
+    int t = closed_truth(eq);
+    if (t == 0) {
+      ext_why =
+          "at the point of equality the expression is not " + infix(*ext_value);
+    } else if (t < 0) {
+      ext_why = "could not check the value at the point of equality";
+    }
+    return t;
+  }
+
   ProofCheckOut error(const std::string& msg) {
     ProofCheckOut o;
     o.verdict = "judge_error";
@@ -9288,6 +9463,19 @@ struct Checker {
         return o;
       }
       find_goal = true;
+    }
+    if (goal_src.empty() &&
+        (!in.spec.minimize.empty() || !in.spec.maximize.empty())) {
+      // "Find the minimum of E": the proof's bound is the goal (4r).
+      std::string why;
+      if (!pick_extremum(goal_src, why)) {
+        ProofCheckOut o;
+        o.review = true;
+        o.report =
+            "{\"engine\":\"proof/1\",\"reason\":" + json_quote(why) + "}";
+        return o;
+      }
+      ext_goal = true;
     }
     if (goal_src.empty()) {
       return error("the problem has no goal");
@@ -9829,6 +10017,27 @@ struct Checker {
         break;
       }
     }
+    // Minimum or maximum: the point of equality must be allowed and give
+    // the value.
+    if (ext_goal && !ext_witness.empty()) {
+      ext_attained = attained(hyps);
+      for (auto& st : steps) {
+        if (!ext_points.count({st.line, st.col})) {
+          continue;
+        }
+        if (ext_attained == 0) {
+          st.status = ST_WRONG;
+          st.reason = ext_why;
+        } else if (ext_attained < 0) {
+          st.status = ST_REVIEW;
+          st.reason = ext_why;
+        } else {
+          st.reason += "; the expression equals " + infix(*ext_value) +
+                       " there and the conditions hold";
+        }
+        break;
+      }
+    }
     bool any_review = false, any_parse = parse_line != INT_MAX;
     const Step* first_wrong = nullptr;
     std::vector<int> wrong_lines;
@@ -9854,6 +10063,9 @@ struct Checker {
         reached = cases_reached();
       }
       reached = reached && answers == 1;
+      if (ext_goal && ext_attained == 0) {
+        reached = false;
+      }
       for (auto& ex : find_extra) {
         reached = reached && goal_stated(0, ex);
       }
@@ -9941,6 +10153,10 @@ struct Checker {
             (p > 0 ? "-" + std::to_string(p) + " points" : "already counted") +
             ")";
       }
+    }
+    // A bound with no point of equality is not yet the minimum.
+    if (ext_goal && reached && ext_witness.empty()) {
+      (void)deduct(ext_line, "attainment", "");
     }
     bool slips = reached && !wrong_lines.empty() && !in.spec.strict;
     if (slips) {
@@ -10065,6 +10281,14 @@ struct Checker {
     r += "],\"rules\":" + json_quote(RULES_VERSION);
     r += ",\"goal\":{\"reached\":";
     r += reached ? "true" : "false";
+    if (ext_goal) {
+      r += ",\"answer\":" + json_quote(ext_answer);
+      r += ",\"attained\":";
+      r += ext_attained == 1 ? "true" : "false";
+      if (!ext_why.empty()) {
+        r += ",\"reason\":" + json_quote(ext_why);
+      }
+    }
     if (find_goal) {
       r += ",\"answer\":" + json_quote(find_answer);
       r += ",\"answers_checked\":";
@@ -10127,6 +10351,12 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
       !strings("complex", s.complex) || !strings("find", s.find)) {
     return false;
   }
+  for (const char* key : {"minimize", "maximize"}) {
+    const JVal* m = json_get(v, key);
+    if (m && m->t == J_STR) {
+      (strcmp(key, "minimize") == 0 ? s.minimize : s.maximize) = m->s;
+    }
+  }
   for (auto& f : s.functions) {
     if (f.size() != 1 || !isalpha((unsigned char)f[0])) {
       err = "proof spec 'functions' must be single letters, such as \"f\"";
@@ -10136,7 +10366,7 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
   const JVal* goal = json_get(v, "goal");
   if (goal && goal->t == J_STR) {
     s.goal = goal->s;
-  } else if (s.find.empty()) {
+  } else if (s.find.empty() && s.minimize.empty() && s.maximize.empty()) {
     err = "proof spec has no goal";
     return false;
   }

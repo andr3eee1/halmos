@@ -384,6 +384,64 @@ void test_monotone() {
   CHECK(check("Then $ln a < ln b$.\n", {"a < b"}, "ln a < ln b").o.review);
 }
 
+// Minimum and maximum: the bound and its point of equality (4r).
+void test_extremum() {
+  ProofSpec m;
+  m.minimize = "x^2 - 2 x + 3";
+  Run full = spec_run(
+      "Then $x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2$, with equality for $x = 1$.\n",
+      m);
+  CHECK_EQ(full.o.verdict, std::string("halmos"));
+  CHECK(full.has("\"answer\":\"minimum 2\""));
+  CHECK(full.has("\"attained\":true"));
+  // The bound without its point: a rule takes 2 points.
+  Run bound = spec_run("Then $x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2$.\n", m);
+  CHECK_EQ(bound.o.verdict, std::string("partial"));
+  CHECK_EQ(bound.o.score, 5);
+  CHECK(bound.has("\"kind\":\"attainment\""));
+  // A point where the value is not reached, and a false bound.
+  CHECK_EQ(spec_run("Then $x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2$, with equality "
+                    "for $x = 2$.\n",
+                    m)
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK_EQ(spec_run("Then $x^2 - 2x + 3 >= 3$, with equality for $x = 0$.\n", m)
+               .o.verdict,
+           std::string("wrong_answer"));
+  // A maximum under a condition; a minimum by AM-GM.
+  ProofSpec xy;
+  xy.maximize = "x y";
+  xy.hypotheses = {"x + y = 2"};
+  CHECK_EQ(spec_run("Then $x y <= ((x + y)/2)^2 = 1$, with equality when "
+                    "$x = y = 1$.\n",
+                    xy)
+               .o.verdict,
+           std::string("halmos"));
+  ProofSpec ab;
+  ab.minimize = "a/b + b/a";
+  ab.hypotheses = {"a > 0", "b > 0"};
+  CHECK_EQ(spec_run("By AM-GM, $a/b + b/a >= 2$, with equality for "
+                    "$a = b = 1$.\n",
+                    ab)
+               .o.verdict,
+           std::string("halmos"));
+  // A point outside the conditions.
+  CHECK_EQ(spec_run("By AM-GM, $a/b + b/a >= 2$, with equality for "
+                    "$a = b = -1$.\n",
+                    ab)
+               .o.verdict,
+           std::string("wrong_answer"));
+  // Statements.
+  CHECK_EQ(
+      inferred_spec("Let $x, y$ be real numbers with $x + y = 2$. Find "
+                    "the maximum value of $x y$."),
+      std::string("{\"maximize\":\"x y\",\"goal\":\"\",\"hypotheses\":[\"x "
+                  "+ y = 2\"],\"domain\":\"real\"}"));
+  CHECK_EQ(inferred_spec("Determinati valoarea minima a expresiei $x^2 + 4$."),
+           std::string("{\"minimize\":\"x^2 + 4\",\"goal\":\"\",\"hypotheses\":"
+                       "[],\"domain\":\"real\"}"));
+}
+
 // Divisors of a number; constant facts modulo a variable (4p).
 void test_divisors() {
   auto nt = [](const char* text, std::vector<std::string> hyps,
@@ -509,7 +567,8 @@ void test_find_all() {
   CHECK_EQ(inferred_spec("Rezolvati ecuatia $3^(x+1) = 27$."),
            std::string("{\"find\":[\"x\"],\"goal\":\"\",\"hypotheses\":[\"3^("
                        "x+1) = 27\"],\"domain\":\"real\"}"));
-  CHECK(inferred_spec("Find the minimum of $x^2 + 1$.").rfind("no:", 0) == 0);
+  CHECK(inferred_spec("Find all functions $f: RR -> RR$ with $f(x) = x$.")
+            .rfind("no:", 0) == 0);
 }
 
 void test_symbolic_mod() {
@@ -2056,6 +2115,7 @@ void test_check() {
   test_find_all();
   test_divisors();
   test_monotone();
+  test_extremum();
   test_statement_goals();
   test_irrational();
   test_not_equal();

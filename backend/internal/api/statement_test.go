@@ -15,6 +15,7 @@ func TestAsksForProof(t *testing.T) {
 		{"Find all real numbers $x$ such that $x^2 = 4$.", true},
 		{"Rezolvați ecuația $2^x = 8$.", true},
 		{"Find all functions $f$ with $f(x) = x$.", false},
+		{"Find the minimum of $x^2 - 2x + 3$.", true},
 	}
 	for _, c := range cases {
 		if got := asksForProof(c.statement); got != c.want {

@@ -73,6 +73,10 @@ type proofSpec struct {
 	// "Find all x such that ...": the unknowns; the proof's answer is the
 	// goal, so Goal stays empty.
 	Find []string `json:"find,omitempty"`
+	// "Find the minimum (maximum) of E": the expression; the proof's bound
+	// with a point of equality is checked instead of a goal.
+	Minimize string `json:"minimize,omitempty"`
+	Maximize string `json:"maximize,omitempty"`
 }
 
 // specSet reports whether the body sets a proof spec (not absent, not null).
@@ -133,8 +137,12 @@ func (b *problemBody) validate() error {
 		if len(spec.Find) > 0 && len(spec.Hypotheses) == 0 {
 			return errBadRequest("proof_spec find needs hypotheses: what the unknowns satisfy")
 		}
-		if len(spec.Find) == 0 && (spec.Goal == nil || *spec.Goal == "") {
-			return errBadRequest("proof_spec needs a goal, such as \"x = 2 or x = 3\", or unknowns to find")
+		if spec.Minimize != "" && spec.Maximize != "" {
+			return errBadRequest("proof_spec asks for a minimum or a maximum, not both")
+		}
+		optimize := spec.Minimize != "" || spec.Maximize != ""
+		if len(spec.Find) == 0 && !optimize && (spec.Goal == nil || *spec.Goal == "") {
+			return errBadRequest("proof_spec needs a goal, such as \"x = 2 or x = 3\", unknowns to find, or an expression to minimize or maximize")
 		}
 		if spec.Goal == nil {
 			empty := ""

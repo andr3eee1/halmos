@@ -18,6 +18,11 @@ var proofAsks = []string{
 	"determine all real", "determine all integer",
 	"rezolvati ecuatia", "rezolvati in", "determinati toate numerele",
 	"aflati toate numerele", "gasiti toate numerele",
+	// "Find the minimum of E": the bound and its point of equality.
+	"find the minimum", "find the maximum", "determine the minimum",
+	"determine the maximum", "find the least value", "find the greatest value",
+	"valoarea minima", "valoarea maxima", "aflati minimul", "aflati maximul",
+	"determinati minimul", "determinati maximul",
 }
 
 var foldDiacritics = strings.NewReplacer(

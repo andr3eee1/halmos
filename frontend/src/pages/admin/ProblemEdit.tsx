@@ -47,6 +47,8 @@ interface Form {
   functions: string;
   complex: string;
   find: string;
+  minimize: string;
+  maximize: string;
   forall: string;
   forall_where: string;
 }
@@ -74,6 +76,8 @@ const EMPTY: Form = {
   functions: "",
   complex: "",
   find: "",
+  minimize: "",
+  maximize: "",
   forall: "",
   forall_where: "",
 };
@@ -102,6 +106,8 @@ function formOf(p: Problem): Form {
     functions: (p.proof_spec?.functions ?? []).join(", "),
     complex: (p.proof_spec?.complex ?? []).join(", "),
     find: (p.proof_spec?.find ?? []).join(", "),
+    minimize: p.proof_spec?.minimize ?? "",
+    maximize: p.proof_spec?.maximize ?? "",
     forall: (p.proof_spec?.forall ?? []).join(", "),
     forall_where: (p.proof_spec?.forall_where ?? []).join("\n"),
   };
@@ -169,6 +175,8 @@ export function ProblemEditPage() {
                   : {}),
                 ...(f.complex.trim() ? { complex: list(f.complex, /,/) } : {}),
                 ...(f.find.trim() ? { find: list(f.find, /,/) } : {}),
+                ...(f.minimize.trim() ? { minimize: f.minimize.trim() } : {}),
+                ...(f.maximize.trim() ? { maximize: f.maximize.trim() } : {}),
                 ...(f.functions.trim()
                   ? { functions: list(f.functions, /,/) }
                   : {}),
@@ -471,7 +479,9 @@ function ProofSetup({
                   value={f.goal}
                   onChange={(e) => set({ goal: e.target.value })}
                   placeholder="x = 2 or x = 3"
-                  required={!f.find.trim()}
+                  required={
+                    !f.find.trim() && !f.minimize.trim() && !f.maximize.trim()
+                  }
                 />
               </Field>
               <Field
@@ -484,6 +494,27 @@ function ProofSetup({
                   onChange={(e) => set({ find: e.target.value })}
                   placeholder="x"
                 />
+              </Field>
+              <Field
+                label="Minimize / maximize"
+                hint="For “find the minimum (maximum) of E”: the expression in one of the two boxes. The proof's bound E >= m and its point of equality are checked."
+              >
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Input
+                    className="font-mono"
+                    value={f.minimize}
+                    onChange={(e) => set({ minimize: e.target.value })}
+                    placeholder="minimize: x^2 - 2x + 3"
+                    aria-label="Minimize"
+                  />
+                  <Input
+                    className="font-mono"
+                    value={f.maximize}
+                    onChange={(e) => set({ maximize: e.target.value })}
+                    placeholder="maximize: x y"
+                    aria-label="Maximize"
+                  />
+                </div>
               </Field>
               <Field
                 label="Variables"
