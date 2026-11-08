@@ -102,9 +102,9 @@ const char* const kRefuse[] = {
     "cate",        nullptr};
 
 // Names a statement's math may use only as functions the engine lacks.
-const char* const kMathRefuse[] = {
-    "lim", "max", "min", "floor", "ceil", "arcsin", "arccos", "arctan",
-    "det", "deg", "int", "sinh",  "cosh", "tanh",   nullptr};
+const char* const kMathRefuse[] = {"lim",  "arcsin", "arccos", "arctan",
+                                   "det",  "deg",    "int",    "sinh",
+                                   "cosh", "tanh",   nullptr};
 
 // "Prove that", "Aratati ca": what follows is the claim.
 const char* const kTriggers[] = {"prove that",

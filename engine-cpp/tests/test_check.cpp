@@ -287,6 +287,64 @@ void test_log_abs() {
            std::string("wrong_answer"));
 }
 
+// floor, ceil, max and min (4m).
+void test_floor_max() {
+  struct Case {
+    std::vector<std::string> hyps;
+    const char* claim;
+  };
+
+  const Case good[] = {
+      {{}, "floor(x) <= x"},
+      {{}, "ceil(x) >= x"},
+      {{}, "floor(x) + floor(y) <= x + y"},
+      {{}, "floor(x) in ZZ"},
+      {{}, "floor(7/2) = 3"},
+      {{"k in ZZ"}, "floor(k + 1/2) = k"},
+      {{"k in ZZ"}, "ceil(k - 1/3) = k"},
+      {{"n in ZZ"}, "floor(n) = n"},
+      {{}, "max(a, b) >= (a + b)/2"},
+      {{}, "max(a, b) + min(a, b) = a + b"},
+      {{}, "min(a, b) <= max(a, b)"},
+      {{}, "max(a, b) >= a"},
+  };
+  for (const Case& c : good) {
+    Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.claim);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "floor/max claim not verified: %s\n", c.claim);
+      CHECK(false);
+    }
+  }
+  const Case bad[] = {
+      {{}, "floor(x) >= x"},
+      {{}, "floor(-7/2) = -3"},
+      {{"k in ZZ"}, "floor(k + 1/2) = k + 1"},
+      {{"x > 0"}, "floor(x + 1/2) = floor(x)"},
+      {{}, "max(a, b) <= a"},
+  };
+  for (const Case& c : bad) {
+    Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.claim);
+    if (r.o.verdict != "wrong_answer") {
+      fprintf(stderr, "false floor/max claim not wrong: %s\n", c.claim);
+      CHECK(false);
+    }
+  }
+  // Integers: < 2 is <= 1.
+  CHECK_EQ(check("Then $ceil(x) - floor(x) < 2$.\n"
+                 "So $ceil(x) - floor(x) <= 1$.\n",
+                 {}, "ceil(x) - floor(x) <= 1")
+               .o.verdict,
+           std::string("halmos"));
+  // Parity cases, each writing n with its own k.
+  CHECK_EQ(check("Case 1: $n$ is even. Let $n = 2k$ for some $k in ZZ$. Then "
+                 "$floor(n/2) + floor((n+1)/2) = k + k = n$.\n"
+                 "Case 2: $n$ is odd. Let $n = 2k + 1$ for some $k in ZZ$. "
+                 "Then $floor(n/2) + floor((n+1)/2) = k + (k + 1) = n$.\n",
+                 {"n in ZZ"}, "floor(n/2) + floor((n+1)/2) = n")
+               .o.verdict,
+           std::string("halmos"));
+}
+
 void test_roots() {
   std::vector<std::string> p2 = {"a > 0", "b > 0"};
   std::vector<std::string> p3 = {"a > 0", "b > 0", "c > 0"};
@@ -1719,6 +1777,7 @@ void test_check() {
   test_elementary_bounds();
   test_roots();
   test_log_abs();
+  test_floor_max();
   test_statement_goals();
   test_irrational();
   test_not_equal();

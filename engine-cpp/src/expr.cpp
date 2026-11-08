@@ -124,6 +124,7 @@ static bool is_conj_word(const std::string& w) {
 static bool is_func_word(const std::string& w) {
   return w == "frac" || w == "sqrt" || w == "root" || w == "gcd" ||
          w == "lcm" || w == "abs" || w == "binom" || w == "pi" ||
+         w == "floor" || w == "ceil" || w == "max" || w == "min" ||
          is_trig_word(w) || is_log_word(w) || is_conj_word(w);
 }
 
@@ -647,8 +648,10 @@ static int p_call(PS& p) {
     }
     args.push_back(a);
   }
-  size_t want = name == "sqrt" || name == "abs" ? 1 : 2;
-  bool many = name == "gcd" || name == "lcm";
+  size_t want =
+      name == "sqrt" || name == "abs" || name == "floor" || name == "ceil" ? 1
+                                                                           : 2;
+  bool many = name == "gcd" || name == "lcm" || name == "max" || name == "min";
   if (many ? args.size() < 2 : args.size() != want) {
     // Reported at the closing parenthesis.
     if (p.i > 0 && is_op(p.t[p.i - 1], ')')) {
@@ -661,6 +664,19 @@ static int p_call(PS& p) {
   }
   if (name == "frac") {
     return mk(p, N_DIV, "", {args[0], args[1]});
+  }
+  if (name == "max" || name == "min") {
+    // max(a, b) = (a + b + |a - b|) / 2, min(a, b) = (a + b - |a - b|) / 2:
+    // every check that knows |x| knows them. More arguments fold.
+    int acc = args[0];
+    for (size_t i = 1; i < args.size(); i++) {
+      int a2 = dup(p, acc), b2 = dup(p, args[i]);
+      int sum = mk(p, N_ADD, "", {acc, args[i]});
+      int gap = mk(p, N_CALL, "abs", {mk(p, N_SUB, "", {a2, b2})});
+      int top = mk(p, name == "max" ? N_ADD : N_SUB, "", {sum, gap});
+      acc = mk(p, N_DIV, "", {top, mk(p, N_NUM, "2", {})});
+    }
+    return acc;
   }
   if (name == "binom") {
     // binom(n, k) = n! / (k! (n - k)!)
@@ -2409,6 +2425,16 @@ static bool ev_expfn(EC& c, int kid, uint64_t& out) {
 
 static bool ev_call(EC& c, int id, uint64_t& out) {
   const Node& x = c.e->n[id];
+  if ((x.text == "floor" || x.text == "ceil") && x.kids.size() == 1) {
+    // Of a number: its exact value. Otherwise a value of its own.
+    std::set<std::string> fv;
+    expr_free_vars(*c.e, x.kids[0], fv);
+    Rat r;
+    if (fv.empty() && expr_rat_at(*c.e, id, {}, r) == 1) {
+      out = mmul(mred(r.n, c.p), minv(mred(r.d, c.p), c.p), c.p);
+      return true;
+    }
+  }
   if (x.text == "conj" && x.kids.size() == 1) {
     c.conj = !c.conj;
     bool ok = ev(c, x.kids[0], out);
@@ -3102,6 +3128,16 @@ int expr_rat_at(const Expr& e, int id, const RatVals& v, Rat& out) {
       }
       if (x.text == "abs") {
         out = Rat{args[0].n < 0 ? -args[0].n : args[0].n, args[0].d};
+        return 1;
+      }
+      if ((x.text == "floor" || x.text == "ceil") && args.size() == 1) {
+        // Denominators are positive.
+        int64_t n = args[0].n, d = args[0].d;
+        int64_t q = n / d;
+        if (n % d != 0) {
+          q += x.text == "floor" ? (n < 0 ? -1 : 0) : (n > 0 ? 1 : 0);
+        }
+        out = Rat{q, 1};
         return 1;
       }
       if (x.text == "log" && args.size() == 2) {
