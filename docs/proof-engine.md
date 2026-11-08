@@ -615,8 +615,16 @@ bounded by numbers on both sides (`0 <= x < 2 pi`), a claim
 interval, computed numerically (tactic `numeric`): `x = pi/6 or
 x = 5 pi/6` for sin x = 1/2 on [0, 2π). With 4o this settles such "find
 all" problems; a listed value that is not a solution is wrong, and a
-missing one goes to review. Equations with x unbounded (x = π/6 + 2kπ)
-are not checked yet.
+missing one goes to review.
+
+**All solutions.** With x unbounded, the answer may be families
+`x = c + p k` with k an integer the same line declares (`$k in ZZ$`,
+"for some integer $k$"; p a rational multiple of π). The families must
+give exactly the solutions of `sin x = s` (cos, tan), compared numerically
+over [−80, 80], longer than any common period allowed: `x = pi/6 + 2 k pi
+or x = 5 pi/6 + 2 k pi` for sin x = 1/2. Every k from −3 to 3 must satisfy
+the conditions, so `x = pi/6 + k pi` is wrong; a missing family goes to
+review.
 
 **Inequalities.** For each sine and cosine in an inequality the prover knows
 −1 ≤ sin A ≤ 1, −1 ≤ cos A ≤ 1 and sin²A + cos²A = 1 (true for every real

@@ -743,6 +743,28 @@ void test_find_all() {
                     find({"tan x = 1", "0 <= x", "x < 2 pi"}))
                .o.verdict,
            std::string("halmos"));
+  // All solutions: families x = c + p k with k a declared integer.
+  ProofSpec all_half = find({"sin x = 1/2"});
+  Run fam = spec_run(
+      "Then $x = pi/6 + 2 k pi$ or $x = 5 pi/6 + 2 k pi$, with $k in ZZ$.\n",
+      all_half);
+  CHECK_EQ(fam.o.verdict, std::string("halmos"));
+  CHECK(fam.has("\"answer\":\"x = pi/6 + 2*k*pi or x = 5*pi/6 + 2*k*pi\""));
+  CHECK(spec_run("Then $x = pi/6 + 2 k pi$, with $k in ZZ$.\n", all_half)
+            .o.review);
+  CHECK_EQ(
+      spec_run("Then $x = pi/6 + k pi$, with $k in ZZ$.\n", all_half).o.verdict,
+      std::string("wrong_answer"));
+  CHECK_EQ(spec_run("Then $x = pi/2 + k pi$ for some integer $k$.\n",
+                    find({"cos x = 0"}))
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("Then $x = pi/4 + k pi$, $k in ZZ$.\n", find({"tan x = 1"}))
+               .o.verdict,
+           std::string("halmos"));
+  // k never declared an integer: not a parameter.
+  CHECK(spec_run("Then $x = pi/4 + k pi$.\n", find({"tan x = 1"})).o.verdict !=
+        std::string("halmos"));
   // No solution: the proof makes the conditions contradictory.
   CHECK_EQ(spec_run("Since $x^2 >= 0$, $x^2 + 1 >= 1 > 0$, a contradiction. So "
                     "the equation has no real solution.\n",
