@@ -27,7 +27,8 @@ integers, section 4b), inequalities (4c), roots, rationals and sums (4d),
 proofs by contradiction (4e), functional equations and recurrences (4f),
 induction (4g), existence claims (4h), trigonometry (4i) and logarithms
 (4j), closed forms of sums (4k), geometry by complex numbers (4l), and
-floor, ceil, max and min (4m).
+floor, ceil, max and min (4m), and congruences modulo a variable with
+Fermat's and Wilson's theorems (4n).
 
 Still out of scope (each of these goes to human review): synthetic
 geometry, counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
@@ -716,6 +717,41 @@ existence proved without an explicit witness, trigonometric and
 logarithmic equations solved for their unknown, and inequalities with
 logarithms or with trigonometric bounds beyond |sin|, |cos| <= 1 and
 sin² + cos² = 1.
+
+## 4n. Congruences modulo a variable; primes
+
+A modulus that is not a number (`mod m`, `mod p`, `n + 1 | ...`) is
+decided by algebra, tactic `modulo`:
+
+- `l ≡ r (mod M)` holds when, for integer polynomials, l − r vanishes once
+  M is taken to be 0, with each known congruence `a ≡ b (mod M')`, M' a
+  multiple of M, used as a = b (divisibility `M | a` is `a ≡ 0`). M needs
+  a variable with coefficient ±1, so that l − r = M·Q + … with Q an
+  integer polynomial. So `(a + m)^2 ≡ a^2 (mod m)`, `a ≡ b (mod m)` then
+  `a^2 ≡ b^2` and `a^k ≡ b^k` (k ≥ 0), `a ≡ b (mod 2m)` then
+  `a ≡ b (mod m)`, `m | a` and `m | b` then `m | a + b`, and
+  `n + 1 | n^2 - 1` check.
+- Every term must be an integer: integer variables, +, −, ·, and powers
+  whose exponents the facts show nonnegative. The modulus, or a number
+  known only modulo it, may not appear in an exponent, a function or a
+  denominator.
+- A false step is wrong at a small integer point (`n + 1 | n^2 + 1` at
+  n = 2); declared primes take prime values only.
+
+**Primes.** `p in PP` (ℙ) declares a prime, an integer ≥ 2, as do "$p$ is a
+prime", "Let $p$ be a prime" and "Fie $p$ un număr prim", in the problem
+or for a new variable of the proof (the proof cannot make the problem's
+own variable prime). `7 in PP` is tested. Modulo a declared prime p the
+claim is first rewritten by
+
+- Fermat's little theorem: a^(p + c) ≡ a^(1 + c), and a^(p − 1 + c) ≡ a^c
+  when p does not divide a (a fact `p !| a`, or a number smaller in size
+  than a known lower bound of p, such as 2 with p > 3);
+- Wilson's theorem: (p − 1)! ≡ −1.
+
+The step says which it used. Statements are read for primes too:
+"Let $p$ be a prime and $a$ an integer. Prove that $a^p - a$ is divisible
+by $p$" gives the hypothesis `p in PP` and the goal `p | a^p - a`.
 
 ## 5. Problem setup
 

@@ -87,7 +87,8 @@ static std::string trim(const std::string& s) {
 }
 
 static bool is_set_name(const std::string& w) {
-  return w == "RR" || w == "ZZ" || w == "NN" || w == "QQ" || w == "CC";
+  return w == "RR" || w == "ZZ" || w == "NN" || w == "QQ" || w == "CC" ||
+         w == "PP";
 }
 
 // sin, cos, tan (tg), cot (ctg), sec, csc (cosec): written with or without

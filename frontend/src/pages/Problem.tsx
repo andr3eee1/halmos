@@ -608,7 +608,11 @@ function ProofGuide() {
               <code className="font-mono">$n^2 ≡ 1 (mod 8)$</code> and{" "}
               <code className="font-mono">$3 | n^3 - n$</code>. Cases like “Case
               1: <code className="font-mono">$n ≡ 0 (mod 3)$</code>” and “Let{" "}
-              <code className="font-mono">$n = 3k + 1$</code>” are fine.
+              <code className="font-mono">$n = 3k + 1$</code>” are fine. A
+              letter works as the modulus too, as in{" "}
+              <code className="font-mono">$a^2 ≡ b^2 (mod m)$</code>; with{" "}
+              <code className="font-mono">$p in PP$</code> (p prime), Fermat and
+              Wilson are known.
             </li>
             <li>
               Inequalities: write{" "}

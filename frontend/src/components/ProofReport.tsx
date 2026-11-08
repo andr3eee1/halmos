@@ -90,6 +90,10 @@ export function tacticText(s: ProofStep): string {
       return "identity";
     case "telescoping":
       return "a known sum: each term is the difference of the closed form";
+    case "modulo":
+      return src
+        ? `algebra modulo a variable, with ${src}`
+        : "algebra modulo a variable";
     case "roots":
       return src
         ? `roots removed (powers, squaring), with ${src}`
