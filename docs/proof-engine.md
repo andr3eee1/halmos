@@ -26,10 +26,10 @@ Added after v1: number theory (congruences and divisibility over the
 integers, section 4b), inequalities (4c), roots, rationals and sums (4d),
 proofs by contradiction (4e), functional equations and recurrences (4f),
 induction (4g), existence claims (4h), trigonometry (4i) and logarithms
-(4j), and closed forms of sums (4k).
+(4j), closed forms of sums (4k), and geometry by complex numbers (4l).
 
-Still out of scope (each of these goes to human review): geometry,
-counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
+Still out of scope (each of these goes to human review): synthetic
+geometry, counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
 reviewer.
 
 ---
@@ -552,9 +552,14 @@ hypothesis it does not.
 - if the problem also has odd roots, whose primes must avoid p ≡ 1 (mod 3),
   every angle falls back to that arbitrary model.
 
-A false trigonometric step has no exact counterexample yet, so it goes to
-review rather than being marked wrong. Inequalities with trigonometric
-functions go to review too.
+**Counterexamples.** A variable that appears only inside sin, cos, … can
+be any angle. At x = 2·arctan t with t rational, sin x = 2t/(1+t²) and
+cos x = (1−t²)/(1+t²), and the sine and cosine of any integer combination
+of such angles and of multiples of π/2 stay rational (exact Gaussian
+arithmetic). So the exact search refutes a false step with a real point:
+`sin 2x = 2 sin x` is wrong at x = π/2, `tan 2x = 2 tan x` at x = 2·arctan 2.
+An angle that is also used as a number has no such point, and the step goes
+to review. Inequalities with trigonometric functions go to review too.
 
 ## 4j. Logarithms
 
@@ -582,7 +587,9 @@ proved. Any other argument (`ln(x + 1)`, `ln(a + b)`) is a value of an
 arbitrary function, so nothing is assumed about it. The variables' own
 values are independent of their logarithms, so a step that needs both
 (solving `log_2 x = 3` for x) goes to review, as do inequalities with
-logarithms and false logarithmic steps.
+logarithms. Exact values: `log_b x` is computed when x is a rational power
+of b (`log_4 2 = 1/2`, `log_2 2^n = n`), `ln 1 = 0` and `exp 0 = 1`, so a
+false step such as `log_2 8 = 4` is wrong, with the values shown.
 
 ## 4k. Closed forms of sums
 
@@ -605,8 +612,36 @@ sum replaced by its closed form is checked again (tactic `rewrite`, citing
 the lines), so `1^3 + ... + n^3 = (1 + ... + n)^2` follows from the two
 known sums.
 
-**Still out of scope:** geometry, counting arguments (pigeonhole, double
-counting, bijections), sums that do not telescope to a closed form in one
+## 4l. Geometry by complex numbers
+
+The complex-number method: points are complex numbers, and the judge
+checks the algebra. The problem lists its complex variables
+(`proof_spec.complex`, e.g. `["a", "b", "c"]`); `conj(z)` (also
+`overline(z)`, `bar(z)`) is the conjugate, `i` the imaginary unit, and
+`abs(z)` is sqrt(z·conj(z)) for complex z.
+
+- z and conj(z) are independent unknowns, the standard device: an identity
+  in them holds for all points exactly when it holds as an identity, so
+  the usual random-point tests decide it. conj distributes over sums,
+  products and quotients, fixes real numbers and turns i into −i.
+- A hypothesis `abs(z) = r` (r a constant) puts z on a circle:
+  conj(z) = r²/z. So triangles inscribed in the unit circle work:
+  with `abs(a) = abs(b) = abs(c) = 1` and `h = a + b + c`,
+  `(h − a)/(b − c) + conj((h − a)/(b − c)) = 0` (AH ⊥ BC) checks, and
+  without the circle it does not.
+- A point the proof defines (`Let h = a + b + c`) gets its conjugate from
+  its definition.
+- Geometric facts are written as the identities they stand for: collinear
+  A, B, C as `(a − b)/(a − c) = conj((a − b)/(a − c))`, AB ⊥ CD as
+  `(a − b)/(c − d) + conj((a − b)/(c − d)) = 0`, |AB| = |CD| as
+  `(a − b) conj(a − b) = (c − d) conj(c − d)`.
+
+Primes are chosen with p ≡ 1 (mod 4), so i exists. A false complex step
+goes to review (there is no exact complex counterexample yet), and
+statements are not read for geometry: a geometry problem needs its setup.
+
+**Still out of scope:** synthetic geometry (angle chasing, similar
+triangles), counting arguments (pigeonhole, double counting, bijections), sums that do not telescope to a closed form in one
 step (binomial identities over k with n inside the summand),
 existence proved without an explicit witness, trigonometric and
 logarithmic equations solved for their unknown, and inequalities with
@@ -627,6 +662,7 @@ page (or through the admin API):
 | `proof_spec.functions` | `["f"]` | Functions and sequences the problem uses, as single letters: `f(x)`, `a_n` (section 4d) |
 | `proof_spec.forall` | `["x", "y"]` | Variables the hypotheses hold for every value of (section 4f) |
 | `proof_spec.forall_where` | `["x != 0"]` | Conditions on those variables; a substitution must satisfy them |
+| `proof_spec.complex` | `["a", "b", "c"]` | Complex numbers (points), for the complex-number method (section 4l) |
 | `proof_scoring` | `milestones` / `strict` | See section 6 |
 | `proof_max_step` | 40 | Step-size limit (section 4) |
 

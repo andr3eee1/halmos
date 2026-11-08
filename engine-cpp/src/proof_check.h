@@ -45,6 +45,9 @@ struct ProofSpec {
   // recurrences), and conditions on them ("x > 0").
   std::vector<std::string> forall;
   std::vector<std::string> forall_where;
+  // Complex numbers (points, for the complex-number method): conj(z) is
+  // their conjugate, i the imaginary unit, |z| = sqrt(z conj(z)).
+  std::vector<std::string> complex;
 };
 
 struct ProofMilestone {

@@ -68,6 +68,8 @@ type proofSpec struct {
 	Functions   []string `json:"functions,omitempty"`
 	Forall      []string `json:"forall,omitempty"`
 	ForallWhere []string `json:"forall_where,omitempty"`
+	// Complex numbers (points, for the complex-number method).
+	Complex []string `json:"complex,omitempty"`
 }
 
 // specSet reports whether the body sets a proof spec (not absent, not null).
@@ -126,6 +128,11 @@ func (b *problemBody) validate() error {
 		for _, v := range spec.Variables {
 			if !varRe.MatchString(v) {
 				return errBadRequest("proof_spec variable %q is not a valid identifier", v)
+			}
+		}
+		for _, v := range spec.Complex {
+			if !varRe.MatchString(v) || v == "i" {
+				return errBadRequest("proof_spec complex number %q is not a valid identifier (i is the imaginary unit)", v)
 			}
 		}
 		for _, fn := range spec.Functions {

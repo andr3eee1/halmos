@@ -116,10 +116,15 @@ static bool is_log_word(const std::string& w) {
   return w == "ln" || w == "lg" || w == "log" || w == "exp";
 }
 
+// conj(z), and Typst's overline(z) and bar(z): the complex conjugate.
+static bool is_conj_word(const std::string& w) {
+  return w == "conj" || w == "overline" || w == "bar";
+}
+
 static bool is_func_word(const std::string& w) {
   return w == "frac" || w == "sqrt" || w == "root" || w == "gcd" ||
          w == "lcm" || w == "abs" || w == "binom" || w == "pi" ||
-         is_trig_word(w) || is_log_word(w);
+         is_trig_word(w) || is_log_word(w) || is_conj_word(w);
 }
 
 static bool declared(const ParseOpts* o, const std::string& name) {
@@ -232,7 +237,7 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       size_t after = skip_space(s, i + w.size());
       if (!w.empty() && is_func_word(w) &&
           ((after < n && s[after] == '(') || w == "sqrt" || w == "pi" ||
-           is_trig_word(w) || is_log_word(w))) {
+           is_trig_word(w) || is_log_word(w) || is_conj_word(w))) {
         out.push_back({T_FUNC, w, 0, pos});
         i += w.size();
         continue;
@@ -624,6 +629,10 @@ static int p_call(PS& p) {
   }
   if (is_log_word(name) || name == "log_") {
     return p_log(p, name);
+  }
+  if (is_conj_word(name)) {
+    int arg = p_fn_arg(p, name);
+    return arg < 0 ? -1 : mk(p, N_CALL, "conj", {arg});
   }
   std::vector<int> args;
   if (is_op(peek(p), '(')) {
@@ -1322,6 +1331,9 @@ struct EC {
   // Values before this index come from the caller, with distinct names;
   // sum indices are appended after it.
   size_t base = 0;
+  // Inside conj(...): complex variables take their conjugates' values
+  // (EvalCtx::conjs) and i is -i.
+  bool conj = false;
 };
 
 struct NodeCache {
@@ -2397,6 +2409,40 @@ static bool ev_expfn(EC& c, int kid, uint64_t& out) {
 
 static bool ev_call(EC& c, int id, uint64_t& out) {
   const Node& x = c.e->n[id];
+  if (x.text == "conj" && x.kids.size() == 1) {
+    c.conj = !c.conj;
+    bool ok = ev(c, x.kids[0], out);
+    c.conj = !c.conj;
+    return ok;
+  }
+  if (x.text == "abs" && x.kids.size() == 1 && c.ctx && c.ctx->conjs) {
+    // |z| of a complex z: a root of z conj(z), the same one for equal
+    // values, so |z|^2 = z conj(z) exactly.
+    std::set<std::string> fv;
+    expr_free_vars(*c.e, x.kids[0], fv);
+    bool complex = false;
+    for (auto& v : fv) {
+      complex = complex || v == "i" || c.ctx->conjs->count(v);
+    }
+    if (complex) {
+      uint64_t a, b;
+      if (!ev(c, x.kids[0], a)) {
+        return false;
+      }
+      c.conj = !c.conj;
+      bool ok = ev(c, x.kids[0], b);
+      c.conj = !c.conj;
+      if (!ok) {
+        return false;
+      }
+      uint64_t m = mmul(a, b, c.p);
+      if (c.degenerate || !root_val(c, m, 2, out)) {
+        c.degenerate = true;
+        out = 0;
+      }
+      return true;
+    }
+  }
   if (x.text == "ln" && x.kids.size() == 1) {
     return ev_ln(c, x.kids[0], out);
   }
@@ -2486,6 +2532,18 @@ static bool ev(EC& c, int id, uint64_t& out) {
         return false;
       }
       out = v->f % c.p;
+      // conj(...): a complex variable's conjugate, -i for i. Sum indices
+      // (appended after base) are real.
+      if (c.conj && (size_t)(v - c.v->data()) < c.base) {
+        if (x.text == "i") {
+          out = out == 0 ? 0 : c.p - out;
+        } else if (c.ctx && c.ctx->conjs) {
+          auto it = c.ctx->conjs->find(x.text);
+          if (it != c.ctx->conjs->end()) {
+            out = it->second % c.p;
+          }
+        }
+      }
       return true;
     }
     case N_ADD: {
@@ -2748,6 +2806,156 @@ static int64_t igcd(int64_t a, int64_t b) {
   return a;
 }
 
+static thread_local const std::set<std::string>* g_half_angles = nullptr;
+
+void expr_half_angles(const std::set<std::string>* vars) {
+  g_half_angles = vars;
+}
+
+// Prime exponents of a positive rational: numerator up, denominator down.
+static bool rat_primes(Rat q, std::map<uint64_t, int64_t>& out) {
+  if (q.n <= 0) {
+    return false;
+  }
+  for (int side = 0; side < 2; side++) {
+    uint64_t n = (uint64_t)(side == 0 ? q.n : q.d);
+    for (uint64_t d = 2; d * d <= n; d++) {
+      if (d > 1000000) {
+        return false;
+      }
+      while (n % d == 0) {
+        n /= d;
+        out[d] += side == 0 ? 1 : -1;
+      }
+    }
+    if (n > 1) {
+      out[n] += side == 0 ? 1 : -1;
+    }
+  }
+  return true;
+}
+
+// log_b x exactly, when x is a rational power of b (log_4 2 = 1/2); else -1.
+static int rat_log(Rat b, Rat x, Rat& out) {
+  std::map<uint64_t, int64_t> eb, ex;
+  if (!rat_primes(b, eb) || !rat_primes(x, ex)) {
+    return -1;
+  }
+  bool have = false;
+  Rat r{0, 1};
+  for (auto& kv : eb) {
+    if (kv.second != 0) {
+      if (!rat_make(ex[kv.first], kv.second, r)) {
+        return -1;
+      }
+      have = true;
+      break;
+    }
+  }
+  if (!have) {
+    return -1;  // base 1
+  }
+  std::set<uint64_t> ps;
+  for (auto& kv : eb) {
+    ps.insert(kv.first);
+  }
+  for (auto& kv : ex) {
+    ps.insert(kv.first);
+  }
+  for (uint64_t pr : ps) {
+    Rat t;
+    if (!rat_mul(r, Rat{eb[pr], 1}, t) || t.d != 1 || t.n != ex[pr]) {
+      return -1;
+    }
+  }
+  out = r;
+  return 1;
+}
+
+// Gaussian rationals for e^(iA) at half-angle points.
+struct GRat {
+  Rat re, im;
+};
+
+static bool gmul(GRat a, GRat b, GRat& o) {
+  Rat x, y, z, w;
+  return rat_mul(a.re, b.re, x) && rat_mul(a.im, b.im, y) &&
+         rat_mul(a.re, b.im, z) && rat_mul(a.im, b.re, w) &&
+         rat_sub(x, y, o.re) && rat_add(z, w, o.im);
+}
+
+// sin, cos, ... at a point where each angle variable's value t means
+// 2 arctan t; -1 when the angle is not an integer combination of such
+// variables and multiples of pi/2.
+static int rat_trig(const Expr& e, const Node& x, const RatVals& v, Rat& out) {
+  if (!g_half_angles) {
+    return -1;
+  }
+  AngleForm af;
+  if (!expr_angle(e, x.kids[0], af) || af.c.n != 0) {
+    return -1;
+  }
+  Rat twice;
+  if (!rat_mul(af.pi, Rat{2, 1}, twice) || twice.d != 1) {
+    return -1;
+  }
+  GRat acc{{1, 1}, {0, 1}};
+  // e^(i pi k / 2) = i^k
+  int64_t k = ((twice.n % 4) + 4) % 4;
+  static const GRat units[4] = {
+      {{1, 1}, {0, 1}}, {{0, 1}, {1, 1}}, {{-1, 1}, {0, 1}}, {{0, 1}, {-1, 1}}};
+  acc = units[k];
+  for (auto& vc : af.vars) {
+    if (!g_half_angles->count(vc.first) || vc.second.d != 1 ||
+        vc.second.n > 12 || vc.second.n < -12) {
+      return -1;
+    }
+    const Rat* t = nullptr;
+    for (auto& p : v) {
+      if (p.first == vc.first) {
+        t = &p.second;
+      }
+    }
+    if (!t) {
+      return -1;
+    }
+    Rat t2, d, re, im;
+    if (!rat_mul(*t, *t, t2) || !rat_add(Rat{1, 1}, t2, d) ||
+        !rat_sub(Rat{1, 1}, t2, re) || !rat_div(re, d, re) ||
+        !rat_mul(Rat{2, 1}, *t, im) || !rat_div(im, d, im)) {
+      return -1;
+    }
+    GRat ev{re, Rat{vc.second.n < 0 ? -im.n : im.n, im.d}};
+    for (int64_t j = 0; j < (vc.second.n < 0 ? -vc.second.n : vc.second.n);
+         j++) {
+      if (!gmul(acc, ev, acc)) {
+        return -1;
+      }
+    }
+  }
+  const Rat& s = acc.im;
+  const Rat& c = acc.re;
+  Rat num = s, den{1, 1};
+  if (x.text == "cos") {
+    num = c;
+  } else if (x.text == "tan") {
+    den = c;
+  } else if (x.text == "cot") {
+    num = c;
+    den = s;
+  } else if (x.text == "sec") {
+    num = Rat{1, 1};
+    den = c;
+  } else if (x.text == "csc") {
+    num = Rat{1, 1};
+    den = s;
+  }
+  if (den.n == 0) {
+    return 0;
+  }
+  return rat_div(num, den, out) ? 1 : -1;
+}
+
 int expr_rat_at(const Expr& e, int id, const RatVals& v, Rat& out) {
   const Node& x = e.n[id];
   switch (x.k) {
@@ -2862,6 +3070,9 @@ int expr_rat_at(const Expr& e, int id, const RatVals& v, Rat& out) {
       return 1;
     }
     case N_CALL: {
+      if (is_trig_call(x.text) && x.kids.size() == 1) {
+        return rat_trig(e, x, v, out);
+      }
       if (x.text == "sqrt" || x.text == "root") {
         Rat k{2, 1}, a;
         int r;
@@ -2891,6 +3102,26 @@ int expr_rat_at(const Expr& e, int id, const RatVals& v, Rat& out) {
       }
       if (x.text == "abs") {
         out = Rat{args[0].n < 0 ? -args[0].n : args[0].n, args[0].d};
+        return 1;
+      }
+      if (x.text == "log" && args.size() == 2) {
+        if (args[0].n <= 0 || args[1].n <= 0) {
+          return 0;
+        }
+        return rat_log(args[0], args[1], out);
+      }
+      if (x.text == "ln" && args.size() == 1) {
+        if (args[0].n <= 0) {
+          return 0;
+        }
+        if (args[0].n == 1 && args[0].d == 1) {
+          out = Rat{0, 1};
+          return 1;
+        }
+        return -1;
+      }
+      if (x.text == "exp" && args.size() == 1 && args[0].n == 0) {
+        out = Rat{1, 1};
         return 1;
       }
       if (x.text == "gcd" || x.text == "lcm") {
