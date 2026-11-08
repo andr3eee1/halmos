@@ -30,7 +30,8 @@ induction (4g), existence claims (4h), trigonometry (4i) and logarithms
 floor, ceil, max and min (4m), congruences modulo a variable with
 Fermat's and Wilson's theorems (4n), "find all" problems (4o),
 divisors of a number (4p), monotone functions and comparisons of
-numbers (4q), minimum and maximum problems (4r), and gcd and lcm (4s).
+numbers (4q), minimum and maximum problems (4r), gcd and lcm (4s), and the binomial
+theorem (4t).
 
 Still out of scope (each of these goes to human review): synthetic
 geometry, counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
@@ -870,6 +871,18 @@ conditions as hypotheses and no goal); statements are read this way too:
   `gcd(a, b) = gcd(a - b, b)`, `gcd(n, n + 1) = 1`, `gcd(2n + 1, n) = 1`
   and `gcd(n, n + 2) = gcd(n, 2)` check; `gcd(n, n + 2) = 1` is wrong at
   n = 0.
+
+## 4t. The binomial theorem
+
+`sum_(k=0)^n c binom(n, k) X^k Y^(n - k) = c (X + Y)^n` with c, X and Y
+free of k, n symbolic (tactic `known`). The sum is matched on its parsed
+tree (binom(n, k) is n!/(k! (n − k)!)); a missing power is 1. So
+`sum binom(n, k) = 2^n`, `sum binom(n, k) 2^k = 3^n` and the general
+expansion check, and `= 3^n` for the first is wrong at n = 1.
+
+When X + Y = 0 the claim also needs n ≥ 1, since 0^0 = 1: with n ≥ 1,
+`sum (-1)^k binom(n, k) = (1 - 1)^n = 0` checks; without it the claim is
+wrong at n = 0. Generally `0^E = 0` checks when the facts show E ≥ 1.
 
 ## 5. Problem setup
 
