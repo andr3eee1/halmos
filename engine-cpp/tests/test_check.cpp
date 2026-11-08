@@ -1060,10 +1060,10 @@ void test_outcomes() {
   Run ne = check("Then $x != 1$.\n", {}, "x = x");
   CHECK_EQ(ne.o.verdict, std::string("wrong_answer"));
   CHECK(ne.has("\"witness\":{\"x\":\"1\"}"));
-  // A disjunction of inequalities goes to review.
+  // A disjunction of inequalities is checked: one alternative, the others
+  // negated.
   Run dis = check("Then $x < 1$ or $x > 0$.\n", {}, "x = x");
-  CHECK(dis.o.review);
-  CHECK(dis.has("a disjunction of inequalities is not checked"));
+  CHECK(dis.has("the other alternatives assumed false"));
 
   // An assumption the problem does not give.
   Run as = check("Presupunem că $x = 5$.\n", {"x^2 = 4"}, "x = 2 or x = -2");
@@ -1079,8 +1079,9 @@ void test_outcomes() {
   CHECK(bad.has("\"first_issue\":{\"line\":1,\"kind\":\"parse\""));
 
   // A review does not hide a later error from the reviewer.
-  Run later =
-      check("Then $x < 1$ or $x > 0$.\nSo $x = 3$.\n", {"x = 2"}, "x = 2");
+  // (A fact about numbers alone, such as ln 2 < 1, does not stop the
+  // search for a counterexample.)
+  Run later = check("Then $ln 2 < 1$.\nSo $x = 3$.\n", {"x = 2"}, "x = 2");
   CHECK(later.o.review);
   CHECK(later.has("\"status\":\"wrong\""));
 
@@ -1130,11 +1131,11 @@ void test_judge_proofs() {
 }
 
 void test_reviews() {
-  // A step the engine cannot check (a disjunction of inequalities) blocks
-  // the verdict until a reviewer accepts its line; then the rest is judged
-  // as usual.
+  // A step the engine cannot check (an inequality with a logarithm)
+  // blocks the verdict until a reviewer accepts its line; then the rest is
+  // judged as usual.
   ProofCheckIn in;
-  in.text = "Then $x < 1$ or $x > 0$.\nDeci $x = 2$ sau $x = 3$.\n";
+  in.text = "Then $ln 2 < 1$.\nDeci $x = 2$ sau $x = 3$.\n";
   in.spec.hypotheses = {"x^2 - 5x + 6 = 0"};
   in.spec.goal = "x = 2 or x = 3";
   in.seed = 7;
@@ -1428,9 +1429,24 @@ void test_inequalities() {
   CHECK_EQ(ord("Then $x^2 + 1 >= 1$.\n", {}, "x^2 + 1 > 0").o.verdict,
            std::string("unproven_goal"));
 
-  // Disjunctions of inequalities go to review.
+  // Disjunctions of inequalities: one alternative, the others negated.
   Run dis = ord("Then $x > 0$ or $x <= 0$.\n", {}, "x^2 >= 0");
-  CHECK(dis.o.review);
+  CHECK(dis.has("the other alternatives assumed false"));
+  CHECK_EQ(ord("Since $x^2 >= 1$, $x <= -1$ or $x >= 1$.\n", {"x^2 >= 1"},
+               "x^2 >= 1")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK(!ord("Since $x^2 >= 1$, $x <= -1$ or $x >= 2$.\n", {"x^2 >= 1"},
+             "x^2 >= 1")
+             .has("\"verdict\":\"halmos\""));
+  // Dividing by a positive fact: x > 0 and x^2 >= x give x >= 1.
+  CHECK_EQ(ord("Since $x > 0$ and $x^2 >= x$, $x >= 1$.\n",
+               {"x > 0", "x^2 >= x"}, "x >= 1")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK(ord("Since $x > 0$ and $x^2 >= x$, $x >= 1$.\n", {"x > 0", "x^2 >= x"},
+            "x >= 1")
+            .has("multiplying by"));
 
   // max_terms comes from the proof spec.
   ProofSpec s;

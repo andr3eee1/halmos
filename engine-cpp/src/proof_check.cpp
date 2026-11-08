@@ -2751,6 +2751,20 @@ struct Checker {
       for (size_t i = 0; ok && i < by_size.size(); i++) {
         const Fact* f = by_size[i];
         bool any = false;
+        // A fact about numbers alone (ln 2 > 0, sin 1 <= 1) does not depend
+        // on the point: when it cannot be evaluated exactly it constrains
+        // nothing here.
+        if (closed_fact(*f)) {
+          bool exact = true;
+          for (auto& fm : f->forms) {
+            Rat a, c;
+            exact = exact && rat_eval(*fm.l, v, a) == 1 &&
+                    rat_eval(*fm.r, v, c) == 1;
+          }
+          if (!exact) {
+            continue;
+          }
+        }
         for (auto& fm : f->forms) {
           Rat a, c;
           work += 2;
@@ -2908,6 +2922,18 @@ struct Checker {
       }
     }
     return false;
+  }
+
+  static bool closed_fact(const Fact& f) {
+    std::set<std::string> fv;
+    for (auto& fm : f.forms) {
+      vars_rec(*fm.l, fm.l->root, fv);
+      vars_rec(*fm.r, fm.r->root, fv);
+    }
+    if (f.mod) {
+      vars_rec(*f.mod, f.mod->root, fv);
+    }
+    return fv.empty();
   }
 
   // A point where every disjunct is defined and false.
@@ -5684,6 +5710,110 @@ struct Checker {
     return true;
   }
 
+  // t >= 0 from t·g >= 0 when a fact says g > 0: dividing by g. So with
+  // x + 1 > 0, x - 1 >= 0 follows from x^2 - 1 >= 0 (docs 4c).
+  bool positive_factor(bool strict, const Scope& s, const PolyScope& ps,
+                       const std::vector<Col>& facts, const Poly& t,
+                       Cert& out) {
+    int deg = poly_degree(t), tried = 0;
+    for (auto& f : facts) {
+      if (over_budget || tried >= 6) {
+        return false;
+      }
+      if (!f.strict || f.kind != C_FACT || poly_degree(f.p) < 1 ||
+          deg + poly_degree(f.p) > 6) {
+        continue;
+      }
+      tried++;
+      Poly tg;
+      Cert c;
+      if (!poly_mul(t, f.p, tg) ||
+          !staged(tg, strict, 3, s, ps, facts, {}, c)) {
+        continue;
+      }
+      out = c;
+      out.text = "multiplying by " + f.label + " > 0: " + c.text;
+      for (int x : f.lines) {
+        if (std::find(out.from.begin(), out.from.end(), x) == out.from.end()) {
+          out.from.push_back(x);
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // "A or B" with inequalities: one alternative follows once the others
+  // are assumed false (x^2 >= 1 gives x <= -1 or x >= 1). Each is tried as
+  // the one to prove.
+  bool disjunction_claim(int b, const ProofClaim& cl, Step& st) {
+    std::vector<Fact> alts;
+    for (auto& ch : cl.stmt.any) {
+      if (ch.terms.size() != 2 || ch.ops.size() != 1) {
+        return false;
+      }
+      int op = ch.ops[0];
+      Fact a;
+      a.forms = {Form{&ch.terms[0], &ch.terms[1]}};
+      a.line = cl.line;
+      if (op == R_EQ) {
+        a.kind = F_EQ;
+      } else if (op == R_LT || op == R_LE || op == R_GT || op == R_GE) {
+        a.kind = F_ORD;
+        a.op = op;
+      } else {
+        return false;
+      }
+      alts.push_back(a);
+    }
+    for (size_t k = 0; k < alts.size(); k++) {
+      if (over_budget) {
+        break;
+      }
+      // The others, negated: not (a < b) is a >= b; not (a = b) is a != b.
+      BranchState& bs = state(b);
+      size_t before = bs.facts.size();
+      for (size_t j = 0; j < alts.size(); j++) {
+        if (j == k) {
+          continue;
+        }
+        Fact n = alts[j];
+        if (n.kind == F_EQ) {
+          n.kind = F_NE;
+        } else {
+          n.op = n.op == R_LT   ? R_GE
+                 : n.op == R_LE ? R_GT
+                 : n.op == R_GT ? R_LE
+                                : R_LT;
+        }
+        n.line = 0;
+        bs.facts.push_back(n);
+      }
+      bool ok;
+      Cert c;
+      if (alts[k].kind == F_ORD) {
+        c = prove_order(b, alts[k], cl.line);
+        ok = c.tactic != T_NONE;
+      } else {
+        ok = prove_fact(b, alts[k], cl.line);
+      }
+      state(b).facts.resize(before);
+      if (ok) {
+        st.status = ST_OK;
+        st.tactic = c.tactic != T_NONE ? c.tactic : T_CASES;
+        st.from = c.from;
+        st.cert = c.text;
+        const Form& w = alts[k].forms[0];
+        st.reason = "the other alternatives assumed false, " + infix(*w.l) +
+                    " " +
+                    (alts[k].kind == F_ORD ? rel_op_text(alts[k].op) : "=") +
+                    " " + infix(*w.r) + " follows";
+        return true;
+      }
+    }
+    return false;
+  }
+
   Cert prove_order(int b, const Fact& claim, int line) {
     Cert out;
     if (vacuous(b)) {
@@ -5723,6 +5853,9 @@ struct Checker {
       return out;
     }
     if (roots_cert(f, strict, s, ps, facts, t, out)) {
+      return out;
+    }
+    if (positive_factor(strict, s, ps, facts, t, out)) {
       return out;
     }
     // By cases: every case of an exhaustive split under b proves it.
@@ -7953,6 +8086,9 @@ struct Checker {
     }
     if (ordered && !ne && stmt.any.size() == 1) {
       order_claim(b, cl, st);
+      return;
+    }
+    if (ordered && !ne && disjunction_claim(b, cl, st)) {
       return;
     }
     if (ordered || ne) {

@@ -342,10 +342,16 @@ written, with `sqrt(x)` and `root(k, x)` (k up to 6):
 The usual AM-GM chain `a + b + c >= 3 root(3, abc) = 3` (with abc = 1)
 checks link by link.
 
+**Dividing by a positive fact.** When a fact says g > 0, t ≥ 0 also
+follows from t·g ≥ 0: with x > 0, `x^2 >= x` gives `x >= 1`.
+
+**Disjunctions** ("x ≤ −1 or x ≥ 1"): one alternative is proved with the
+others assumed false (not (a ≤ b) is a > b, not (a = b) is a ≠ b); each
+alternative is tried. So x² ≥ 1 gives `x <= -1 or x >= 1`.
+
 **Not covered** (these go to review): fractional powers written as
 exponents (`a^(1/2)`; write `sqrt(a)`), inequalities whose only
-certificates need higher-degree multipliers, disjunctions of inequalities,
-and power means beyond what squaring reaches. Schur's inequality has a
+certificates need higher-degree multipliers, and power means beyond what squaring reaches. Schur's inequality has a
 certificate but is larger than one unexplained step: cite it ("By
 Schur").
 
