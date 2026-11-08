@@ -116,10 +116,15 @@ static bool is_log_word(const std::string& w) {
   return w == "ln" || w == "lg" || w == "log" || w == "exp";
 }
 
+// conj(z), and Typst's overline(z) and bar(z): the complex conjugate.
+static bool is_conj_word(const std::string& w) {
+  return w == "conj" || w == "overline" || w == "bar";
+}
+
 static bool is_func_word(const std::string& w) {
   return w == "frac" || w == "sqrt" || w == "root" || w == "gcd" ||
          w == "lcm" || w == "abs" || w == "binom" || w == "pi" ||
-         is_trig_word(w) || is_log_word(w);
+         is_trig_word(w) || is_log_word(w) || is_conj_word(w);
 }
 
 static bool declared(const ParseOpts* o, const std::string& name) {
@@ -232,7 +237,7 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       size_t after = skip_space(s, i + w.size());
       if (!w.empty() && is_func_word(w) &&
           ((after < n && s[after] == '(') || w == "sqrt" || w == "pi" ||
-           is_trig_word(w) || is_log_word(w))) {
+           is_trig_word(w) || is_log_word(w) || is_conj_word(w))) {
         out.push_back({T_FUNC, w, 0, pos});
         i += w.size();
         continue;
@@ -624,6 +629,10 @@ static int p_call(PS& p) {
   }
   if (is_log_word(name) || name == "log_") {
     return p_log(p, name);
+  }
+  if (is_conj_word(name)) {
+    int arg = p_fn_arg(p, name);
+    return arg < 0 ? -1 : mk(p, N_CALL, "conj", {arg});
   }
   std::vector<int> args;
   if (is_op(peek(p), '(')) {
@@ -1322,6 +1331,9 @@ struct EC {
   // Values before this index come from the caller, with distinct names;
   // sum indices are appended after it.
   size_t base = 0;
+  // Inside conj(...): complex variables take their conjugates' values
+  // (EvalCtx::conjs) and i is -i.
+  bool conj = false;
 };
 
 struct NodeCache {
@@ -2397,6 +2409,40 @@ static bool ev_expfn(EC& c, int kid, uint64_t& out) {
 
 static bool ev_call(EC& c, int id, uint64_t& out) {
   const Node& x = c.e->n[id];
+  if (x.text == "conj" && x.kids.size() == 1) {
+    c.conj = !c.conj;
+    bool ok = ev(c, x.kids[0], out);
+    c.conj = !c.conj;
+    return ok;
+  }
+  if (x.text == "abs" && x.kids.size() == 1 && c.ctx && c.ctx->conjs) {
+    // |z| of a complex z: a root of z conj(z), the same one for equal
+    // values, so |z|^2 = z conj(z) exactly.
+    std::set<std::string> fv;
+    expr_free_vars(*c.e, x.kids[0], fv);
+    bool complex = false;
+    for (auto& v : fv) {
+      complex = complex || v == "i" || c.ctx->conjs->count(v);
+    }
+    if (complex) {
+      uint64_t a, b;
+      if (!ev(c, x.kids[0], a)) {
+        return false;
+      }
+      c.conj = !c.conj;
+      bool ok = ev(c, x.kids[0], b);
+      c.conj = !c.conj;
+      if (!ok) {
+        return false;
+      }
+      uint64_t m = mmul(a, b, c.p);
+      if (c.degenerate || !root_val(c, m, 2, out)) {
+        c.degenerate = true;
+        out = 0;
+      }
+      return true;
+    }
+  }
   if (x.text == "ln" && x.kids.size() == 1) {
     return ev_ln(c, x.kids[0], out);
   }
@@ -2486,6 +2532,18 @@ static bool ev(EC& c, int id, uint64_t& out) {
         return false;
       }
       out = v->f % c.p;
+      // conj(...): a complex variable's conjugate, -i for i. Sum indices
+      // (appended after base) are real.
+      if (c.conj && (size_t)(v - c.v->data()) < c.base) {
+        if (x.text == "i") {
+          out = out == 0 ? 0 : c.p - out;
+        } else if (c.ctx && c.ctx->conjs) {
+          auto it = c.ctx->conjs->find(x.text);
+          if (it != c.ctx->conjs->end()) {
+            out = it->second % c.p;
+          }
+        }
+      }
       return true;
     }
     case N_ADD: {

@@ -379,6 +379,8 @@ export interface ProofSpec {
   functions?: string[];
   forall?: string[];
   forall_where?: string[];
+  // Complex numbers: conj(z) is the conjugate, i the imaginary unit.
+  complex?: string[];
 }
 
 // ------------------------------------------------------------ admin

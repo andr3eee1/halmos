@@ -160,6 +160,10 @@ struct EvalCtx {
   // value of its own; exp of a combination of variables, ln's and integers
   // is the matching product, with e^v from exps and e from euler. Anything
   // else is a value of an arbitrary function.
+  // Complex numbers (docs/proof-engine.md, section 4l): inside conj(...),
+  // a variable listed here takes this value instead (its conjugate,
+  // sampled on its own, or r^2/z on a circle |z| = r), and "i" its negative.
+  const std::map<std::string, uint64_t>* conjs = nullptr;
   const std::map<std::string, uint64_t>* logs = nullptr;
   const std::map<std::string, uint64_t>* exps = nullptr;
   uint64_t euler = 0;

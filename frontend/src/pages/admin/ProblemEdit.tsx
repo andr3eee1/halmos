@@ -45,6 +45,7 @@ interface Form {
   max_step: string;
   max_terms: string;
   functions: string;
+  complex: string;
   forall: string;
   forall_where: string;
 }
@@ -70,6 +71,7 @@ const EMPTY: Form = {
   max_step: "40",
   max_terms: "4",
   functions: "",
+  complex: "",
   forall: "",
   forall_where: "",
 };
@@ -96,6 +98,7 @@ function formOf(p: Problem): Form {
     max_step: String(p.proof_max_step ?? 40),
     max_terms: String(p.proof_spec?.max_terms ?? 4),
     functions: (p.proof_spec?.functions ?? []).join(", "),
+    complex: (p.proof_spec?.complex ?? []).join(", "),
     forall: (p.proof_spec?.forall ?? []).join(", "),
     forall_where: (p.proof_spec?.forall_where ?? []).join("\n"),
   };
@@ -161,6 +164,7 @@ export function ProblemEditPage() {
                 ...(f.max_terms !== "4"
                   ? { max_terms: Number(f.max_terms) }
                   : {}),
+                ...(f.complex.trim() ? { complex: list(f.complex, /,/) } : {}),
                 ...(f.functions.trim()
                   ? { functions: list(f.functions, /,/) }
                   : {}),
@@ -519,6 +523,17 @@ function ProofSetup({
             </span>
           </label>
           <div className="grid gap-4 sm:grid-cols-3">
+            <Field
+              label="Complex numbers"
+              hint="Points as complex numbers, comma separated: conj(z) is the conjugate, i the imaginary unit, |z| = 1 puts z on the unit circle."
+            >
+              <Input
+                className="font-mono"
+                value={f.complex}
+                onChange={(e) => set({ complex: e.target.value })}
+                placeholder="a, b, c"
+              />
+            </Field>
             <Field
               label="Functions"
               hint="Single letters, comma separated: f(x), a_n."

@@ -395,6 +395,40 @@ struct Checker {
   // Logarithms (section 4j): positive variables under ln get a value ln x
   // of their own, variables under exp a value e^v, and e one too.
   std::set<std::string> log_vars, expfn_vars;
+  // Complex numbers (section 4l): each gets a conjugate of its own, or
+  // r^2 / z on a circle |z| = r; "i" is the imaginary unit.
+  std::set<std::string> complex_vars;
+  std::map<std::string, Rat> circle;  // |z| = r from the hypotheses
+  std::map<std::string, uint64_t> conj_vals;
+  std::map<const Bind*, const Expr*> conj_defs;  // conj(def) per binding
+
+  // sqrt(-1) mod p (p = 1 mod 4), consistent with the trig model.
+  uint64_t imag_unit(uint64_t p) {
+    if (ctx.omega && trig_n % 4 == 0) {
+      return mpow(ctx.omega, (uint64_t)(trig_n / 4), p);
+    }
+    if ((p - 1) % 4 != 0) {
+      return 0;
+    }
+    for (uint64_t a = 2; a < 1000; a++) {
+      if (mpow(a, (p - 1) / 2, p) == p - 1) {
+        return mpow(a, (p - 1) / 4, p);
+      }
+    }
+    return 0;
+  }
+
+  bool complex_expr(const Expr& e) {
+    std::set<std::string> fv;
+    expr_free_vars(e, e.root, fv);
+    for (auto& v : fv) {
+      if (v == "i" || complex_vars.count(v)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool any_exp = false;
   std::map<std::string, uint64_t> log_vals, exp_vals;
 
@@ -800,6 +834,37 @@ struct Checker {
       }
     }
     ctx.logs = log_vars.empty() ? nullptr : &log_vals;
+    conj_vals.clear();
+    ctx.conjs = nullptr;
+    if (!complex_vars.empty()) {
+      uint64_t im = imag_unit(p);
+      if (im == 0) {
+        return false;
+      }
+      vals.push_back({"i", im, 0});
+      for (auto& v : s.free) {
+        if (!complex_vars.count(v)) {
+          continue;
+        }
+        auto cr = circle.find(v);
+        uint64_t z = 0;
+        for (auto& vv : vals) {
+          if (vv.name == v) {
+            z = vv.f % p;
+          }
+        }
+        if (cr != circle.end() && z != 0) {
+          // On |z| = r: conj(z) = r^2 / z.
+          uint64_t r2 =
+              mmul(mred(cr->second.n, p), minv(mred(cr->second.d, p), p), p);
+          r2 = mmul(r2, r2, p);
+          conj_vals[v] = mmul(r2, minv(z, p), p);
+        } else {
+          conj_vals[v] = splitmix64(rng) % p;
+        }
+      }
+      ctx.conjs = &conj_vals;
+    }
     ctx.exps = expfn_vars.empty() ? nullptr : &exp_vals;
     ctx.euler = any_exp ? 1 + splitmix64(rng) % (p - 1) : 0;
     angle_vals.clear();
@@ -850,6 +915,28 @@ struct Checker {
         return false;
       }
       vals.push_back({bd->var, f, 0});
+      if (ctx.conjs) {
+        auto cd = conj_defs.find(bd);
+        if (cd == conj_defs.end()) {
+          const Expr* wrapped = nullptr;
+          if (complex_expr(*bd->def)) {
+            Expr wr = *bd->def;
+            wr.n.push_back(Node(N_CALL, "conj", {wr.root}));
+            wr.root = (int)wr.n.size() - 1;
+            wrapped = own(wr);
+          }
+          cd = conj_defs.emplace(bd, wrapped).first;
+        }
+        if (cd->second) {
+          uint64_t cf;
+          bool cdeg;
+          if (!expr_eval_mod(*cd->second, vals, p, cf, cdeg, err, &ctx) ||
+              cdeg) {
+            return false;
+          }
+          conj_vals[bd->var] = cf;
+        }
+      }
       uint64_t w;
       if (ctx.omega && angle_vars.count(bd->var) &&
           bound_angle(*bd->def, p, w)) {
@@ -6392,11 +6479,15 @@ struct Checker {
         trig_n = 0;
       }
     }
-    if (sq.empty() && odd.empty() && trig_n == 0) {
+    if (sq.empty() && odd.empty() && trig_n == 0 && complex_vars.empty()) {
       return;
     }
     auto fits = [&](uint64_t p) {
       if (trig_n && (p - 1) % (uint64_t)trig_n != 0) {
+        return false;
+      }
+      // The imaginary unit needs p = 1 (mod 4).
+      if (!complex_vars.empty() && (p - 1) % 4 != 0) {
         return false;
       }
       for (int64_t r : odd) {
@@ -7084,6 +7175,13 @@ struct Checker {
     } else {
       allowed.insert(in.spec.variables.begin(), in.spec.variables.end());
     }
+    // Complex numbers: i is the imaginary unit, not a variable.
+    complex_vars.insert(in.spec.complex.begin(), in.spec.complex.end());
+    if (!complex_vars.empty()) {
+      allowed.insert("i");
+      all_vars.erase(std::remove(all_vars.begin(), all_vars.end(), "i"),
+                     all_vars.end());
+    }
     // The witnesses are the proof's to choose: it must name them.
     for (auto& v : exist_vars) {
       allowed.erase(v);
@@ -7170,6 +7268,24 @@ struct Checker {
     // the others.
     if (trig_n) {
       angle_relations();
+    }
+    // |z| = r in the hypotheses puts z on a circle: conj(z) = r^2 / z.
+    for (auto& f : state(0).facts) {
+      if (f.line != 0 || f.kind != F_EQ || f.forms.size() != 1) {
+        continue;
+      }
+      for (int side = 0; side < 2; side++) {
+        const Expr& a = *(side == 0 ? f.forms[0].l : f.forms[0].r);
+        const Expr& r = *(side == 0 ? f.forms[0].r : f.forms[0].l);
+        const Node& an = a.n[a.root];
+        Rat rv;
+        if (an.k == N_CALL && an.text == "abs" && an.kids.size() == 1 &&
+            a.n[an.kids[0]].k == N_VAR &&
+            complex_vars.count(a.n[an.kids[0]].text) &&
+            expr_rat(r, {}, rv) == 1 && rv.n > 0) {
+          circle[a.n[an.kids[0]].text] = rv;
+        }
+      }
     }
 
     // sqrt(ab) = sqrt(a) sqrt(b) needs a, b >= 0: such variables are sampled
@@ -7703,7 +7819,8 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
   if (!strings("variables", s.variables) ||
       !strings("hypotheses", s.hypotheses) ||
       !strings("functions", s.functions) || !strings("forall", s.forall) ||
-      !strings("forall_where", s.forall_where)) {
+      !strings("forall_where", s.forall_where) ||
+      !strings("complex", s.complex)) {
     return false;
   }
   for (auto& f : s.functions) {

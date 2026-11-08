@@ -407,6 +407,16 @@ SL="$(field .submission.id)"
 wait_judged bob "$SL"
 has .submission.verdict halmos "a logarithm identity proved in steps is a HALMOS"
 
+PO="e2e-$RUN-orthocenter"
+OSPEC='{"complex":["a","b","c"],"hypotheses":["abs(a) = 1","abs(b) = 1","abs(c) = 1"],"goal":"(b + c)/(b - c) + conj((b + c)/(b - c)) = 0"}'
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PO" --argjson spec "$OSPEC" '{slug: $s, title: "Orthocenter", statement_typst: "The points $a, b, c$ lie on the unit circle and $h = a + b + c$. Prove that $A H perp B C$.", kind: "proof", is_public: true, proof_spec: $spec}')"
+code 201 "admin creates a complex-number geometry problem"
+ORTH=$'Let $h = a + b + c$, so $h - a = b + c$.\nThen $(b + c)/(b - c) + conj((b + c)/(b - c)) = 0$.'
+submit bob "$(jq -nc --arg p "$PO" --arg t "$ORTH" '{problem: $p, kind: "proof", payload: $t}')"
+SO="$(field .submission.id)"
+wait_judged bob "$SO"
+has .submission.verdict halmos "a complex-number proof on the unit circle is a HALMOS"
+
 echo "== admin panel"
 req alice GET /api/v1/admin/overview
 code 200 "admin opens the overview"

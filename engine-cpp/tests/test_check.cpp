@@ -243,6 +243,53 @@ void test_logs() {
   CHECK_EQ(steps.o.verdict, std::string("halmos"));
 }
 
+// Complex numbers for geometry (4l): z and conj(z) independent, |z| = 1
+// puts z on the unit circle.
+void test_complex() {
+  auto cspec = [](std::vector<std::string> cx, std::vector<std::string> hyps,
+                  const char* goal) {
+    ProofSpec s = make_spec(std::move(hyps), goal);
+    s.complex = std::move(cx);
+    return s;
+  };
+  const char* identities[] = {
+      "(a+b) conj(a+b) + (a-b) conj(a-b) = 2 a conj(a) + 2 b conj(b)",
+      "i^2 = -1",
+      "conj(i) = -i",
+      "(1 + i)(1 - i) = 2",
+      "abs(a)^2 = a conj(a)",
+      "conj(a b) = conj(a) conj(b)",
+  };
+  for (const char* id : identities) {
+    Run r = spec_run(std::string("Then $") + id + "$.\n",
+                     cspec({"a", "b"}, {}, id));
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "complex identity not verified: %s\n", id);
+      CHECK(false);
+    }
+  }
+  CHECK(!spec_run("Then $conj(a) = a$.\n", cspec({"a"}, {}, "conj(a) = a"))
+             .has("\"status\":\"ok\""));
+  // The orthocenter of a triangle inscribed in the unit circle is
+  // h = a + b + c, and AH is perpendicular to BC.
+  const char* orth =
+      "Let $h = a + b + c$.\n"
+      "Then $(h - a)/(b - c) + conj((h - a)/(b - c)) = 0$.\n";
+  const char* perp =
+      "(a + b + c - a)/(b - c) + conj((a + b + c - a)/(b - c)) = 0";
+  Run r = spec_run(
+      orth,
+      cspec({"a", "b", "c"}, {"abs(a) = 1", "abs(b) = 1", "abs(c) = 1"}, perp));
+  CHECK(
+      r.has("\"math\":\"(h - a)/(b - c) + conj((h - a)/(b - c)) = 0\","
+            "\"status\":\"ok\""));
+  // Off the circle it is false, and not proved.
+  r = spec_run(orth, cspec({"a", "b", "c"}, {}, perp));
+  CHECK(
+      !r.has("\"math\":\"(h - a)/(b - c) + conj((h - a)/(b - c)) = 0\","
+             "\"status\":\"ok\""));
+}
+
 // False trigonometric and logarithmic steps are wrong, with exact
 // counterexamples: angles 2 arctan t, logs of rational powers.
 void test_exact_counterexamples() {
@@ -1544,6 +1591,7 @@ void test_check() {
   test_logs();
   test_sums();
   test_exact_counterexamples();
+  test_complex();
   test_statement_goals();
   test_irrational();
   test_not_equal();
