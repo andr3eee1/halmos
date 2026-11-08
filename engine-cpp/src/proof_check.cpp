@@ -3550,6 +3550,197 @@ struct Checker {
                why) == 1;
   }
 
+  // ----------------------------------------------------------- gcd, lcm
+  //
+  // docs/proof-engine.md, 4s. gcd(A, B) and lcm(A, B) of integers are
+  // integers; gcd divides A and B and is >= 0; lcm is a multiple of both
+  // and is >= 0. Equations between gcds are decided by Euclid's algorithm
+  // on polynomials: gcd(P, Q) = gcd(P, Q mod P) while P has a variable with
+  // coefficient 1 (Q mod P is Q with that variable solved from P = 0).
+
+  std::set<std::string> gcd_known;  // calls whose facts are added
+
+  static bool integer_atom(const std::string& n) {
+    return n.rfind("gcd(", 0) == 0 || n.rfind("lcm(", 0) == 0 ||
+           n.rfind("floor(", 0) == 0 || n.rfind("ceil(", 0) == 0;
+  }
+
+  // The facts of every gcd and lcm in the claim and the branch's
+  // definitions, at the root (true for every value).
+  void gcd_facts(int b, const ProofClaim& cl) {
+    std::vector<const Expr*> es;
+    exprs_of(cl.stmt, es);
+    for (auto* bd : scope(b).binds) {
+      es.push_back(bd->def);
+    }
+    for (auto* e : es) {
+      for (size_t id = 0; id < e->n.size(); id++) {
+        const Node& x = e->n[id];
+        if (x.k != N_CALL || x.kids.size() != 2 ||
+            (x.text != "gcd" && x.text != "lcm")) {
+          continue;
+        }
+        std::string key = canon_rec(*e, (int)id);
+        if (!gcd_known.insert(key).second) {
+          continue;
+        }
+        const Expr* call = own(expr_sub(*e, (int)id));
+        for (int k : x.kids) {
+          const Expr* arg = own(expr_sub(*e, k));
+          Fact d;
+          d.kind = F_CONG;
+          d.line = 0;
+          d.always = true;
+          // gcd | arg, arg | lcm.
+          d.forms.push_back(Form{x.text == "gcd" ? arg : call, zero});
+          d.mod = x.text == "gcd" ? call : arg;
+          add_fact(0, d);
+        }
+        Fact nn;
+        nn.kind = F_ORD;
+        nn.op = R_GE;
+        nn.forms.push_back(Form{call, zero});
+        nn.line = 0;
+        nn.always = true;
+        add_fact(0, nn);
+      }
+    }
+  }
+
+  // Euclid on (p, q): while one has a variable with coefficient ±1, the
+  // other is reduced modulo it. Ends with the pair, its gcd unchanged.
+  void euclid(Poly& p, Poly& q) {
+    for (int round = 0; round < 12; round++) {
+      bool moved = false;
+      for (int side = 0; side < 2; side++) {
+        Poly& div = side == 0 ? p : q;
+        Poly& red = side == 0 ? q : p;
+        int v;
+        Poly def;
+        std::set<int> none;
+        if (poly_is_zero(div) || !unit_solve(div, none, v, def)) {
+          continue;
+        }
+        Poly r;
+        if (!poly_subst(red, {{v, def}}, r) || poly_equal(r, red)) {
+          continue;
+        }
+        red = r;
+        moved = true;
+      }
+      if (!moved) {
+        return;
+      }
+    }
+  }
+
+  // The pair up to order and signs, as text: "a|b".
+  std::string gcd_key(Poly p, Poly q) {
+    for (Poly* x : {&p, &q}) {
+      if (!x->t.empty() && x->t.rbegin()->second.n < 0) {
+        poly_scale(*x, Rat{-1, 1}, *x);
+      }
+    }
+    std::string a = poly_text(p, pv), c = poly_text(q, pv);
+    if (a > c) {
+      std::swap(a, c);
+    }
+    return a + "|" + c;
+  }
+
+  // An alternative of a known disjunction whose other alternatives each
+  // contradict the facts: d = -1 or d = 1, and d >= 0, give d = 1.
+  bool or_elimination(int b, const Form& f, Check& out) {
+    Scope s = scope(b);
+    for (auto* x : s.facts) {
+      if (x->kind != F_OR) {
+        continue;
+      }
+      int hit = -1;
+      for (size_t i = 0; i < x->forms.size(); i++) {
+        if (same_statement(x->forms[i], f)) {
+          hit = (int)i;
+        }
+      }
+      if (hit < 0) {
+        continue;
+      }
+      bool all = true;
+      for (size_t i = 0; i < x->forms.size() && all; i++) {
+        if ((int)i == hit) {
+          continue;
+        }
+        BranchState& bs = state(b);
+        size_t before = bs.facts.size();
+        Fact alt;
+        alt.kind = F_EQ;
+        alt.forms.push_back(x->forms[i]);
+        alt.line = 0;
+        bs.facts.push_back(alt);
+        all = order_contradiction(b);
+        state(b).facts.resize(before);
+      }
+      if (all) {
+        out.tactic = T_CASES;
+        out.from = {x->line};
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // gcd(A, B) = gcd(C, D), or gcd(A, B) = c with c a number.
+  bool gcd_equation(int b, const Form& f, Check& out) {
+    Scope s = scope(b);
+    PolyScope ps;
+    poly_scope(s, ps);
+    auto pair_of = [&](const Expr* e, Poly& p, Poly& q) {
+      const Node& x = e->n[e->root];
+      if (x.k != N_CALL || x.text != "gcd" || x.kids.size() != 2 ||
+          !integral(b, *e, x.kids[0]) || !integral(b, *e, x.kids[1])) {
+        return false;
+      }
+      RatFun a, c;
+      if (!ratfun_of(expr_sub(*e, x.kids[0]), pv, ps.sub, a) ||
+          !ratfun_of(expr_sub(*e, x.kids[1]), pv, ps.sub, c) ||
+          !a.den.empty() || !c.den.empty() || !poly_integral(a.num) ||
+          !poly_integral(c.num)) {
+        return false;
+      }
+      p = a.num;
+      q = c.num;
+      euclid(p, q);
+      return true;
+    };
+    Poly pa, qa, pb, qb;
+    bool l = pair_of(f.l, pa, qa), r = pair_of(f.r, pb, qb);
+    bool ok = false;
+    if (l && r) {
+      ok = gcd_key(pa, qa) == gcd_key(pb, qb);
+    } else if (l || r) {
+      // gcd(...) = c: the pair reduces to (0, ±c), or to (·, ±1) for c = 1.
+      Rat c;
+      const Expr* other = l ? f.r : f.l;
+      Poly& p = l ? pa : pb;
+      Poly& q = l ? qa : qb;
+      Rat kp, kq;
+      if (rat_eval(*other, {}, c) == 1 && c.d == 1 && c.n >= 0) {
+        bool pc = poly_constant(p, kp), qc = poly_constant(q, kq);
+        auto unit = [](Rat k) {
+          return k.d == 1 && (k.n == 1 || k.n == -1);
+        };
+        ok = (c.n == 1 && ((pc && unit(kp)) || (qc && unit(kq)))) ||
+             (pc && kp.n == 0 && qc && (kq.n == c.n || kq.n == -c.n)) ||
+             (qc && kq.n == 0 && pc && (kp.n == c.n || kp.n == -c.n));
+      }
+    }
+    if (ok) {
+      out.tactic = T_MODULO;
+      out.note = "Euclid's algorithm";
+    }
+    return ok;
+  }
+
   // ------------------------------------------- congruences, any modulus
   //
   // A modulus that is not a number (docs/proof-engine.md, 4n): l ≡ r
@@ -3567,8 +3758,9 @@ struct Checker {
   // power, as a plain integer variable, and h solved for it.
   bool unit_solve(const Poly& h, const std::set<int>& skip, int& v, Poly& def) {
     for (int x : poly_vars(h)) {
-      if (skip.count(x) || !plain_name(pv.names[x]) ||
-          !ints.count(pv.names[x])) {
+      const std::string& name = pv.names[x];
+      if (skip.count(x) ||
+          !((plain_name(name) && ints.count(name)) || integer_atom(name))) {
         continue;
       }
       Rat c{0, 1};
@@ -3625,8 +3817,18 @@ struct Checker {
     switch (x.k) {
       case N_NUM:
         return x.text.find('.') == std::string::npos;
-      case N_VAR:
-        return ints.count(x.text) > 0 || params.count(x.text) > 0;
+      case N_VAR: {
+        if (ints.count(x.text) > 0 || params.count(x.text) > 0) {
+          return true;
+        }
+        // "Let d = gcd(a, b)": an integer by its definition.
+        for (auto* bd : scope(b).binds) {
+          if (bd->var == x.text) {
+            return integral(b, *bd->def, bd->def->root);
+          }
+        }
+        return false;
+      }
       case N_ADD:
       case N_SUB:
       case N_MUL:
@@ -3658,6 +3860,19 @@ struct Checker {
       case N_PROD:
         // n!: a product of the integers 1..n.
         return x.text == "#f" && integral(b, e, x.kids[1]);
+      case N_CALL:
+        if (x.text == "floor" || x.text == "ceil") {
+          return true;
+        }
+        if (x.text == "gcd" || x.text == "lcm" || x.text == "abs") {
+          for (int k : x.kids) {
+            if (!integral(b, e, k)) {
+              return false;
+            }
+          }
+          return true;
+        }
+        return false;
       default:
         return false;
     }
@@ -3758,11 +3973,40 @@ struct Checker {
     return out;
   }
 
+  // e as a rational function with sub applied to its atoms too: a gcd or
+  // floor taken modulo itself is 0 like a variable would be.
+  bool rf_sub(const Expr& e, const std::map<int, Poly>& sub, RatFun& out) {
+    if (!ratfun_of(e, pv, sub, out) || !poly_subst(out.num, sub, out.num)) {
+      return false;
+    }
+    for (auto& d : out.den) {
+      if (!poly_subst(d, sub, d)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   // 1 verified, -1 undecided (`why` says why).
   int symbolic_congruence(int b, const Form& f0, const Expr* mod,
                           std::string& why) {
     if (vacuous(b)) {
       return 1;
+    }
+    // A known congruence, restated (a | lcm(a, b)).
+    {
+      Fact claim;
+      claim.kind = F_CONG;
+      claim.forms.push_back(f0);
+      claim.mod = mod;
+      Scope s0 = scope(b);
+      for (auto* x : s0.facts) {
+        if (x->kind == F_CONG && x->mod && same_congruence(*x, claim)) {
+          sym_from = {x->line};
+          sym_used.clear();
+          return 1;
+        }
+      }
     }
     Form f = f0;
     std::set<std::string> used;
@@ -3811,6 +4055,9 @@ struct Checker {
       why = "this congruence is too large to check";
       return -1;
     }
+    // Moduli are compared before any fact is applied: n := 0 would turn
+    // gcd(n, n + 1) into another number.
+    const std::map<int, Poly> sub0 = sub;
     // Known congruences modulo a multiple of M, used as equations mod M.
     // One that reduces to a number k says M | k (n + 1 | n^2 + 1 gives
     // n + 1 | 2): the claim then holds if it reduces to a multiple of the
@@ -3823,15 +4070,15 @@ struct Checker {
         continue;
       }
       RatFun fm, dl, dr, d;
-      if (!ratfun_of(*x->mod, pv, sub, fm) || !fm.den.empty() ||
+      if (!rf_sub(*x->mod, sub0, fm) || !fm.den.empty() ||
           !poly_is_zero(fm.num)) {
         continue;  // not a multiple of M
       }
       std::set<std::string> names = modded;
       if (hidden_use(*x->forms[0].l, x->forms[0].l->root, names, false) ||
           hidden_use(*x->forms[0].r, x->forms[0].r->root, names, false) ||
-          !ratfun_of(*x->forms[0].l, pv, sub, dl) ||
-          !ratfun_of(*x->forms[0].r, pv, sub, dr) || !ratfun_sub(dl, dr, d) ||
+          !rf_sub(*x->forms[0].l, sub, dl) ||
+          !rf_sub(*x->forms[0].r, sub, dr) || !ratfun_sub(dl, dr, d) ||
           !d.den.empty() || !poly_integral(d.num)) {
         continue;
       }
@@ -3861,8 +4108,8 @@ struct Checker {
     RatFun a, c, d;
     Rat t;
     bool vanishes =
-        ratfun_of(*f.l, pv, sub, a) && ratfun_of(*f.r, pv, sub, c) &&
-        ratfun_sub(a, c, d) && d.den.empty() &&
+        rf_sub(*f.l, sub, a) && rf_sub(*f.r, sub, c) && ratfun_sub(a, c, d) &&
+        d.den.empty() &&
         (poly_is_zero(d.num) ||
          (kgcd > 0 && poly_constant(d.num, t) && t.d == 1 && t.n % kgcd == 0));
     if (!vanishes) {
@@ -4350,6 +4597,24 @@ struct Checker {
     if (!ratfun_of(*f.l, pv, sub, a) || !ratfun_of(*f.r, pv, sub, c) ||
         !ratfun_sub(a, c, d)) {
       return false;
+    }
+    // An integer atom solved by an equation (gcd(a, b) = -1) is replaced
+    // too; roots and |x| stay atoms, their side facts need them.
+    std::map<int, Poly> atoms;
+    for (auto& kv : sub) {
+      if (integer_atom(pv.names[kv.first])) {
+        atoms.insert(kv);
+      }
+    }
+    if (!atoms.empty()) {
+      if (!poly_subst(d.num, atoms, d.num)) {
+        return false;
+      }
+      for (auto& den : d.den) {
+        if (!poly_subst(den, atoms, den)) {
+          return false;
+        }
+      }
     }
     out = d.num;
     if (numerator_only) {
@@ -8282,6 +8547,7 @@ struct Checker {
   // branch b. Returns the step status.
   void derive(int b, const ProofClaim& cl, Step& st) {
     const Statement& stmt = cl.stmt;
+    gcd_facts(b, cl);
     if (stmt.kind == S_MEM) {
       Fact f = facts_of(stmt, cl.line)[0];
       std::string why;
@@ -8392,6 +8658,12 @@ struct Checker {
     Check c = verify(b, {f}, cl.line);
     if (c.tactic == T_NONE && !over_budget) {
       root_equation(b, f, c);
+    }
+    if (c.tactic == T_NONE && !over_budget) {
+      gcd_equation(b, f, c);
+    }
+    if (c.tactic == T_NONE && !over_budget) {
+      or_elimination(b, f, c);
     }
     if (c.tactic == T_DIVIDE && !c.divisor_ok) {
       st.link = form_text(f);
