@@ -3715,6 +3715,233 @@ struct Checker {
     return true;
   }
 
+  // ---------------------------- trigonometric equations, all solutions
+  //
+  // x = c + p k (or several such families) from sin x = s (cos, tan), k a
+  // new integer the line declares ("k in ZZ", "for some integer k"):
+  // docs/proof-engine.md, 4i. Both sides are periodic, so they are
+  // compared numerically over a window longer than their common period.
+
+  std::set<std::string> int_params;  // k in x = pi/6 + 2 k pi
+
+  // The proof's line says "integer" ("for some integer k"; Romanian
+  // "intreg").
+  bool line_says_integer(int want) const {
+    const std::string& t = in.text;
+    int line = 1;
+    size_t at = 0;
+    while (line < want && at != std::string::npos) {
+      at = t.find('\n', at);
+      if (at != std::string::npos) {
+        at++;
+      }
+      line++;
+    }
+    if (at == std::string::npos) {
+      return false;
+    }
+    size_t nl = t.find('\n', at);
+    std::string prose = proof_fold_prose(
+        t.substr(at, nl == std::string::npos ? std::string::npos : nl - at));
+    return prose.find("integer") != std::string::npos ||
+           prose.find("intreg") != std::string::npos;
+  }
+
+  // Unknown variables a claim may introduce as integer parameters: the
+  // same line declares them ("$k in ZZ$") or says "integer".
+  void introduce_parameters(const ProofClaim& cl) {
+    std::set<std::string> vs;
+    std::vector<const Expr*> es;
+    exprs_of(cl.stmt, es);
+    for (auto* e : es) {
+      vars_rec(*e, e->root, vs);
+    }
+    bool says_integer = line_says_integer(cl.line);
+    for (auto& v : vs) {
+      if (params.count(v) || v.size() != 1 || int_params.count(v) ||
+          std::find(in.spec.find.begin(), in.spec.find.end(), v) !=
+              in.spec.find.end()) {
+        continue;
+      }
+      // Prose ("for some integer k") introduces only a new variable; a
+      // declaration on the same line may have been read before this claim.
+      bool declared = says_integer && !allowed.count(v);
+      for (auto& other : g.claims) {
+        if (other.line != cl.line) {
+          continue;
+        }
+        const Statement& sm = other.stmt;
+        if (sm.kind == S_DECL && (sm.set == "ZZ" || sm.set == "NN") &&
+            std::find(sm.vars.begin(), sm.vars.end(), v) != sm.vars.end()) {
+          declared = true;
+        }
+        if (sm.kind == S_MEM && !sm.negated && sm.set == "ZZ" &&
+            sm.expr.n[sm.expr.root].k == N_VAR &&
+            sm.expr.n[sm.expr.root].text == v) {
+          declared = true;
+        }
+        // "for some integer $k$": the bare $k$ is read as its own claim.
+        if (says_integer && sm.kind == S_EXPR &&
+            sm.expr.n[sm.expr.root].k == N_VAR &&
+            sm.expr.n[sm.expr.root].text == v) {
+          declared = true;
+        }
+      }
+      if (declared) {
+        allowed.insert(v);
+        ints.insert(v);
+        int_params.insert(v);
+      }
+    }
+  }
+
+  // e = c + p k with k the one parameter in it: c, p, and k.
+  bool family_of(const Expr& e, long double& c, long double& p,
+                 std::string& k) {
+    std::set<std::string> vs;
+    vars_rec(e, e.root, vs);
+    std::vector<std::string> ks;
+    for (auto& v : vs) {
+      if (int_params.count(v)) {
+        ks.push_back(v);
+      } else if (!params.count(v)) {
+        return false;
+      }
+    }
+    if (ks.size() != 1) {
+      return false;
+    }
+    k = ks[0];
+    long double at[3];
+    for (int i = 0; i < 3; i++) {
+      RatVals v{{k, Rat{i, 1}}};
+      for (auto& pr : in.params) {
+        v.push_back({pr.name, Rat{pr.v, 1}});
+      }
+      if (!approx(e, e.root, at[i], &v)) {
+        return false;
+      }
+    }
+    c = at[0];
+    p = at[1] - at[0];
+    return std::fabs((at[2] - at[1]) - p) < 1e-9L && std::fabs(p) > 1e-6L;
+  }
+
+  bool trig_family(int b, const std::vector<Form>& forms, Check& out) {
+    const long double pi = 3.14159265358979323846L, eps = 1e-9L;
+    std::string var;
+    std::vector<std::pair<long double, long double>> fams;  // c, p
+    for (auto& f : forms) {
+      const Expr* side = nullptr;
+      const Expr* val = nullptr;
+      for (int s = 0; s < 2; s++) {
+        const Expr* e = s == 0 ? f.l : f.r;
+        if (e->n[e->root].k == N_VAR && !int_params.count(e->n[e->root].text)) {
+          side = e;
+          val = s == 0 ? f.r : f.l;
+        }
+      }
+      long double c, p;
+      std::string k;
+      if (!side || !family_of(*val, c, p, k)) {
+        return false;
+      }
+      const std::string& name = side->n[side->root].text;
+      if (!var.empty() && var != name) {
+        return false;
+      }
+      var = name;
+      // p a rational multiple of pi with a small denominator.
+      long double r = p / pi;
+      bool small = false;
+      for (int d = 1; d <= 12 && !small; d++) {
+        small = std::fabs(r * d - std::round(r * d)) < 1e-9L;
+      }
+      if (!small) {
+        return false;
+      }
+      fams.push_back({c, std::fabs(p)});
+    }
+    // The equation.
+    std::string fn;
+    long double value = 0;
+    for (auto* x : scope(b).facts) {
+      if (x->kind != F_EQ || x->forms.size() != 1) {
+        continue;
+      }
+      for (int k = 0; k < 2 && fn.empty(); k++) {
+        const Expr* e = k == 0 ? x->forms[0].l : x->forms[0].r;
+        const Expr* o = k == 0 ? x->forms[0].r : x->forms[0].l;
+        const Node& c = e->n[e->root];
+        long double v;
+        if (c.k == N_CALL && c.kids.size() == 1 &&
+            (c.text == "sin" || c.text == "cos" || c.text == "tan") &&
+            e->n[c.kids[0]].k == N_VAR && e->n[c.kids[0]].text == var &&
+            approx(*o, o->root, v)) {
+          fn = c.text;
+          value = v;
+        }
+      }
+    }
+    if (fn.empty()) {
+      return false;
+    }
+    // The true solutions, and the claimed ones, on [-90, 90]; compared on
+    // [-80, 80], longer than any common period allowed above.
+    std::vector<long double> base;
+    long double period = 2 * pi;
+    if (fn == "tan") {
+      base = {std::atan(value)};
+      period = pi;
+    } else if (std::fabs(value) <= 1 + eps) {
+      long double v = std::max(-1.0L, std::min(1.0L, value));
+      long double a = fn == "sin" ? std::asin(v) : std::acos(v);
+      base = fn == "sin" ? std::vector<long double>{a, pi - a}
+                         : std::vector<long double>{a, -a};
+    }
+    auto expand = [&](long double c, long double p) {
+      std::vector<long double> vals;
+      long double k0 = std::floor((-90 - c) / p);
+      for (long double k = k0; c + k * p <= 90; k += 1) {
+        vals.push_back(c + k * p);
+      }
+      return vals;
+    };
+    std::vector<long double> truth, claim;
+    for (long double a : base) {
+      for (auto t : expand(a, period)) {
+        truth.push_back(t);
+      }
+    }
+    for (auto& f : fams) {
+      for (auto t : expand(f.first, f.second)) {
+        claim.push_back(t);
+      }
+    }
+    auto covers = [&](const std::vector<long double>& from,
+                      const std::vector<long double>& in_set) {
+      for (auto t : from) {
+        if (t < -80 || t > 80) {
+          continue;
+        }
+        bool hit = false;
+        for (auto u : in_set) {
+          hit = hit || std::fabs(t - u) < eps;
+        }
+        if (!hit) {
+          return false;
+        }
+      }
+      return true;
+    };
+    if (truth.empty() || !covers(truth, claim) || !covers(claim, truth)) {
+      return false;
+    }
+    out.tactic = T_NUMERIC;
+    out.note = "the general solution of " + fn + " " + var;
+    return true;
+  }
+
   // ------------------------------------------------ the binomial theorem
   //
   // sum_(k=0)^n c binom(n, k) X^k Y^(n - k) = c (X + Y)^n, with c, X, Y free
@@ -9213,6 +9440,9 @@ struct Checker {
       if (c.tactic == T_NONE && !over_budget) {
         trig_interval(b, forms, c);
       }
+      if (c.tactic == T_NONE && !over_budget) {
+        trig_family(b, forms, c);
+      }
       if (c.tactic != T_NONE && c.tactic != T_DIVIDE) {
         verified(st, c);
         for (auto& f : facts_of(stmt, cl.line)) {
@@ -9257,6 +9487,9 @@ struct Checker {
     }
     if (c.tactic == T_NONE && !over_budget) {
       trig_interval(b, {f}, c);
+    }
+    if (c.tactic == T_NONE && !over_budget) {
+      trig_family(b, {f}, c);
     }
     if (c.tactic == T_NONE && !over_budget) {
       power_of_zero(b, f, c);
@@ -9441,6 +9674,7 @@ struct Checker {
         return;
       }
     }
+    introduce_parameters(cl);
     if (!uses_known_vars(cl.stmt, bad)) {
       st.status = ST_PARSE;
       st.reason = "unknown variable '" + bad +
@@ -9814,6 +10048,22 @@ struct Checker {
         for (auto& p : in.params) {
           fv.erase(p.name);
         }
+        // An integer parameter the line declares: x = pi/6 + 2 k pi.
+        for (auto it = fv.begin(); it != fv.end();) {
+          bool param = it->size() == 1 && line_says_integer(c.line);
+          for (auto& o : pg.claims) {
+            const Statement& sm = o.stmt;
+            param = param ||
+                    (o.line == c.line && sm.kind == S_DECL &&
+                     (sm.set == "ZZ" || sm.set == "NN") &&
+                     std::find(sm.vars.begin(), sm.vars.end(), *it) !=
+                         sm.vars.end()) ||
+                    (o.line == c.line && sm.kind == S_MEM && !sm.negated &&
+                     sm.set == "ZZ" && sm.expr.n[sm.expr.root].k == N_VAR &&
+                     sm.expr.n[sm.expr.root].text == *it);
+          }
+          it = param ? fv.erase(it) : std::next(it);
+        }
         ok = ok && side >= 0 && fv.empty();
       }
       if (ok) {
@@ -10064,7 +10314,22 @@ struct Checker {
             std::map<std::string, const Expr*> ps{{p.name, num_expr(p.v)}};
             at = subst_fact(at, ps, 0);
           }
-          int t = closed_truth(at);
+          // A family x = c + p k: the conditions hold for every k tried.
+          std::set<std::string> left;
+          for (auto& fm : at.forms) {
+            vars_rec(*fm.l, fm.l->root, left);
+            vars_rec(*fm.r, fm.r->root, left);
+          }
+          int t = 1;
+          if (left.size() == 1) {
+            for (int64_t kv = -3; kv <= 3 && t == 1; kv++) {
+              std::map<std::string, const Expr*> ks{
+                  {*left.begin(), num_expr(kv)}};
+              t = closed_truth(subst_fact(at, ks, 0));
+            }
+          } else {
+            t = closed_truth(at);
+          }
           if (t == 0) {
             find_why = text + " does not satisfy " + fact_text(f);
             find_fail = (int)shown.size() - 1;
