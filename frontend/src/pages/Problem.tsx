@@ -656,6 +656,14 @@ function ProofGuide() {
               <code className="font-mono">$ln(x y) = ln x + ln y$</code>.
             </li>
             <li>
+              <code className="font-mono">floor</code>,{" "}
+              <code className="font-mono">ceil</code>,{" "}
+              <code className="font-mono">max</code> and{" "}
+              <code className="font-mono">min</code> work as written: with{" "}
+              <code className="font-mono">$n = 2k$</code>, the judge knows{" "}
+              <code className="font-mono">$floor((n+1)/2) = k$</code>.
+            </li>
+            <li>
               Existence: name the numbers, then show they work: “Take{" "}
               <code className="font-mono">$a = 1$</code> and{" "}
               <code className="font-mono">$b = 2$</code>. Then{" "}

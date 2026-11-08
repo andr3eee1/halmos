@@ -2805,27 +2805,48 @@ struct Checker {
     return found;
   }
 
+  // floor or ceil somewhere in the forms: integers alone may not break a
+  // false claim (floor(x + 1/2) = floor(x) holds at every integer).
+  static bool rounding(const std::vector<Form>& forms) {
+    for (auto& f : forms) {
+      for (const Expr* e : {f.l, f.r}) {
+        for (auto& x : e->n) {
+          if (x.k == N_CALL && (x.text == "floor" || x.text == "ceil")) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   // A point where every disjunct is defined and false.
   bool counterexample(int b, const std::vector<Form>& forms, Step& st) {
     RatVals v;
     Rat lhs, rhs;
-    bool found = with_half_angles(b, forms, [&]() {
-      return search(
-          b,
-          [&](const RatVals& vals) {
-            for (auto& f : forms) {
-              Rat a, c;
-              if (rat_eval(*f.l, vals, a) != 1 ||
-                  rat_eval(*f.r, vals, c) != 1 || rat_cmp(a, c) == 0) {
-                return false;
+    bool found = false;
+    for (int den : {1, 2, 3}) {
+      if (found || (den > 1 && !rounding(forms))) {
+        break;
+      }
+      found = with_half_angles(b, forms, [&]() {
+        return search(
+            b,
+            [&](const RatVals& vals) {
+              for (auto& f : forms) {
+                Rat a, c;
+                if (rat_eval(*f.l, vals, a) != 1 ||
+                    rat_eval(*f.r, vals, c) != 1 || rat_cmp(a, c) == 0) {
+                  return false;
+                }
+                lhs = a;
+                rhs = c;
               }
-              lhs = a;
-              rhs = c;
-            }
-            return true;
-          },
-          v);
-    });
+              return true;
+            },
+            v, den);
+      });
+    }
     if (found) {
       st.witness = vals_json(v);
       half_now.clear();
@@ -3612,6 +3633,20 @@ struct Checker {
     }
   }
 
+  // Integers introduced by write_as, with the branch that introduced them:
+  // a sibling case may introduce the same name again.
+  std::map<std::string, int> written;
+
+  // Branch a is b or one of its ancestors.
+  bool encloses(int a, int b) const {
+    for (int x = b; x >= 0; x = g.branches[x].parent) {
+      if (x == a) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // "Let n = 3k + 1": a new integer k is legitimate when the branch proves
   // n ≡ 1 (mod 3). Returns true if the claim was handled this way.
   bool write_as(int b, const ProofClaim& cl, Step& st) {
@@ -3634,7 +3669,9 @@ struct Checker {
         if (params.count(x)) {
           continue;
         }
-        if (allowed.count(x) || !k.empty()) {
+        auto w = written.find(x);
+        bool stale = w != written.end() && !encloses(w->second, b);
+        if ((allowed.count(x) && !stale) || !k.empty()) {
           other = true;
           break;
         }
@@ -3660,6 +3697,7 @@ struct Checker {
       int64_t c = e1.n - e0.n;
       ints.insert(k);
       allowed.insert(k);
+      written[k] = b;
       // n ≡ c*k + d (mod |c|) for every integer k is n ≡ d (mod c).
       Expr cexpr;
       ExprErr pe;
@@ -3898,7 +3936,10 @@ struct Checker {
 
   bool all_integer_vars(const Poly& p) {
     for (int v : poly_vars(p)) {
-      if (!ints.count(pv.names[v])) {
+      const std::string& n = pv.names[v];
+      // floor(E) and ceil(E) are integers whatever E is.
+      bool rounded = n.rfind("floor(", 0) == 0 || n.rfind("ceil(", 0) == 0;
+      if (!ints.count(n) && !rounded) {
         return false;
       }
     }
@@ -5336,7 +5377,8 @@ struct Checker {
       for (size_t id = 0; id < e->n.size(); id++) {
         const Node& x = e->n[id];
         if (x.k != N_CALL || x.kids.size() != 1 ||
-            (x.text != "sin" && x.text != "cos" && x.text != "exp")) {
+            (x.text != "sin" && x.text != "cos" && x.text != "exp" &&
+             x.text != "floor" && x.text != "ceil")) {
           continue;
         }
         std::string key = canon_rec(*e, (int)id);
@@ -5346,6 +5388,15 @@ struct Checker {
         Expr call = expr_sub(*e, (int)id);
         if (x.text == "exp") {
           add_bound(call, R_GT, zero);
+          continue;
+        }
+        if (x.text == "floor" || x.text == "ceil") {
+          // floor(E) <= E < floor(E) + 1 and ceil(E) - 1 < E <= ceil(E).
+          bool fl = x.text == "floor";
+          Expr arg = expr_sub(*e, x.kids[0]);
+          Expr shifted = join(call, *num_expr(fl ? 1 : -1), N_ADD);
+          add_bound(call, fl ? R_LE : R_GE, own(arg));
+          add_bound(arg, fl ? R_LT : R_GT, own(shifted));
           continue;
         }
         add_bound(call, R_LE, num_expr(1));
@@ -5367,8 +5418,72 @@ struct Checker {
     }
   }
 
+  // The value of floor(E) and ceil(E) when E, as the branch knows it, is an
+  // integer polynomial plus a constant c: floor(k + 1/2) = k, and with
+  // n = 2k, floor((n + 1)/2) = k (docs/proof-engine.md, 4m). Known facts
+  // of branch b.
+  void floor_values(int b, const ProofClaim& cl) {
+    std::vector<const Expr*> es;
+    exprs_of(cl.stmt, es);
+    Scope s = scope(b);
+    PolyScope ps;
+    bool scoped = false;
+    for (auto* e : es) {
+      for (size_t id = 0; id < e->n.size(); id++) {
+        const Node& x = e->n[id];
+        if (x.k != N_CALL || x.kids.size() != 1 ||
+            (x.text != "floor" && x.text != "ceil")) {
+          continue;
+        }
+        if (!scoped) {
+          poly_scope(s, ps);
+          scoped = true;
+        }
+        RatFun rf;
+        if (!ratfun_of(expr_sub(*e, x.kids[0]), pv, ps.sub, rf) ||
+            !rf.den.empty()) {
+          continue;
+        }
+        Rat c{0, 1};
+        Poly rest = rf.num;
+        auto it = rest.t.find(Mono{});
+        if (it != rest.t.end()) {
+          c = it->second;
+          rest.t.erase(it);
+        }
+        bool plain = true;
+        for (int v : poly_vars(rest)) {
+          plain = plain && plain_name(pv.names[v]);
+        }
+        if (!plain || !poly_integral(rest) || !all_integer_vars(rest)) {
+          continue;
+        }
+        int64_t q = c.n / c.d;
+        if (c.n % c.d != 0) {
+          q += x.text == "floor" ? (c.n < 0 ? -1 : 0) : (c.n > 0 ? 1 : 0);
+        }
+        Poly val;
+        if (!poly_add(rest, poly_const(Rat{q, 1}), val)) {
+          continue;
+        }
+        std::string text = poly_text(val, pv);
+        Expr ve;
+        ExprErr pe;
+        if (!expr_parse(text.empty() ? "0" : text, ve, pe)) {
+          continue;
+        }
+        Fact f;
+        f.kind = F_EQ;
+        f.forms = {Form{own(expr_sub(*e, (int)id)), own(ve)}};
+        f.line = 0;
+        add_fact(b, f);
+      }
+    }
+  }
+
   void order_claim(int b, const ProofClaim& cl, Step& st) {
     elementary_bounds(cl);
+    floor_values(b, cl);
     const Chain& ch = cl.stmt.any[0];
     std::vector<Fact> links = facts_of(cl.stmt, cl.line);
     bool multi = ch.ops.size() > 1;
@@ -5725,6 +5840,9 @@ struct Checker {
                rational_expr(s, e, x.kids[1], true, depth + 1);
       }
       case N_CALL: {
+        if (x.text == "floor" || x.text == "ceil") {
+          return true;
+        }
         if (x.text == "abs" || x.text == "gcd" || x.text == "lcm") {
           for (int k : x.kids) {
             if (!rational_expr(s, e, k, x.text != "abs" || integer,
@@ -7360,6 +7478,7 @@ struct Checker {
       fail(b, forms, c, st);
       return;
     }
+    floor_values(b, cl);
     // A chain: every link in turn; each verified link is a fact for the next.
     const Chain& ch = stmt.any[0];
     std::vector<Fact> links = facts_of(stmt, cl.line);

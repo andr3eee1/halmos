@@ -26,7 +26,8 @@ Added after v1: number theory (congruences and divisibility over the
 integers, section 4b), inequalities (4c), roots, rationals and sums (4d),
 proofs by contradiction (4e), functional equations and recurrences (4f),
 induction (4g), existence claims (4h), trigonometry (4i) and logarithms
-(4j), closed forms of sums (4k), and geometry by complex numbers (4l).
+(4j), closed forms of sums (4k), geometry by complex numbers (4l), and
+floor, ceil, max and min (4m).
 
 Still out of scope (each of these goes to human review): synthetic
 geometry, counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
@@ -683,12 +684,36 @@ Primes are chosen with p ≡ 1 (mod 4), so i exists. A false complex step
 goes to review (there is no exact complex counterexample yet), and
 statements are not read for geometry: a geometry problem needs its setup.
 
+## 4m. Floor, ceil, max and min
+
+- `max(a, b)` and `min(a, b)` are read as `(a + b + |a − b|)/2` and
+  `(a + b − |a − b|)/2` (more arguments fold), so everything that knows
+  |x| knows them: `max(a, b) >= (a + b)/2`, `max(a, b) + min(a, b) = a + b`
+  and `min(a, b) <= max(a, b)` check, and `max(a, b) <= a` is wrong at
+  a = 0, b = 1. A bound on a max of three in one step goes to review;
+  take two at a time.
+- `floor(E)` and `ceil(E)` are integers (`floor(x) in ZZ`), and an
+  inequality knows floor(E) ≤ E < floor(E) + 1 and ceil(E) − 1 < E ≤
+  ceil(E); over the integers, `ceil(x) - floor(x) < 2` gives
+  `ceil(x) - floor(x) <= 1`.
+- Values: when E, as the branch knows it, is an integer polynomial plus a
+  constant c, floor(E) is that polynomial plus floor(c). So with n = 2k,
+  `floor((n + 1)/2) = k`, and `floor(k + 1/2) = k + 1` is wrong at k = 0.
+  Of a number, floor and ceil are exact (`floor(-7/2) = -4`). Any other
+  floor is a value of its own: `floor(x) + 1 = 1 + floor(x)` checks,
+  `floor(x + 1) = floor(x) + 1` goes to review.
+- Counterexamples to a claim with floor or ceil try fractions too:
+  `floor(x + 1/2) = floor(x)` is wrong at x = 1/2.
+
+An integer written as `2k + 1` in one case may be written as `2k` with
+the same k in a sibling case ("Case 1: n is even. Let n = 2k for some
+k in ZZ … Case 2: n is odd. Let n = 2k + 1 …").
+
 **Still out of scope:** synthetic geometry (angle chasing, similar
 triangles), counting arguments (pigeonhole, double counting, bijections), sums that do not telescope to a closed form in one
 step (binomial identities over k with n inside the summand),
 existence proved without an explicit witness, trigonometric and
-logarithmic equations solved for their unknown, fractional exponents
-(`a^(1/2)`), and inequalities with
+logarithmic equations solved for their unknown, and inequalities with
 logarithms or with trigonometric bounds beyond |sin|, |cos| <= 1 and
 sin² + cos² = 1.
 
