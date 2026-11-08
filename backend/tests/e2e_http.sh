@@ -275,7 +275,7 @@ has .submission.score 3 "it keeps the milestone's 3 points"
 has '.submission.details.first_issue.line' 3 "the first wrong line is reported"
 has '.submission.details.steps[4].witness.x' 3 "with x = 3 as the counterexample"
 
-INEQ=$'Then $x < 1$ or $x > 0$.'
+INEQ=$'Then $ln 2 < 1$.'
 submit dave "$(jq -nc --arg p "$PA" --arg t "$INEQ" '{problem: $p, kind: "proof", payload: $t}')"
 SI="$(field .submission.id)"
 for _ in $(seq 1 40); do
@@ -284,7 +284,7 @@ for _ in $(seq 1 40); do
   sleep 1
 done
 has .submission.status review "a step the engine cannot check sends the proof to review"
-has '.submission.details.steps[0].reason' "a disjunction of inequalities is not checked automatically" "the report says why"
+has '.submission.details.steps[0].reason' "could not verify this inequality from the facts known here" "the report says why"
 
 echo "== number theory"
 PN="e2e-$RUN-cubes"
