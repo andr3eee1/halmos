@@ -12,6 +12,9 @@ func TestAsksForProof(t *testing.T) {
 		{"SHOW THAT\n$n^3 - n$ is divisible by $6$.", true},
 		{"Prove that there are infinitely many primes.", false},
 		{"Compute $1 + 2 + ... + 100$.", false},
+		{"Find all real numbers $x$ such that $x^2 = 4$.", true},
+		{"Rezolvați ecuația $2^x = 8$.", true},
+		{"Find all functions $f$ with $f(x) = x$.", false},
 	}
 	for _, c := range cases {
 		if got := asksForProof(c.statement); got != c.want {

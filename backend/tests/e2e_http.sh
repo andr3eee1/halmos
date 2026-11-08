@@ -435,6 +435,16 @@ submit carol "$(jq -nc --arg p "$PF" --arg t "$FERMAT" '{problem: $p, kind: "pro
 SF="$(field .submission.id)"
 wait_judged carol "$SF"
 has .submission.verdict halmos "Fermat's little theorem modulo a prime is a HALMOS"
+
+PQ="e2e-$RUN-findall"
+req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PQ" '{slug: $s, title: "Find all", statement_typst: "Find all real numbers $x$ such that $x^2 - 5x + 6 = 0$.", kind: "proof", is_public: true}')"
+code 201 "admin creates a find-all problem with no proof setup"
+ANS=$'Then $(x - 2)(x - 3) = 0$, so $x = 2$ or $x = 3$.'
+submit dave "$(jq -nc --arg p "$PQ" --arg t "$ANS" '{problem: $p, kind: "proof", payload: $t}')"
+SQA="$(field .submission.id)"
+wait_judged dave "$SQA"
+has .submission.verdict halmos "a find-all answer derived and checked is a HALMOS"
+has .submission.details.goal.answer "x = 2 or x = 3" "the report shows the answer"
 has '.submission.details.graph' null "contestants do not get the parse tree"
 req alice GET "/api/v1/submissions/$SA"
 has '.submission.details.graph.claims[0].math' "a + b + c >= 3 root(3, a b c) = 3" "staff get the parse tree of the proof"

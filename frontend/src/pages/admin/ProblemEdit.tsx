@@ -46,6 +46,7 @@ interface Form {
   max_terms: string;
   functions: string;
   complex: string;
+  find: string;
   forall: string;
   forall_where: string;
 }
@@ -72,6 +73,7 @@ const EMPTY: Form = {
   max_terms: "4",
   functions: "",
   complex: "",
+  find: "",
   forall: "",
   forall_where: "",
 };
@@ -99,6 +101,7 @@ function formOf(p: Problem): Form {
     max_terms: String(p.proof_spec?.max_terms ?? 4),
     functions: (p.proof_spec?.functions ?? []).join(", "),
     complex: (p.proof_spec?.complex ?? []).join(", "),
+    find: (p.proof_spec?.find ?? []).join(", "),
     forall: (p.proof_spec?.forall ?? []).join(", "),
     forall_where: (p.proof_spec?.forall_where ?? []).join("\n"),
   };
@@ -165,6 +168,7 @@ export function ProblemEditPage() {
                   ? { max_terms: Number(f.max_terms) }
                   : {}),
                 ...(f.complex.trim() ? { complex: list(f.complex, /,/) } : {}),
+                ...(f.find.trim() ? { find: list(f.find, /,/) } : {}),
                 ...(f.functions.trim()
                   ? { functions: list(f.functions, /,/) }
                   : {}),
@@ -460,14 +464,25 @@ function ProofSetup({
             <div className="grid content-start gap-4">
               <Field
                 label="Goal"
-                hint='An equation (several joined by "or"), a congruence, an inequality, A != B, sqrt(2) notin QQ, or "exists a, b in ZZ: a^2 + b^2 = 5".'
+                hint='An equation (several joined by "or"), a congruence, an inequality, A != B, sqrt(2) notin QQ, or "exists a, b in ZZ: a^2 + b^2 = 5". Leave empty for a "find all" problem.'
               >
                 <Input
                   className="font-mono"
                   value={f.goal}
                   onChange={(e) => set({ goal: e.target.value })}
                   placeholder="x = 2 or x = 3"
-                  required
+                  required={!f.find.trim()}
+                />
+              </Field>
+              <Field
+                label="Find"
+                hint="For a “find all” problem: the unknown. The hypotheses say what it satisfies; the proof's answer (x = 2 or x = 3) is checked both ways."
+              >
+                <Input
+                  className="font-mono"
+                  value={f.find}
+                  onChange={(e) => set({ find: e.target.value })}
+                  placeholder="x"
                 />
               </Field>
               <Field

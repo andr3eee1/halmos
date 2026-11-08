@@ -12,6 +12,12 @@ var proofAsks = []string{
 	"demonstreaza ca", "demonstram ca", "demonstreze ca",
 	"demonstrati inegalitatea", "demonstrati egalitatea",
 	"aratati inegalitatea",
+	// "Find all x such that ...": the answer is checked both ways.
+	"find all real", "find all integer", "find all positive",
+	"find all natural", "solve the equation", "solve in",
+	"determine all real", "determine all integer",
+	"rezolvati ecuatia", "rezolvati in", "determinati toate numerele",
+	"aflati toate numerele", "gasiti toate numerele",
 }
 
 var foldDiacritics = strings.NewReplacer(
