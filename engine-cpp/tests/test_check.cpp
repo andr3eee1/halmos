@@ -752,9 +752,9 @@ void test_find_all() {
   CHECK(fam.has("\"answer\":\"x = pi/6 + 2*k*pi or x = 5*pi/6 + 2*k*pi\""));
   CHECK(spec_run("Then $x = pi/6 + 2 k pi$, with $k in ZZ$.\n", all_half)
             .o.review);
-  CHECK_EQ(spec_run("Then $x = pi/6 + k pi$, with $k in ZZ$.\n", all_half)
-               .o.verdict,
-           std::string("wrong_answer"));
+  CHECK_EQ(
+      spec_run("Then $x = pi/6 + k pi$, with $k in ZZ$.\n", all_half).o.verdict,
+      std::string("wrong_answer"));
   CHECK_EQ(spec_run("Then $x = pi/2 + k pi$ for some integer $k$.\n",
                     find({"cos x = 0"}))
                .o.verdict,
