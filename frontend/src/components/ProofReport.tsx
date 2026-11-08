@@ -25,7 +25,7 @@ import { VERDICT_LABEL } from "@/format";
 import { cn } from "@/lib/utils";
 import { renderInline, typstMathToLatex, useKatexReady } from "@/typst";
 
-const STATUS: Record<
+export const STATUS: Record<
   ProofStepStatus,
   { icon: LucideIcon; label: string; tone: string; rank: number }
 > = {

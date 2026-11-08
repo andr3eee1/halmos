@@ -293,6 +293,24 @@ func scanSubmission(row pgx.Row) (*submissionOut, int64, error) {
 	return o, owner, err
 }
 
+// withoutGraph drops the parse tree from a proof report: it is a tool for
+// staff, not part of the feedback.
+func withoutGraph(details json.RawMessage) json.RawMessage {
+	if !strings.Contains(string(details), `"graph"`) {
+		return details
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(details, &m); err != nil {
+		return details
+	}
+	delete(m, "graph")
+	out, err := json.Marshal(m)
+	if err != nil {
+		return details
+	}
+	return out
+}
+
 func (s *Server) getSubmission(w http.ResponseWriter, r *http.Request) error {
 	u, err := requireUser(r)
 	if err != nil {
@@ -310,6 +328,9 @@ func (s *Server) getSubmission(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		return err
+	}
+	if !u.staff() {
+		o.Details = withoutGraph(o.Details)
 	}
 	if o.Photos, err = s.attachments(r.Context(), id); err != nil {
 		return err
