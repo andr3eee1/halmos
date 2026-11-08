@@ -2311,7 +2311,7 @@ struct Checker {
       return false;
     }
     Scope s = scope(b);
-    Form g = f;
+    Form cur = f;
     std::vector<int> from;
     bool any = false;
     for (auto* k : s.facts) {
@@ -2327,10 +2327,10 @@ struct Checker {
         }
         std::string target = canon_rec(se, se.root);
         bool changed = false;
-        Expr l = replaced(*g.l, target, fe, changed);
-        Expr r = replaced(*g.r, target, fe, changed);
+        Expr l = replaced(*cur.l, target, fe, changed);
+        Expr r = replaced(*cur.r, target, fe, changed);
         if (changed) {
-          g = Form{own(l), own(r)};
+          cur = Form{own(l), own(r)};
           from.push_back(k->line);
           any = true;
         }
@@ -2340,7 +2340,7 @@ struct Checker {
       return false;
     }
     rewrite_depth++;
-    Check cc = verify(b, {g}, line);
+    Check cc = verify(b, {cur}, line);
     rewrite_depth--;
     if (cc.tactic == T_NONE || cc.tactic == T_DIVIDE) {
       return false;
