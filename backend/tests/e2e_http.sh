@@ -383,9 +383,9 @@ PX="e2e-$RUN-exists"
 req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PX" '{slug: $s, title: "Two squares", statement_typst: "Prove that there exist integers $a, b$ such that $a^2 + b^2 = 5$.", kind: "proof", is_public: true}')"
 code 201 "admin creates an existence problem with no proof setup"
 EXISTS=$'Take $a = 1$ and $b = 2$.\nThen $a^2 + b^2 = 5$.'
-submit bob "$(jq -nc --arg p "$PX" --arg t "$EXISTS" '{problem: $p, kind: "proof", payload: $t}')"
+submit dave "$(jq -nc --arg p "$PX" --arg t "$EXISTS" '{problem: $p, kind: "proof", payload: $t}')"
 SX="$(field .submission.id)"
-wait_judged bob "$SX"
+wait_judged dave "$SX"
 has .submission.verdict halmos "an existence claim proved by witnesses is a HALMOS"
 has .submission.details.goal.witnesses "a = 1, b = 2" "the report names the witnesses"
 
@@ -393,18 +393,18 @@ PT="e2e-$RUN-triple"
 req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PT" '{slug: $s, title: "Triple angle", statement_typst: "Prove that $sin 3x = 3 sin x - 4 sin^3 x$.", kind: "proof", is_public: true}')"
 code 201 "admin creates a trigonometry problem with no proof setup"
 TRIPLE=$'Then $sin 3x = sin(2x + x) = sin 2x cos x + cos 2x sin x$.\nSo $sin 3x = 2 sin x cos^2 x + (1 - 2 sin^2 x) sin x = 3 sin x - 4 sin^3 x$.'
-submit bob "$(jq -nc --arg p "$PT" --arg t "$TRIPLE" '{problem: $p, kind: "proof", payload: $t}')"
+submit carol "$(jq -nc --arg p "$PT" --arg t "$TRIPLE" '{problem: $p, kind: "proof", payload: $t}')"
 STR="$(field .submission.id)"
-wait_judged bob "$STR"
+wait_judged carol "$STR"
 has .submission.verdict halmos "a trigonometric identity proved in steps is a HALMOS"
 
 PL="e2e-$RUN-log"
 req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PL" '{slug: $s, title: "Logarithms", statement_typst: "Let $a, b, c$ be positive real numbers with $a != 1$. Prove that $log_a (b c) = log_a b + log_a c$.", kind: "proof", is_public: true}')"
 code 201 "admin creates a logarithm problem with no proof setup"
 LOGS=$'Then $log_a (b c) = ln(b c) / ln a = (ln b + ln c) / ln a$.\nSo $log_a (b c) = log_a b + log_a c$.'
-submit bob "$(jq -nc --arg p "$PL" --arg t "$LOGS" '{problem: $p, kind: "proof", payload: $t}')"
+submit dave "$(jq -nc --arg p "$PL" --arg t "$LOGS" '{problem: $p, kind: "proof", payload: $t}')"
 SL="$(field .submission.id)"
-wait_judged bob "$SL"
+wait_judged dave "$SL"
 has .submission.verdict halmos "a logarithm identity proved in steps is a HALMOS"
 
 PO="e2e-$RUN-orthocenter"
@@ -412,9 +412,9 @@ OSPEC='{"complex":["a","b","c"],"hypotheses":["abs(a) = 1","abs(b) = 1","abs(c) 
 req alice POST /api/v1/admin/problems "$(jq -nc --arg s "$PO" --argjson spec "$OSPEC" '{slug: $s, title: "Orthocenter", statement_typst: "The points $a, b, c$ lie on the unit circle and $h = a + b + c$. Prove that $A H perp B C$.", kind: "proof", is_public: true, proof_spec: $spec}')"
 code 201 "admin creates a complex-number geometry problem"
 ORTH=$'Let $h = a + b + c$, so $h - a = b + c$.\nThen $(b + c)/(b - c) + conj((b + c)/(b - c)) = 0$.'
-submit bob "$(jq -nc --arg p "$PO" --arg t "$ORTH" '{problem: $p, kind: "proof", payload: $t}')"
+submit carol "$(jq -nc --arg p "$PO" --arg t "$ORTH" '{problem: $p, kind: "proof", payload: $t}')"
 SO="$(field .submission.id)"
-wait_judged bob "$SO"
+wait_judged carol "$SO"
 has .submission.verdict halmos "a complex-number proof on the unit circle is a HALMOS"
 
 echo "== admin panel"
