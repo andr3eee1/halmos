@@ -4696,25 +4696,30 @@ struct Checker {
     Rat lhs, rhs;
     for (int den : {1, 2}) {
       RatVals v;
-      bool found = search(
-          b,
-          [&](const RatVals& vals) {
-            Rat a, c;
-            if (rat_eval(*f.l, vals, a) != 1 || rat_eval(*f.r, vals, c) != 1) {
-              return false;
-            }
-            int cmp = rat_cmp(a, c);
-            bool holds = (claim.op == R_LT && cmp < 0) ||
-                         (claim.op == R_LE && cmp <= 0) ||
-                         (claim.op == R_GT && cmp > 0) ||
-                         (claim.op == R_GE && cmp >= 0);
-            lhs = a;
-            rhs = c;
-            return !holds;
-          },
-          v, den);
+      // Angles only inside sin, cos, ... may take half-angle points.
+      bool found = with_half_angles(b, {f}, [&]() {
+        return search(
+            b,
+            [&](const RatVals& vals) {
+              Rat a, c;
+              if (rat_eval(*f.l, vals, a) != 1 ||
+                  rat_eval(*f.r, vals, c) != 1) {
+                return false;
+              }
+              int cmp = rat_cmp(a, c);
+              bool holds = (claim.op == R_LT && cmp < 0) ||
+                           (claim.op == R_LE && cmp <= 0) ||
+                           (claim.op == R_GT && cmp > 0) ||
+                           (claim.op == R_GE && cmp >= 0);
+              lhs = a;
+              rhs = c;
+              return !holds;
+            },
+            v, den);
+      });
       if (found) {
         st.witness = vals_json(v);
+        half_now.clear();
         st.lhs = rat_text(lhs);
         st.rhs = rat_text(rhs);
         return true;
@@ -4747,7 +4752,63 @@ struct Checker {
   }
 
   // A chain with at least one <, <=, > or >= (and no !=).
+  // Bounds every real number satisfies, for the inequalities of a claim:
+  // -1 <= sin A, cos A <= 1, sin^2 A + cos^2 A = 1, exp A > 0
+  // (docs/proof-engine.md, 4i and 4j). Added once each, at the root, as
+  // known facts (line 0: they state nothing the proof wrote).
+  std::set<std::string> bounded;
+
+  void add_bound(const Expr& lhs, int op, const Expr* rhs) {
+    Fact f;
+    f.kind = op == R_EQ ? F_EQ : F_ORD;
+    f.op = op;
+    f.forms = {Form{own(lhs), rhs}};
+    f.line = 0;
+    add_fact(0, f);
+  }
+
+  void elementary_bounds(const ProofClaim& cl) {
+    std::vector<const Expr*> es;
+    exprs_of(cl.stmt, es);
+    std::map<std::string, std::pair<int, int>> pairs;  // arg -> sin, cos
+    std::vector<Expr> calls;
+    for (auto* e : es) {
+      for (size_t id = 0; id < e->n.size(); id++) {
+        const Node& x = e->n[id];
+        if (x.k != N_CALL || x.kids.size() != 1 ||
+            (x.text != "sin" && x.text != "cos" && x.text != "exp")) {
+          continue;
+        }
+        std::string key = canon_rec(*e, (int)id);
+        if (!bounded.insert(key).second) {
+          continue;
+        }
+        Expr call = expr_sub(*e, (int)id);
+        if (x.text == "exp") {
+          add_bound(call, R_GT, zero);
+          continue;
+        }
+        add_bound(call, R_LE, num_expr(1));
+        add_bound(call, R_GE, num_expr(-1));
+        std::string arg = canon_rec(*e, x.kids[0]);
+        auto& pr = pairs[arg];
+        calls.push_back(call);
+        (x.text == "sin" ? pr.first : pr.second) = (int)calls.size();
+      }
+    }
+    for (auto& kv : pairs) {
+      if (kv.second.first == 0 || kv.second.second == 0) {
+        continue;
+      }
+      const Expr& s = calls[kv.second.first - 1];
+      const Expr& c = calls[kv.second.second - 1];
+      Expr s2 = join(s, *num_expr(2), N_POW), c2 = join(c, *num_expr(2), N_POW);
+      add_bound(join(s2, c2, N_ADD), R_EQ, num_expr(1));
+    }
+  }
+
   void order_claim(int b, const ProofClaim& cl, Step& st) {
+    elementary_bounds(cl);
     const Chain& ch = cl.stmt.any[0];
     std::vector<Fact> links = facts_of(cl.stmt, cl.line);
     bool multi = ch.ops.size() > 1;
