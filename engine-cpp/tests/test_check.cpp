@@ -685,6 +685,23 @@ void test_find_all() {
                     find({"abs(x) = 2"}))
                .o.verdict,
            std::string("halmos"));
+  // Trigonometric equations on an interval: exactly the solutions there.
+  ProofSpec half = find({"sin x = 1/2", "0 <= x", "x < 2 pi"});
+  Run tr = spec_run(
+      "Since $sin x = 1/2$ and $0 <= x < 2 pi$, $x = pi/6$ or $x = 5 pi/6$.\n",
+      half);
+  CHECK_EQ(tr.o.verdict, std::string("halmos"));
+  CHECK(tr.has("\"answer\":\"x = pi/6 or x = 5*pi/6\""));
+  CHECK_EQ(spec_run("Since $sin x = 1/2$, $x = pi/6$ or $x = 5 pi/6$ or "
+                    "$x = 7 pi/6$.\n",
+                    half)
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK(spec_run("Since $sin x = 1/2$, $x = pi/6$.\n", half).o.review);
+  CHECK_EQ(spec_run("Then $x = pi/4$ or $x = 5 pi/4$.\n",
+                    find({"tan x = 1", "0 <= x", "x < 2 pi"}))
+               .o.verdict,
+           std::string("halmos"));
   // No solution: the proof makes the conditions contradictory.
   CHECK_EQ(spec_run("Since $x^2 >= 0$, $x^2 + 1 >= 1 > 0$, a contradiction. So "
                     "the equation has no real solution.\n",

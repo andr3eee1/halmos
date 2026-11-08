@@ -333,6 +333,9 @@ std::string infix(const Expr& e, int id, int prec = 0) {
     case N_POW:
       return wrap(infix(e, x.kids[0], 4) + "^" + infix(e, x.kids[1], 4), 3);
     case N_CALL: {
+      if (x.kids.empty()) {
+        return x.text;  // pi
+      }
       std::string s = x.text + "(";
       for (size_t i = 0; i < x.kids.size(); i++) {
         s += (i ? ", " : "") + infix(e, x.kids[i], 0);
@@ -3557,6 +3560,159 @@ struct Checker {
                  return 0;
                },
                why) == 1;
+  }
+
+  // ------------------------------------- trigonometric equations, bounded
+  //
+  // x = c1 or x = c2 ... from sin x = s (cos, tan) and a <= x < b with
+  // numbers a, b (docs/proof-engine.md, 4i): the solutions in the interval
+  // are computed, and the claim must list exactly them. A solution at an
+  // open end, or a value too close to tell, leaves the step to review.
+  bool trig_interval(int b, const std::vector<Form>& forms, Check& out) {
+    // The claim: one variable set to numbers.
+    std::string var;
+    std::vector<long double> claimed;
+    for (auto& f : forms) {
+      const Expr* side = nullptr;
+      const Expr* val = nullptr;
+      for (int s = 0; s < 2; s++) {
+        const Expr* e = s == 0 ? f.l : f.r;
+        if (e->n[e->root].k == N_VAR) {
+          side = e;
+          val = s == 0 ? f.r : f.l;
+        }
+      }
+      long double v;
+      if (!side || !approx(*val, val->root, v)) {
+        return false;
+      }
+      const std::string& name = side->n[side->root].text;
+      if (!var.empty() && var != name) {
+        return false;
+      }
+      var = name;
+      claimed.push_back(v);
+    }
+    // The equation and the interval.
+    Scope s = scope(b);
+    std::string fn;
+    long double value = 0, lo = 0, hi = 0;
+    bool have_lo = false, have_hi = false, lo_open = false, hi_open = false;
+    for (auto* x : s.facts) {
+      if (x->forms.size() != 1) {
+        continue;
+      }
+      const Form& fm = x->forms[0];
+      if (x->kind == F_EQ && fn.empty()) {
+        for (int k = 0; k < 2; k++) {
+          const Expr* e = k == 0 ? fm.l : fm.r;
+          const Expr* o = k == 0 ? fm.r : fm.l;
+          const Node& c = e->n[e->root];
+          long double v;
+          if (c.k == N_CALL && c.kids.size() == 1 &&
+              (c.text == "sin" || c.text == "cos" || c.text == "tan") &&
+              e->n[c.kids[0]].k == N_VAR && e->n[c.kids[0]].text == var &&
+              approx(*o, o->root, v)) {
+            fn = c.text;
+            value = v;
+          }
+        }
+      }
+      if (x->kind == F_ORD) {
+        // var op number, or number op var.
+        for (int k = 0; k < 2; k++) {
+          const Expr* e = k == 0 ? fm.l : fm.r;
+          const Expr* o = k == 0 ? fm.r : fm.l;
+          long double v;
+          if (e->n[e->root].k != N_VAR || e->n[e->root].text != var ||
+              !approx(*o, o->root, v)) {
+            continue;
+          }
+          int op = x->op;
+          if (k == 1) {  // number op var: flip
+            op = op == R_LT   ? R_GT
+                 : op == R_LE ? R_GE
+                 : op == R_GT ? R_LT
+                              : R_LE;
+          }
+          if ((op == R_GT || op == R_GE) && (!have_lo || v > lo)) {
+            lo = v;
+            have_lo = true;
+            lo_open = op == R_GT;
+          } else if ((op == R_LT || op == R_LE) && (!have_hi || v < hi)) {
+            hi = v;
+            have_hi = true;
+            hi_open = op == R_LT;
+          }
+        }
+      }
+    }
+    if (fn.empty() || !have_lo || !have_hi || hi - lo > 200 || hi < lo) {
+      return false;
+    }
+    const long double pi = 3.14159265358979323846L, eps = 1e-9L;
+    std::vector<long double> base;
+    long double period = 2 * pi;
+    if (fn == "sin" || fn == "cos") {
+      if (std::fabs(value) > 1 + eps) {
+        base.clear();
+      } else {
+        long double v = std::max(-1.0L, std::min(1.0L, value));
+        long double a = fn == "sin" ? std::asin(v) : std::acos(v);
+        base = fn == "sin" ? std::vector<long double>{a, pi - a}
+                           : std::vector<long double>{a, -a};
+      }
+    } else {
+      base = {std::atan(value)};
+      period = pi;
+    }
+    std::vector<long double> sols;
+    for (long double a : base) {
+      long double k0 = std::floor((lo - a) / period) - 1;
+      for (long double k = k0; a + k * period <= hi + 1; k += 1) {
+        long double t = a + k * period;
+        bool at_lo = std::fabs(t - lo) < eps, at_hi = std::fabs(t - hi) < eps;
+        if ((at_lo && lo_open) || (at_hi && hi_open)) {
+          continue;
+        }
+        if (t < lo - eps || t > hi + eps) {
+          continue;
+        }
+        bool dup = false;
+        for (auto u : sols) {
+          dup = dup || std::fabs(u - t) < eps;
+        }
+        if (!dup) {
+          sols.push_back(t);
+        }
+      }
+    }
+    // The claim lists exactly the solutions.
+    for (auto c : claimed) {
+      bool hit = false;
+      for (auto t : sols) {
+        hit = hit || std::fabs(c - t) < eps;
+      }
+      if (!hit) {
+        return false;
+      }
+    }
+    for (auto t : sols) {
+      bool hit = false;
+      for (auto c : claimed) {
+        hit = hit || std::fabs(c - t) < eps;
+      }
+      if (!hit) {
+        return false;
+      }
+    }
+    if (sols.empty()) {
+      return false;
+    }
+    out.tactic = T_NUMERIC;
+    out.note = "the solutions of " + fn + " " + var + " = " +
+               std::to_string((double)value) + " in the interval";
+    return true;
   }
 
   // ------------------------------------------------ the binomial theorem
@@ -8989,6 +9145,9 @@ struct Checker {
       if (c.tactic == T_NONE && !over_budget) {
         or_elimination(b, forms, c);
       }
+      if (c.tactic == T_NONE && !over_budget) {
+        trig_interval(b, forms, c);
+      }
       if (c.tactic != T_NONE && c.tactic != T_DIVIDE) {
         verified(st, c);
         for (auto& f : facts_of(stmt, cl.line)) {
@@ -9030,6 +9189,9 @@ struct Checker {
     }
     if (c.tactic == T_NONE && !over_budget) {
       binomial_sum(b, f, c);
+    }
+    if (c.tactic == T_NONE && !over_budget) {
+      trig_interval(b, {f}, c);
     }
     if (c.tactic == T_NONE && !over_budget) {
       power_of_zero(b, f, c);
