@@ -2131,13 +2131,21 @@ struct Checker {
       return true;
     }
     Scope s = scope(b);
+    std::map<std::string, const Expr*> defs;
+    for (auto* bd : s.binds) {
+      defs[bd->var] = bd->def;
+    }
     for (auto* f : s.facts) {
       if (f->line == 0) {
         continue;  // a hypothesis, not something the proof wrote
       }
       if (f->kind == F_EQ) {
+        // d = 1 with d defined as gcd(n, n + 1) states gcd(n, n + 1) = 1.
+        Form unfolded{own(expr_subst(*f->forms[0].l, defs)),
+                      own(expr_subst(*f->forms[0].r, defs))};
         for (auto& gf : goal) {
-          if (same_statement(f->forms[0], gf)) {
+          if (same_statement(f->forms[0], gf) ||
+              (!defs.empty() && same_statement(unfolded, gf))) {
             return true;
           }
         }
@@ -3861,41 +3869,56 @@ struct Checker {
     return a + "|" + c;
   }
 
-  // An alternative of a known disjunction whose other alternatives each
-  // contradict the facts: d = -1 or d = 1, and d >= 0, give d = 1.
+  // Alternatives of a known disjunction: the claim keeps some, and every
+  // alternative it leaves out contradicts the facts. d = -1 or d = 1, and
+  // d >= 0, give d = 1; a in {1, 2, 3, 6} and a < b with a b = 6 give
+  // a = 1 or a = 2.
   bool or_elimination(int b, const Form& f, Check& out) {
-    Scope s = scope(b);
-    for (auto* x : s.facts) {
-      if (x->kind != F_OR) {
-        continue;
+    return or_elimination(b, std::vector<Form>{f}, out);
+  }
+
+  bool or_elimination(int b, const std::vector<Form>& kept, Check& out) {
+    // The disjunctions, copied: the alternatives tried below are pushed
+    // onto the branch's facts, which may move them.
+    std::vector<std::pair<std::vector<Form>, int>> ors;
+    for (auto* x : scope(b).facts) {
+      if (x->kind == F_OR) {
+        ors.push_back({x->forms, x->line});
       }
-      int hit = -1;
-      for (size_t i = 0; i < x->forms.size(); i++) {
-        if (same_statement(x->forms[i], f)) {
-          hit = (int)i;
+    }
+    for (auto& [forms, line] : ors) {
+      std::vector<bool> hit(forms.size(), false);
+      bool covered = true;
+      for (auto& k : kept) {
+        bool found = false;
+        for (size_t i = 0; i < forms.size(); i++) {
+          if (same_statement(forms[i], k)) {
+            hit[i] = true;
+            found = true;
+          }
         }
+        covered = covered && found;
       }
-      if (hit < 0) {
+      if (!covered) {
         continue;
       }
       bool all = true;
-      for (size_t i = 0; i < x->forms.size() && all; i++) {
-        if ((int)i == hit) {
+      for (size_t i = 0; i < forms.size() && all; i++) {
+        if (hit[i]) {
           continue;
         }
-        BranchState& bs = state(b);
-        size_t before = bs.facts.size();
+        size_t before = state(b).facts.size();
         Fact alt;
         alt.kind = F_EQ;
-        alt.forms.push_back(x->forms[i]);
+        alt.forms.push_back(forms[i]);
         alt.line = 0;
-        bs.facts.push_back(alt);
+        state(b).facts.push_back(alt);
         all = order_contradiction(b);
         state(b).facts.resize(before);
       }
       if (all) {
         out.tactic = T_CASES;
-        out.from = {x->line};
+        out.from = {line};
         return true;
       }
     }
@@ -8963,6 +8986,9 @@ struct Checker {
         forms.push_back(Form{&ch.terms[0], &ch.terms[1]});
       }
       Check c = verify(b, forms, cl.line);
+      if (c.tactic == T_NONE && !over_budget) {
+        or_elimination(b, forms, c);
+      }
       if (c.tactic != T_NONE && c.tactic != T_DIVIDE) {
         verified(st, c);
         for (auto& f : facts_of(stmt, cl.line)) {
