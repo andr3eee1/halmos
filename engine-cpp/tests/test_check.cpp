@@ -243,6 +243,24 @@ void test_logs() {
   CHECK_EQ(steps.o.verdict, std::string("halmos"));
 }
 
+// Inequalities with sin, cos and exp: the bounds every real number meets.
+void test_elementary_bounds() {
+  const char* good[] = {"2 sin x cos x <= 1", "sin x + cos x <= 2",
+                        "sin^2 x <= 1", "exp(x) + 1 > 1", "sin x cos x <= 1/2"};
+  for (const char* g : good) {
+    Run r = check(std::string("Then $") + g + "$.\n", {}, g);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "bound not verified: %s\n", g);
+      CHECK(false);
+    }
+  }
+  Run r = check("Then $sin x + cos x <= 1$.\n", {}, "sin x + cos x <= 1");
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  CHECK(r.has("arctan"));
+  CHECK_EQ(check("Then $sin x <= 1/2$.\n", {}, "sin x <= 1/2").o.verdict,
+           std::string("wrong_answer"));
+}
+
 // Complex numbers for geometry (4l): z and conj(z) independent, |z| = 1
 // puts z on the unit circle.
 void test_complex() {
@@ -1592,6 +1610,7 @@ void test_check() {
   test_sums();
   test_exact_counterexamples();
   test_complex();
+  test_elementary_bounds();
   test_statement_goals();
   test_irrational();
   test_not_equal();

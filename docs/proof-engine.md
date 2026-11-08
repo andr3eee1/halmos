@@ -559,7 +559,14 @@ of such angles and of multiples of π/2 stay rational (exact Gaussian
 arithmetic). So the exact search refutes a false step with a real point:
 `sin 2x = 2 sin x` is wrong at x = π/2, `tan 2x = 2 tan x` at x = 2·arctan 2.
 An angle that is also used as a number has no such point, and the step goes
-to review. Inequalities with trigonometric functions go to review too.
+to review.
+
+**Inequalities.** For each sine and cosine in an inequality the prover knows
+−1 ≤ sin A ≤ 1, −1 ≤ cos A ≤ 1 and sin²A + cos²A = 1 (true for every real
+A), and exp A > 0. So `2 sin x cos x <= 1` (a square plus the identity),
+`sin x + cos x <= 2` and `exp(x) + 1 > 1` check; a false one such as
+`sin x + cos x <= 1` is wrong at a half-angle point (x = 2·arctan(1/2),
+where sin x = 4/5 and cos x = 3/5).
 
 ## 4j. Logarithms
 
@@ -587,7 +594,7 @@ proved. Any other argument (`ln(x + 1)`, `ln(a + b)`) is a value of an
 arbitrary function, so nothing is assumed about it. The variables' own
 values are independent of their logarithms, so a step that needs both
 (solving `log_2 x = 3` for x) goes to review, as do inequalities with
-logarithms. Exact values: `log_b x` is computed when x is a rational power
+logarithms (exp, though, is known to be positive). Exact values: `log_b x` is computed when x is a rational power
 of b (`log_4 2 = 1/2`, `log_2 2^n = n`), `ln 1 = 0` and `exp 0 = 1`, so a
 false step such as `log_2 8 = 4` is wrong, with the values shown.
 
@@ -645,7 +652,8 @@ triangles), counting arguments (pigeonhole, double counting, bijections), sums t
 step (binomial identities over k with n inside the summand),
 existence proved without an explicit witness, trigonometric and
 logarithmic equations solved for their unknown, and inequalities with
-trigonometric or logarithmic functions.
+logarithms or with trigonometric bounds beyond |sin|, |cos| <= 1 and
+sin² + cos² = 1.
 
 ## 5. Problem setup
 
