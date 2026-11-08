@@ -309,22 +309,48 @@ export function ProofReport({
           ) : (
             "none stated"
           )}
-          <span
-            className={cn(
-              "ml-2 text-xs",
-              report.goal.answers_checked ? "text-ok" : "text-bad",
-            )}
-          >
-            {report.goal.answers_checked
-              ? "every value satisfies the conditions"
-              : (report.goal.reason ?? "not every value is a solution")}
-          </span>
+          {report.goal.attained !== undefined ? (
+            <span
+              className={cn(
+                "ml-2 text-xs",
+                report.goal.attained ? "text-ok" : "text-warn",
+              )}
+            >
+              {report.goal.attained
+                ? "attained at the point of equality"
+                : (report.goal.reason ?? "no point of equality shown")}
+            </span>
+          ) : (
+            <span
+              className={cn(
+                "ml-2 text-xs",
+                report.goal.answers_checked ? "text-ok" : "text-bad",
+              )}
+            >
+              {report.goal.answers_checked
+                ? "every value satisfies the conditions"
+                : (report.goal.reason ?? "not every value is a solution")}
+            </span>
+          )}
         </p>
       )}
 
       {report.spec_from_statement && (
         <p className="text-muted-foreground text-xs">
-          {report.spec_from_statement.find?.length ? (
+          {report.spec_from_statement.minimize ||
+          report.spec_from_statement.maximize ? (
+            <>
+              Read from the statement: the{" "}
+              {report.spec_from_statement.minimize ? "minimum" : "maximum"} of{" "}
+              <Tex
+                latex={typstMathToLatex(
+                  report.spec_from_statement.minimize ??
+                    report.spec_from_statement.maximize ??
+                    "",
+                )}
+              />
+            </>
+          ) : report.spec_from_statement.find?.length ? (
             <>
               Read from the statement: find every{" "}
               {report.spec_from_statement.find.join(", ")}

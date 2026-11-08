@@ -29,8 +29,8 @@ induction (4g), existence claims (4h), trigonometry (4i) and logarithms
 (4j), closed forms of sums (4k), geometry by complex numbers (4l), and
 floor, ceil, max and min (4m), congruences modulo a variable with
 Fermat's and Wilson's theorems (4n), "find all" problems (4o),
-divisors of a number (4p), and monotone functions and comparisons of
-numbers (4q).
+divisors of a number (4p), monotone functions and comparisons of
+numbers (4q), and minimum and maximum problems (4r).
 
 Still out of scope (each of these goes to human review): synthetic
 geometry, counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
@@ -832,6 +832,28 @@ checked.
   real number meets (sin x ≤ 1), so a false step after them is still
   wrong.
 
+## 4r. Minimum and maximum
+
+"Find the minimum of E" (`proof_spec.minimize`, or `maximize`, with the
+conditions as hypotheses and no goal); statements are read this way too:
+"Find the minimum (value) of …", "Find the greatest value of …",
+"Determine the maximum of …", "Determinați valoarea minimă a expresiei …",
+"Aflați maximul …".
+
+- **The bound**: the proof's last top-level claim that starts with E and
+  ends at a number m through `=` and `>=` (`<=` for a maximum), such as
+  `x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2`. `E >= m` becomes the goal, so it
+  must hold for every value the conditions allow; a false bound is wrong
+  at a counterexample.
+- **The point of equality**: values set on a line that speaks of equality
+  ("with equality for x = 1", "equality when x = y = 1", "egalitate
+  pentru …"). They are a choice, not a deduction: the step is a note. The
+  judge substitutes them in every condition and in E, which must equal m;
+  a point that fails is wrong.
+- **No point given**: the bound is proved but it is not yet the minimum.
+  The rule `attainment` takes 2 points.
+- The report shows the answer (minimum 2) and whether it was attained.
+
 ## 5. Problem setup
 
 New fields on proof problems, set under **Checking** on the problem's admin
@@ -848,6 +870,7 @@ page (or through the admin API):
 | `proof_spec.forall` | `["x", "y"]` | Variables the hypotheses hold for every value of (section 4f) |
 | `proof_spec.forall_where` | `["x != 0"]` | Conditions on those variables; a substitution must satisfy them |
 | `proof_spec.complex` | `["a", "b", "c"]` | Complex numbers (points), for the complex-number method (section 4l) |
+| `proof_spec.minimize`, `proof_spec.maximize` | `"x^2 - 2x + 3"` | "Find the minimum (maximum) of E": the bound and its point of equality are checked (section 4r) |
 | `proof_spec.find` | `["x"]` | "Find all" problems: the unknown; the goal is left empty and the proof's answer is checked both ways (section 4o) |
 | `proof_scoring` | `milestones` / `strict` | See section 6 |
 | `proof_max_step` | 40 | Step-size limit (section 4) |
@@ -985,6 +1008,7 @@ every report names the version it used (`"rules": "olympiad/1"`).
 | `division_slip` | −1 each, at most 2 with slips | Dividing by a possible zero where the goal does not need the result |
 | `lemma_gap` | −2, once per lemma | "$a^2$ is even, so $a$ is even" with no reason: Euclid's lemma (section 4b) |
 | `missing_base_case` | −1 | The inductive step is right and the base case is true, but the proof never checks it |
+| `attainment` | −2, once | A minimum or maximum whose bound is proved but whose point of equality is never given |
 | `unexplained_inequality` | −1 each, at most 2 | A true inequality step whose certificate needs more products or squares than allowed, with no named inequality. The goal itself in one such step is not a proof and goes to review |
 | `wlog` | accept | Assuming an order of variables ($a >= b$, $a >= b >= c$) when swapping each adjacent pair maps the hypotheses and the goal to themselves; otherwise it is an assumption the problem does not give |
 | `named_result` | accept | "By AM-GM" allows a step twice as large; "since 2 is prime" or "by Euclid's lemma" justifies passing a divisibility to the base |

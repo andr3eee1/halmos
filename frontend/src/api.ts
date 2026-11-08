@@ -351,6 +351,8 @@ export interface ProofReport {
     // conditions.
     answer?: string;
     answers_checked?: boolean;
+    // Minimum or maximum: whether the point of equality was shown.
+    attained?: boolean;
     reason?: string;
   };
   deductions?: ProofDeduction[];
@@ -358,6 +360,8 @@ export interface ProofReport {
   // The problem has no proof setup: the claim was read from its statement.
   spec_from_statement?: {
     find?: string[];
+    minimize?: string;
+    maximize?: string;
     goal: string;
     hypotheses: string[];
     domain: "integer" | "real";
@@ -442,6 +446,9 @@ export interface ProofSpec {
   complex?: string[];
   // "Find all x such that ...": the unknowns; the goal is then empty.
   find?: string[];
+  // "Find the minimum (maximum) of E": the expression.
+  minimize?: string;
+  maximize?: string;
 }
 
 // ------------------------------------------------------------ admin

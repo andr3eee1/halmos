@@ -67,6 +67,12 @@ const std::vector<Rule>& rules_all() {
        "Inductie fara verificare",
        "The inductive step is right and the base case is true, but the proof "
        "never checks it: 1 point."},
+      {"attainment", RA_DEDUCT, 2, 2, true,
+       "The extreme value is never shown to be attained",
+       "Nu se arata ca valoarea extrema este atinsa",
+       "A minimum (maximum) is a bound that is reached: give the point of "
+       "equality (\"with equality for x = 1\"). Without it the bound alone "
+       "is proved: 2 points."},
       {"unexplained_inequality", RA_DEDUCT, 1, 2, false,
        "A large inequality step without its reason",
        "Un pas mare de inegalitate fara justificare",

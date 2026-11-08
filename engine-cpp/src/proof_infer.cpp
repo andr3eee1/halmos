@@ -458,6 +458,32 @@ const char* const kFindOpen[] = {"find all",
                                  "gasiti toate",
                                  nullptr};
 
+// "Find the minimum of $E$": the extreme value of an expression (4r).
+// Each phrase ends right before the expression; the bool says maximum.
+const std::pair<const char*, bool> kExtOpen[] = {
+    {"find the minimum value of", false},
+    {"find the maximum value of", true},
+    {"find the least value of", false},
+    {"find the greatest value of", true},
+    {"find the smallest value of", false},
+    {"find the largest value of", true},
+    {"find the minimum of", false},
+    {"find the maximum of", true},
+    {"determine the minimum value of", false},
+    {"determine the maximum value of", true},
+    {"determine the minimum of", false},
+    {"determine the maximum of", true},
+    {"determinati valoarea minima a", false},
+    {"determinati valoarea maxima a", true},
+    {"aflati valoarea minima a", false},
+    {"aflati valoarea maxima a", true},
+    {"determinati minimul", false},
+    {"determinati maximul", true},
+    {"aflati minimul", false},
+    {"aflati maximul", true},
+    {nullptr, false},
+};
+
 // The unknowns of a "find all" sentence [b, e): the names before "such
 // that" (or, with none, the one variable of its math).
 bool find_unknowns(const std::vector<Tok>& t, size_t b, size_t e,
@@ -638,7 +664,21 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
   }
   // "Find all x such that ...": no "prove that", one trigger to find.
   size_t find_len = 0;
+  int ext = -1;  // 0 minimum, 1 maximum
   if (found == 0) {
+    for (size_t i = 0; i < t.size() && find_len == 0; i++) {
+      for (auto* p = kExtOpen; p->first; p++) {
+        size_t n = phrase_at(t, i, p->first);
+        if (n > 0) {
+          at = i;
+          after = i + n;
+          find_len = n;
+          found = 1;
+          ext = p->second ? 1 : 0;
+          break;
+        }
+      }
+    }
     for (size_t i = 0; i < t.size() && find_len == 0; i++) {
       for (const char* const* p = kFindOpen; *p; p++) {
         size_t n = phrase_at(t, i, *p);
@@ -718,6 +758,30 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
         return false;
       }
       size_t from = after;
+      if (find_len > 0 && ext >= 0) {
+        // The expression right after the phrase, then its conditions.
+        while (after < i && t[after].kind == T_WORD &&
+               (t[after].s == "expresiei" || t[after].s == "expresia" ||
+                t[after].s == "expression" || t[after].s == "the")) {
+          after++;
+        }
+        if (after >= i || t[after].kind != T_MATH) {
+          why = "the statement does not say which expression to optimize";
+          return false;
+        }
+        Statement st;
+        ExprErr pe;
+        if (!stmt_parse(t[after].s, st, pe) || st.kind != S_EXPR) {
+          why = "the expression to optimize is not one the judge can read";
+          return false;
+        }
+        (ext == 1 ? s.maximize : s.minimize) = trim(t[after].s);
+        if (!rd.read(t, {after + 1, i}, 0, none)) {
+          return false;
+        }
+        b = i + 1;
+        continue;
+      }
       if (find_len > 0) {
         // Every fact of the sentence is a condition on the unknowns.
         if (!find_unknowns(t, after, i, s.find, why) ||
@@ -758,7 +822,8 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
     }
     b = i + 1;
   }
-  if (goal.empty() && s.find.empty()) {
+  if (goal.empty() && s.find.empty() && s.minimize.empty() &&
+      s.maximize.empty()) {
     why = "the statement's claim is not one the judge can read";
     return false;
   }
@@ -868,6 +933,12 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
 
 std::string proof_spec_json(const ProofSpec& s) {
   std::string o = "{";
+  if (!s.minimize.empty()) {
+    o += "\"minimize\":" + json_quote(s.minimize) + ",";
+  }
+  if (!s.maximize.empty()) {
+    o += "\"maximize\":" + json_quote(s.maximize) + ",";
+  }
   if (!s.find.empty()) {
     o += "\"find\":[";
     for (size_t i = 0; i < s.find.size(); i++) {
