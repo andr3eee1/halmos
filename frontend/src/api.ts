@@ -345,11 +345,19 @@ export interface ProofReport {
     reason?: string;
   } | null;
   milestones?: { ordinal: number; line: number; points: number }[];
-  goal?: { reached: boolean };
+  goal?: {
+    reached: boolean;
+    // "Find all": the proof's answer and whether every value satisfies the
+    // conditions.
+    answer?: string;
+    answers_checked?: boolean;
+    reason?: string;
+  };
   deductions?: ProofDeduction[];
   rules?: string; // version of the grading rules, e.g. "olympiad/1"
   // The problem has no proof setup: the claim was read from its statement.
   spec_from_statement?: {
+    find?: string[];
     goal: string;
     hypotheses: string[];
     domain: "integer" | "real";
@@ -432,6 +440,8 @@ export interface ProofSpec {
   forall_where?: string[];
   // Complex numbers: conj(z) is the conjugate, i the imaginary unit.
   complex?: string[];
+  // "Find all x such that ...": the unknowns; the goal is then empty.
+  find?: string[];
 }
 
 // ------------------------------------------------------------ admin

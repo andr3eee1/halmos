@@ -442,6 +442,80 @@ const char* const kSuchThat[] = {
     "such that",    "so that",   "for which",   "satisfying", "with",
     "astfel incat", "astfel ca", "pentru care", "cu",         nullptr};
 
+// "Find all real $x$ such that ...", "Solve the equation ...": the
+// problem asks for every value of its unknown (proof_spec.find, 4o).
+const char* const kFindOpen[] = {"find all",
+                                 "determine all",
+                                 "find every",
+                                 "solve the equation",
+                                 "solve in",
+                                 "solve",
+                                 "rezolvati ecuatia",
+                                 "rezolvati in",
+                                 "rezolvati",
+                                 "determinati toate",
+                                 "aflati toate",
+                                 "gasiti toate",
+                                 nullptr};
+
+// The unknowns of a "find all" sentence [b, e): the names before "such
+// that" (or, with none, the one variable of its math).
+bool find_unknowns(const std::vector<Tok>& t, size_t b, size_t e,
+                   std::vector<std::string>& vars, std::string& why) {
+  size_t cut = e;
+  for (size_t i = b; i < e && cut == e; i++) {
+    for (const char* const* p = kSuchThat; *p; p++) {
+      if (phrase_at(t, i, *p) > 0) {
+        cut = i;
+        break;
+      }
+    }
+  }
+  std::set<std::string> all;
+  for (size_t i = b; i < e; i++) {
+    if (t[i].kind != T_MATH) {
+      continue;
+    }
+    Statement st;
+    ExprErr pe;
+    if (!stmt_parse(t[i].s, st, pe)) {
+      why = "the statement's math does not parse: " + t[i].s;
+      return false;
+    }
+    if (i < cut && st.kind == S_DECL && st.set != "->") {
+      vars.insert(vars.end(), st.vars.begin(), st.vars.end());
+      continue;
+    }
+    if (i < cut && cut < e && st.kind == S_EXPR &&
+        st.expr.n[st.expr.root].k == N_VAR) {
+      vars.push_back(st.expr.n[st.expr.root].text);
+      continue;
+    }
+    std::vector<const Expr*> es;
+    if (st.kind == S_EXPR || st.kind == S_MEM) {
+      es.push_back(&st.expr);
+    }
+    for (auto& c : st.any) {
+      for (auto& x : c.terms) {
+        es.push_back(&x);
+      }
+    }
+    for (auto* x : es) {
+      for (auto& v : expr_vars(*x)) {
+        all.insert(v);
+      }
+    }
+  }
+  if (vars.empty() && all.size() == 1) {
+    vars.push_back(*all.begin());
+  }
+  if (vars.empty()) {
+    why = "the statement does not say which unknown to find";
+    return false;
+  }
+  return true;
+}
+
 std::string region_line(const std::vector<Tok>& t, size_t b, size_t e) {
   std::string line;
   for (size_t i = b; i < e; i++) {
@@ -562,6 +636,35 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
       }
     }
   }
+  // "Find all x such that ...": no "prove that", one trigger to find.
+  size_t find_len = 0;
+  if (found == 0) {
+    for (size_t i = 0; i < t.size() && find_len == 0; i++) {
+      for (const char* const* p = kFindOpen; *p; p++) {
+        size_t n = phrase_at(t, i, *p);
+        if (n > 0) {
+          at = i;
+          after = i + n;
+          find_len = n;
+          found = 1;
+          break;
+        }
+      }
+    }
+    // "in $RR$" names the domain: read it as the word it stands for.
+    for (auto& tok : t) {
+      if (tok.kind == T_MATH && find_len > 0) {
+        std::string m = trim(tok.s);
+        if (m == "RR" || m == "QQ") {
+          tok = {T_WORD, "real"};
+        } else if (m == "ZZ") {
+          tok = {T_WORD, "integer"};
+        } else if (m == "NN") {
+          tok = {T_WORD, "natural"};
+        }
+      }
+    }
+  }
   if (found == 0) {
     // "Find all functions ...": say why, not just that nothing is proved.
     bool asks_more = false;
@@ -584,7 +687,8 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
   }
   for (size_t i = 0; i < t.size(); i++) {
     if (t[i].kind != T_WORD ||
-        (open_len > 0 && i >= after && i < after + open_len)) {
+        (open_len > 0 && i >= after && i < after + open_len) ||
+        (find_len > 0 && i >= at && i < after)) {
       continue;
     }
     if (in(kRefuse, t[i].s) || phrase_at(t, i, "there is") ||
@@ -614,6 +718,15 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
         return false;
       }
       size_t from = after;
+      if (find_len > 0) {
+        // Every fact of the sentence is a condition on the unknowns.
+        if (!find_unknowns(t, after, i, s.find, why) ||
+            !rd.read(t, {after, i}, 0, none)) {
+          return false;
+        }
+        b = i + 1;
+        continue;
+      }
       if (open_len > 0) {
         if (!read_exists(t, after + open_len, i, goal, why)) {
           return false;
@@ -645,8 +758,12 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
     }
     b = i + 1;
   }
-  if (goal.empty()) {
+  if (goal.empty() && s.find.empty()) {
     why = "the statement's claim is not one the judge can read";
+    return false;
+  }
+  if (!s.find.empty() && s.hypotheses.empty()) {
+    why = "the statement does not say what the unknown satisfies";
     return false;
   }
   // Every variable an integer: the integer domain. Otherwise the integer
@@ -672,7 +789,9 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
     }
     body = trim(goal.substr(colon + 1));
   }
-  all.push_back(body);
+  if (!body.empty()) {
+    all.push_back(body);
+  }
   for (auto& m : all) {
     ExprErr pe;
     Statement st;
@@ -748,7 +867,15 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
 }
 
 std::string proof_spec_json(const ProofSpec& s) {
-  std::string o = "{\"goal\":" + json_quote(s.goal) + ",\"hypotheses\":[";
+  std::string o = "{";
+  if (!s.find.empty()) {
+    o += "\"find\":[";
+    for (size_t i = 0; i < s.find.size(); i++) {
+      o += (i ? "," : "") + json_quote(s.find[i]);
+    }
+    o += "],";
+  }
+  o += "\"goal\":" + json_quote(s.goal) + ",\"hypotheses\":[";
   for (size_t i = 0; i < s.hypotheses.size(); i++) {
     o += (i ? "," : "") + json_quote(s.hypotheses[i]);
   }

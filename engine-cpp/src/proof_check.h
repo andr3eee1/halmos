@@ -32,7 +32,10 @@ struct ProofSpec {
   std::vector<std::string> variables;
   std::vector<std::string> hypotheses;  // statements given by the problem
   std::string goal;                     // an equation or a disjunction of them
-  bool strict = false;                  // scoring: strict or milestones
+  // "Find all x such that ...": the unknowns to determine. The goal is
+  // then empty and the proof's answer (x = a or x = b ...) takes its place.
+  std::vector<std::string> find;
+  bool strict = false;    // scoring: strict or milestones
   bool integers = false;  // domain: every problem variable is an integer
   int max_step = 40;      // largest step size; 0 = no limit
   // Inequalities: most nonlinear terms (products, squares) in the

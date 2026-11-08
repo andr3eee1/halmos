@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -1434,6 +1436,30 @@ struct Checker {
       const Expr* e = side == 0 ? f.forms[0].l : f.forms[0].r;
       const Expr* other = side == 0 ? f.forms[0].r : f.forms[0].l;
       const Node& x = e->n[e->root];
+      if (x.k == N_POW) {
+        // 2^x = 8: x = log_2 8, for a numeric base b > 0, b != 1, and an
+        // exponent that is not a number.
+        Rat base, ex;
+        Expr be = expr_sub(*e, x.kids[0]), xe = expr_sub(*e, x.kids[1]);
+        if (rat_eval(be, {}, base) == 1 && base.n > 0 &&
+            !(base.n == 1 && base.d == 1) && rat_eval(xe, {}, ex) != 1) {
+          Expr lg = be;
+          int off = (int)lg.n.size();
+          for (const Node& y : other->n) {
+            Node z(y.k, y.text, y.kids);
+            for (auto& k : z.kids) {
+              k += off;
+            }
+            lg.n.push_back(std::move(z));
+          }
+          lg.n.push_back(Node(N_CALL, "log", {be.root, other->root + off}));
+          lg.root = (int)lg.n.size() - 1;
+          out = f;
+          out.forms = {Form{own(xe), own(lg)}};
+          return true;
+        }
+        continue;
+      }
       if (x.k != N_CALL) {
         continue;
       }
@@ -8170,6 +8196,295 @@ struct Checker {
     return true;
   }
 
+  // ------------------------------------------------------ "find all"
+  //
+  // A problem that asks for the values of an unknown (proof_spec.find,
+  // docs/proof-engine.md, 4o). The proof's answer is its last claim of the
+  // form x = a (or x = a or x = b ...), with constants on the right. It
+  // becomes the goal, so the proof must derive it from the conditions
+  // (nothing else is a solution: a missing value makes that step false).
+  // Then each value must satisfy the conditions (no extra value), which
+  // the judge checks itself, exactly.
+  bool find_goal = false;
+  std::string find_var;
+  std::vector<const Expr*> find_vals;  // the answer's values
+  std::string find_answer, find_why;
+  int find_line = 0, find_col = 0;
+
+  // The answer claim: the last one that sets the unknown to constants.
+  bool pick_answer(std::string& src, std::string& why) {
+    if (in.spec.find.size() != 1) {
+      why =
+          "problems with several unknowns to find are not checked "
+          "automatically yet";
+      return false;
+    }
+    find_var = in.spec.find[0];
+    ProofGraph pg;
+    proof_parse(in.text, pg, &popts);
+    for (size_t i = pg.claims.size(); i-- > 0;) {
+      const ProofClaim& c = pg.claims[i];
+      if (c.stmt.kind != S_CHAIN || c.stmt.any.empty()) {
+        continue;
+      }
+      bool ok = true;
+      for (auto& ch : c.stmt.any) {
+        if (ch.terms.size() != 2 || ch.ops.size() != 1 || ch.ops[0] != R_EQ) {
+          ok = false;
+          break;
+        }
+        int side = -1;
+        for (int s = 0; s < 2; s++) {
+          const Expr& t = ch.terms[s];
+          if (t.n[t.root].k == N_VAR && t.n[t.root].text == find_var) {
+            side = s;
+          }
+        }
+        std::set<std::string> fv;
+        if (side >= 0) {
+          vars_rec(ch.terms[1 - side], ch.terms[1 - side].root, fv);
+        }
+        for (auto& p : in.params) {
+          fv.erase(p.name);
+        }
+        ok = ok && side >= 0 && fv.empty();
+      }
+      if (ok) {
+        src = c.math;
+        find_line = c.line;
+        find_col = c.col;
+        return true;
+      }
+    }
+    why = "the proof does not state its answer as " + find_var +
+          " = ... (or several values joined by \"or\")";
+    return false;
+  }
+
+  // A number's approximate value, for signs that exact arithmetic cannot
+  // settle (sqrt(2) > 1).
+  static bool approx(const Expr& e, int id, long double& out) {
+    const Node& x = e.n[id];
+    std::vector<long double> a;
+    for (int k : x.kids) {
+      long double v;
+      if (!approx(e, k, v)) {
+        return false;
+      }
+      a.push_back(v);
+    }
+    switch (x.k) {
+      case N_NUM:
+        out = std::strtold(x.text.c_str(), nullptr);
+        return true;
+      case N_ADD:
+        out = 0;
+        for (auto v : a) {
+          out += v;
+        }
+        return true;
+      case N_SUB:
+        out = a[0];
+        for (size_t i = 1; i < a.size(); i++) {
+          out -= a[i];
+        }
+        return true;
+      case N_MUL:
+        out = 1;
+        for (auto v : a) {
+          out *= v;
+        }
+        return true;
+      case N_DIV:
+        if (a[1] == 0) {
+          return false;
+        }
+        out = a[0] / a[1];
+        return true;
+      case N_NEG:
+        out = -a[0];
+        return true;
+      case N_POW:
+        out = std::pow(a[0], a[1]);
+        return std::isfinite(out);
+      case N_CALL:
+        if (x.text == "pi" && a.empty()) {
+          out = 3.14159265358979323846L;
+          return true;
+        }
+        if (a.size() == 1) {
+          long double v = a[0];
+          if (x.text == "sqrt" && v >= 0) {
+            out = std::sqrt(v);
+          } else if (x.text == "abs") {
+            out = std::fabs(v);
+          } else if (x.text == "sin") {
+            out = std::sin(v);
+          } else if (x.text == "cos") {
+            out = std::cos(v);
+          } else if (x.text == "tan") {
+            out = std::tan(v);
+          } else if (x.text == "ln" && v > 0) {
+            out = std::log(v);
+          } else if (x.text == "exp") {
+            out = std::exp(v);
+          } else if (x.text == "floor") {
+            out = std::floor(v);
+          } else if (x.text == "ceil") {
+            out = std::ceil(v);
+          } else {
+            return false;
+          }
+          return std::isfinite(out);
+        }
+        if (a.size() == 2 && x.text == "root" && a[1] >= 0) {
+          out = std::pow(a[1], 1 / a[0]);
+          return true;
+        }
+        if (a.size() == 2 && x.text == "log" && a[0] > 0 && a[1] > 0) {
+          out = std::log(a[1]) / std::log(a[0]);
+          return true;
+        }
+        return false;
+      default:
+        return false;
+    }
+  }
+
+  // A statement about numbers only: 1 true, 0 false, -1 undecided.
+  int closed_truth(const Fact& f) {
+    if (f.kind == F_OR) {
+      bool unknown = false;
+      for (auto& fm : f.forms) {
+        Fact one = f;
+        one.kind = F_EQ;
+        one.forms = {fm};
+        int t = closed_truth(one);
+        if (t == 1) {
+          return 1;
+        }
+        unknown = unknown || t < 0;
+      }
+      return unknown ? -1 : 0;
+    }
+    const Form& fm = f.forms[0];
+    Rat a, c;
+    bool exact = rat_eval(*fm.l, {}, a) == 1 && rat_eval(*fm.r, {}, c) == 1;
+    long double x = 0, y = 0;
+    bool near =
+        !exact && approx(*fm.l, fm.l->root, x) && approx(*fm.r, fm.r->root, y);
+    auto cmp = [&]() -> int {  // -2 when unknown
+      if (exact) {
+        return rat_cmp(a, c);
+      }
+      if (!near) {
+        return -2;
+      }
+      long double d = x - y, scale = 1 + std::fabs(x) + std::fabs(y);
+      if (std::fabs(d) < 1e-12L * scale) {
+        return -2;  // too close to tell
+      }
+      return d < 0 ? -1 : 1;
+    };
+    switch (f.kind) {
+      case F_EQ:
+      case F_NE: {
+        int eq = -1;
+        if (exact) {
+          eq = rat_cmp(a, c) == 0;
+        } else {
+          Scope none;
+          if (same_value(none, fm.l, fm.r)) {
+            eq = 1;
+          } else if (cmp() != -2) {
+            eq = 0;  // apart by more than rounding
+          }
+        }
+        return eq < 0 ? -1 : (f.kind == F_EQ ? eq : 1 - eq);
+      }
+      case F_ORD: {
+        int s = cmp();
+        if (s == -2) {
+          return -1;
+        }
+        bool holds = (f.op == R_LT && s < 0) || (f.op == R_LE && s <= 0) ||
+                     (f.op == R_GT && s > 0) || (f.op == R_GE && s >= 0);
+        return holds ? 1 : 0;
+      }
+      case F_CONG:
+      case F_NCONG: {
+        Rat m, d;
+        if (!exact || rat_eval(*f.mod, {}, m) != 1 || m.d != 1 || m.n == 0 ||
+            !rat_sub(a, c, d) || d.d != 1) {
+          return -1;
+        }
+        bool div = d.n % m.n == 0;
+        return f.kind == F_CONG ? div : !div;
+      }
+      case F_MEM:
+      case F_NMEM: {
+        Rat v;
+        if (rat_eval(*fm.l, {}, v) != 1) {
+          return f.set == "RR" ? f.kind == F_MEM : -1;
+        }
+        bool prime = v.d == 1 && v.n >= 2;
+        for (int64_t k = 2; prime && k <= v.n / k; k++) {
+          prime = v.n % k != 0;
+        }
+        bool in_set =
+            f.set == "RR" || f.set == "QQ" || (f.set == "ZZ" && v.d == 1) ||
+            (f.set == "NN" && v.d == 1 && v.n >= 0) || (f.set == "PP" && prime);
+        return f.kind == F_MEM ? in_set : !in_set;
+      }
+      default:
+        return -1;
+    }
+  }
+
+  // Each value of the answer satisfies every condition on the unknown:
+  // 1 yes, 0 a value fails (find_why says which), -1 undecided.
+  int answers_ok(const std::vector<Statement>& hyps) {
+    std::vector<std::string> shown;
+    int result = 1;
+    for (const Expr* val : find_vals) {
+      shown.push_back(find_var + " = " + infix(*val));
+      std::map<std::string, const Expr*> sub{{find_var, val}};
+      for (auto& h : hyps) {
+        for (const Fact& f : facts_of(h, 0)) {
+          std::set<std::string> fv;
+          for (auto& fm : f.forms) {
+            vars_rec(*fm.l, fm.l->root, fv);
+            vars_rec(*fm.r, fm.r->root, fv);
+          }
+          if (!fv.count(find_var)) {
+            continue;
+          }
+          Fact at = subst_fact(f, sub, 0);
+          for (auto& p : in.params) {
+            std::map<std::string, const Expr*> ps{{p.name, num_expr(p.v)}};
+            at = subst_fact(at, ps, 0);
+          }
+          int t = closed_truth(at);
+          if (t == 0) {
+            find_why = find_var + " = " + infix(*val) + " does not satisfy " +
+                       fact_text(f);
+            return 0;
+          }
+          if (t < 0) {
+            find_why = "could not check " + find_var + " = " + infix(*val) +
+                       " in " + fact_text(f);
+            result = -1;
+          }
+        }
+      }
+    }
+    find_answer.clear();
+    for (size_t i = 0; i < shown.size(); i++) {
+      find_answer += (i ? " or " : "") + shown[i];
+    }
+    return result;
+  }
+
   ProofCheckOut error(const std::string& msg) {
     ProofCheckOut o;
     o.verdict = "judge_error";
@@ -8252,10 +8567,22 @@ struct Checker {
       wheres.push_back(std::move(st));
     }
     Statement goal;
-    if (in.spec.goal.empty()) {
+    std::string goal_src = in.spec.goal, body;
+    if (goal_src.empty() && !in.spec.find.empty()) {
+      // "Find all x": the proof's answer is the goal (4o).
+      std::string why;
+      if (!pick_answer(goal_src, why)) {
+        ProofCheckOut o;
+        o.review = true;
+        o.report =
+            "{\"engine\":\"proof/1\",\"reason\":" + json_quote(why) + "}";
+        return o;
+      }
+      find_goal = true;
+    }
+    if (goal_src.empty()) {
       return error("the problem has no goal");
     }
-    std::string goal_src = in.spec.goal, body;
     if (parse_exists(goal_src, body, err)) {
       goal_src = body;
     } else if (!err.empty()) {
@@ -8276,6 +8603,12 @@ struct Checker {
     } else if (equations_only(goal)) {
       for (auto& c : goal.any) {
         goal_eq.push_back(Form{&c.terms[0], &c.terms[1]});
+        if (find_goal) {
+          const Expr& l = c.terms[0];
+          bool var_left =
+              l.n[l.root].k == N_VAR && l.n[l.root].text == find_var;
+          find_vals.push_back(var_left ? &c.terms[1] : &c.terms[0]);
+        }
       }
     } else {
       return error(
@@ -8714,6 +9047,38 @@ struct Checker {
       first_line = parse_line;
       first_kind = "parse";
     }
+    // "Find all": each value of the answer must satisfy the conditions.
+    int answers = 1;
+    if (find_goal) {
+      answers = answers_ok(hyps);
+      for (auto& st : steps) {
+        if (st.line != find_line || st.col != find_col) {
+          continue;
+        }
+        // A value that is not a solution makes the answer wrong, whatever
+        // became of the step that states it.
+        if (answers == 0 && st.status != ST_WRONG && st.status != ST_INVALID &&
+            st.status != ST_PARSE) {
+          st.status = ST_WRONG;
+          st.reason = find_why + ": it is not a solution";
+          break;
+        }
+        if (st.status != ST_OK && st.status != ST_GAP) {
+          break;
+        }
+        if (answers == 0) {
+          st.status = ST_WRONG;
+          st.reason = find_why + ": it is not a solution";
+        } else if (answers < 0) {
+          st.status = ST_REVIEW;
+          st.reason = find_why;
+        } else {
+          st.reason += std::string(st.reason.empty() ? "" : "; ") +
+                       "every value of the answer satisfies the conditions";
+        }
+        break;
+      }
+    }
     bool any_review = false, any_parse = parse_line != INT_MAX;
     const Step* first_wrong = nullptr;
     std::vector<int> wrong_lines;
@@ -8735,6 +9100,7 @@ struct Checker {
       if (reached && exists_goal) {
         reached = witnesses_ok(witnesses, witness_why);
       }
+      reached = reached && answers == 1;
       hide_tainted = false;
     }
 
@@ -8943,6 +9309,14 @@ struct Checker {
     r += "],\"rules\":" + json_quote(RULES_VERSION);
     r += ",\"goal\":{\"reached\":";
     r += reached ? "true" : "false";
+    if (find_goal) {
+      r += ",\"answer\":" + json_quote(find_answer);
+      r += ",\"answers_checked\":";
+      r += answers == 1 ? "true" : "false";
+      if (!find_why.empty()) {
+        r += ",\"reason\":" + json_quote(find_why);
+      }
+    }
     if (exists_goal && !witnesses.empty()) {
       r += ",\"witnesses\":" + json_quote(witnesses);
     }
@@ -8994,7 +9368,7 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
       !strings("hypotheses", s.hypotheses) ||
       !strings("functions", s.functions) || !strings("forall", s.forall) ||
       !strings("forall_where", s.forall_where) ||
-      !strings("complex", s.complex)) {
+      !strings("complex", s.complex) || !strings("find", s.find)) {
     return false;
   }
   for (auto& f : s.functions) {
@@ -9004,11 +9378,12 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
     }
   }
   const JVal* goal = json_get(v, "goal");
-  if (!goal || goal->t != J_STR) {
+  if (goal && goal->t == J_STR) {
+    s.goal = goal->s;
+  } else if (s.find.empty()) {
     err = "proof spec has no goal";
     return false;
   }
-  s.goal = goal->s;
   const JVal* domain = json_get(v, "domain");
   if (domain) {
     if (domain->t != J_STR || (domain->s != "integer" && domain->s != "real")) {

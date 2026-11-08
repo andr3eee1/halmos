@@ -52,6 +52,13 @@ Run spec_run(const std::string& text, const ProofSpec& spec,
   return r;
 }
 
+std::string inferred_spec(const std::string& statement) {
+  ProofSpec s;
+  std::string why;
+  return proof_spec_infer(statement, s, why) ? proof_spec_json(s)
+                                             : "no: " + why;
+}
+
 ProofSpec make_spec(std::vector<std::string> hyps, const std::string& goal,
                     bool integers = false) {
   ProofSpec s;
@@ -346,6 +353,57 @@ void test_floor_max() {
 }
 
 // Congruences modulo a variable, and primes (4n).
+// "Find all" problems (4o).
+void test_find_all() {
+  auto find = [](std::vector<std::string> hyps) {
+    ProofSpec s;
+    s.find = {"x"};
+    s.hypotheses = std::move(hyps);
+    return s;
+  };
+  const char* both = "Then $(x - 2)(x - 3) = 0$, so $x = 2$ or $x = 3$.\n";
+  Run ok = spec_run(both, find({"x^2 - 5 x + 6 = 0"}));
+  CHECK_EQ(ok.o.verdict, std::string("halmos"));
+  CHECK(ok.has("\"answer\":\"x = 2 or x = 3\""));
+  CHECK(ok.has("\"answers_checked\":true"));
+  // A value that is not a solution.
+  Run extra = spec_run(
+      "Then $(x - 2)(x - 3) = 0$, so $x = 2$ or $x = 3$ or "
+      "$x = 4$.\n",
+      find({"x^2 - 5 x + 6 = 0"}));
+  CHECK_EQ(extra.o.verdict, std::string("wrong_answer"));
+  CHECK(extra.has("x = 4 does not satisfy"));
+  // A condition the values must meet.
+  CHECK_EQ(spec_run("Since $x^2 = 2$, $x = sqrt(2)$ or $x = -sqrt(2)$.\n",
+                    find({"x^2 = 2", "x > 0"}))
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK_EQ(
+      spec_run("Then $x = sqrt(2)$.\n", find({"x^2 = 2", "x > 0"})).o.verdict,
+      std::string("halmos"));
+  // A missing value: the answer does not follow.
+  CHECK(!spec_run("Then $(x - 2)(x - 3) = 0$, so $x = 2$.\n",
+                  find({"x^2 - 5 x + 6 = 0"}))
+             .has("\"verdict\":\"halmos\""));
+  // No answer stated.
+  CHECK(spec_run("The answer is 2 and 3.\n", find({"x^2 - 5 x + 6 = 0"}))
+            .o.review);
+  // Exponential equations.
+  CHECK_EQ(spec_run("Then $x = 3$.\n", find({"2^x = 8"})).o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("Then $x = 4$.\n", find({"2^x = 8"})).o.verdict,
+           std::string("wrong_answer"));
+  // Statements.
+  CHECK_EQ(inferred_spec("Find all real numbers $x$ such that "
+                         "$x^2 - 5x + 6 = 0$."),
+           std::string("{\"find\":[\"x\"],\"goal\":\"\",\"hypotheses\":[\"x^2 "
+                       "- 5x + 6 = 0\"],\"domain\":\"real\"}"));
+  CHECK_EQ(inferred_spec("Rezolvati ecuatia $3^(x+1) = 27$."),
+           std::string("{\"find\":[\"x\"],\"goal\":\"\",\"hypotheses\":[\"3^("
+                       "x+1) = 27\"],\"domain\":\"real\"}"));
+  CHECK(inferred_spec("Find the minimum of $x^2 + 1$.").rfind("no:", 0) == 0);
+}
+
 void test_symbolic_mod() {
   const std::vector<std::string> z = {"a in ZZ", "b in ZZ", "m in ZZ",
                                       "n in ZZ", "k in ZZ"};
@@ -1870,6 +1928,7 @@ void test_check() {
   test_log_abs();
   test_floor_max();
   test_symbolic_mod();
+  test_find_all();
   test_statement_goals();
   test_irrational();
   test_not_equal();

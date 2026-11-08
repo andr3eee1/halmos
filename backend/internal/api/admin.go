@@ -70,6 +70,9 @@ type proofSpec struct {
 	ForallWhere []string `json:"forall_where,omitempty"`
 	// Complex numbers (points, for the complex-number method).
 	Complex []string `json:"complex,omitempty"`
+	// "Find all x such that ...": the unknowns; the proof's answer is the
+	// goal, so Goal stays empty.
+	Find []string `json:"find,omitempty"`
 }
 
 // specSet reports whether the body sets a proof spec (not absent, not null).
@@ -122,8 +125,20 @@ func (b *problemBody) validate() error {
 		if spec.MaxTerms != nil && (*spec.MaxTerms < 0 || *spec.MaxTerms > 100) {
 			return errBadRequest("proof_spec max_terms must be 0-100 (0 = no limit)")
 		}
-		if spec.Goal == nil || *spec.Goal == "" {
-			return errBadRequest("proof_spec needs a goal, such as \"x = 2 or x = 3\"")
+		for _, v := range spec.Find {
+			if !varRe.MatchString(v) {
+				return errBadRequest("proof_spec unknown %q is not a valid identifier", v)
+			}
+		}
+		if len(spec.Find) > 0 && len(spec.Hypotheses) == 0 {
+			return errBadRequest("proof_spec find needs hypotheses: what the unknowns satisfy")
+		}
+		if len(spec.Find) == 0 && (spec.Goal == nil || *spec.Goal == "") {
+			return errBadRequest("proof_spec needs a goal, such as \"x = 2 or x = 3\", or unknowns to find")
+		}
+		if spec.Goal == nil {
+			empty := ""
+			spec.Goal = &empty
 		}
 		for _, v := range spec.Variables {
 			if !varRe.MatchString(v) {

@@ -299,10 +299,40 @@ export function ProofReport({
         </span>
       </div>
 
+      {report.goal?.answer !== undefined && (
+        <p className="text-sm">
+          Answer:{" "}
+          {report.goal.answer ? (
+            <Tex latex={typstMathToLatex(report.goal.answer)} />
+          ) : (
+            "none stated"
+          )}
+          <span
+            className={cn(
+              "ml-2 text-xs",
+              report.goal.answers_checked ? "text-ok" : "text-bad",
+            )}
+          >
+            {report.goal.answers_checked
+              ? "every value satisfies the conditions"
+              : (report.goal.reason ?? "not every value is a solution")}
+          </span>
+        </p>
+      )}
+
       {report.spec_from_statement && (
         <p className="text-muted-foreground text-xs">
-          Goal read from the statement:{" "}
-          <Tex latex={typstMathToLatex(report.spec_from_statement.goal)} />
+          {report.spec_from_statement.find?.length ? (
+            <>
+              Read from the statement: find every{" "}
+              {report.spec_from_statement.find.join(", ")}
+            </>
+          ) : (
+            <>
+              Goal read from the statement:{" "}
+              <Tex latex={typstMathToLatex(report.spec_from_statement.goal)} />
+            </>
+          )}
           {report.spec_from_statement.hypotheses.length > 0 && (
             <>
               , given{" "}

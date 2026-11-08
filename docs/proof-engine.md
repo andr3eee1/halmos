@@ -27,8 +27,8 @@ integers, section 4b), inequalities (4c), roots, rationals and sums (4d),
 proofs by contradiction (4e), functional equations and recurrences (4f),
 induction (4g), existence claims (4h), trigonometry (4i) and logarithms
 (4j), closed forms of sums (4k), geometry by complex numbers (4l), and
-floor, ceil, max and min (4m), and congruences modulo a variable with
-Fermat's and Wilson's theorems (4n).
+floor, ceil, max and min (4m), congruences modulo a variable with
+Fermat's and Wilson's theorems (4n), and "find all" problems (4o).
 
 Still out of scope (each of these goes to human review): synthetic
 geometry, counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
@@ -753,6 +753,31 @@ The step says which it used. Statements are read for primes too:
 "Let $p$ be a prime and $a$ an integer. Prove that $a^p - a$ is divisible
 by $p$" gives the hypothesis `p in PP` and the goal `p | a^p - a`.
 
+## 4o. "Find all" problems
+
+A problem may ask for every value of an unknown: `proof_spec.find`
+(`["x"]`), with the conditions as hypotheses and no goal. Statements are
+read this way too: "Find all real numbers $x$ such that …", "Solve the
+equation $2^x = 8$", "Solve in $RR$ …", "Determinați toate numerele reale
+$x$ pentru care …", "Rezolvați ecuația …".
+
+- **The answer** is the proof's last claim that sets the unknown to
+  numbers: `x = 2`, or `x = 2 or x = 3`. It becomes the goal, so the proof
+  must derive it from the conditions: nothing else is a solution. A
+  missing value makes that step false (x = 2 alone does not follow from
+  (x − 2)(x − 3) = 0).
+- **Every value must be a solution.** The judge substitutes each value in
+  every condition and decides it exactly (or numerically, well away from
+  equality, for signs such as −sqrt(2) > 0). A value that fails makes the
+  answer wrong: with x > 0, `x = sqrt(2) or x = -sqrt(2)` is wrong.
+- A proof that states no answer of this form goes to review; so do
+  problems with several unknowns (systems), for now.
+- The report shows the answer and whether every value was checked.
+
+Exponential equations are inverted like logarithms (4j): `b^E = R` with a
+numeric base b > 0, b ≠ 1 gives `E = log_b R`, so `2^x = 8` then `x = 3`
+checks and `x = 4` is wrong.
+
 ## 5. Problem setup
 
 New fields on proof problems, set under **Checking** on the problem's admin
@@ -769,6 +794,7 @@ page (or through the admin API):
 | `proof_spec.forall` | `["x", "y"]` | Variables the hypotheses hold for every value of (section 4f) |
 | `proof_spec.forall_where` | `["x != 0"]` | Conditions on those variables; a substitution must satisfy them |
 | `proof_spec.complex` | `["a", "b", "c"]` | Complex numbers (points), for the complex-number method (section 4l) |
+| `proof_spec.find` | `["x"]` | "Find all" problems: the unknown; the goal is left empty and the proof's answer is checked both ways (section 4o) |
 | `proof_scoring` | `milestones` / `strict` | See section 6 |
 | `proof_max_step` | 40 | Step-size limit (section 4) |
 
