@@ -771,8 +771,13 @@ $x$ pentru care …", "Rezolvați ecuația …".
   every condition and decides it exactly (or numerically, well away from
   equality, for signs such as −sqrt(2) > 0). A value that fails makes the
   answer wrong: with x > 0, `x = sqrt(2) or x = -sqrt(2)` is wrong.
-- A proof that states no answer of this form goes to review; so do
-  problems with several unknowns (systems), for now.
+- **Systems** (several unknowns, `find: ["x", "y"]`): each unknown's value
+  is the last claim that sets it to a number, alone or in a chain
+  (`x = 1`, `y = 2 - x = 1`, `x = y = 1`). Every value must be derived,
+  and the values are checked in the conditions together: with x + y = 2
+  and x − y = 0, `x = 1 and y = 2` is wrong. A system with several
+  solutions (tuples) goes to review for now.
+- A proof that states no answer of this form goes to review.
 - The report shows the answer and whether every value was checked.
 
 Exponential equations are inverted like logarithms (4j): `b^E = R` with a

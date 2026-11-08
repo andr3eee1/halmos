@@ -8279,14 +8279,95 @@ struct Checker {
   std::vector<const Expr*> find_vals;  // the answer's values
   std::string find_answer, find_why;
   int find_line = 0, find_col = 0;
+  // Several unknowns (a system): one value each, from the last claim that
+  // pins it (x = 1, or x = y = 1). Each value is a goal of its own, and
+  // the values are checked together.
+  std::vector<std::string> find_srcs;  // "y = 2", ... after the first
+  std::deque<Statement> find_extra_stmts;
+  std::vector<std::vector<Form>> find_extra;
+  std::vector<std::pair<std::string, const Expr*>> find_tuple;
 
   // The answer claim: the last one that sets the unknown to constants.
-  bool pick_answer(std::string& src, std::string& why) {
-    if (in.spec.find.size() != 1) {
-      why =
-          "problems with several unknowns to find are not checked "
-          "automatically yet";
+  // A system: for each unknown, the last claim that sets it (alone, or in
+  // a chain with other unknowns) to a number.
+  bool pick_system(std::string& src, std::string& why) {
+    ProofGraph pg;
+    proof_parse(in.text, pg, &popts);
+    std::set<std::string> want(in.spec.find.begin(), in.spec.find.end());
+    std::map<std::string, std::string> pinned;
+    for (size_t i = pg.claims.size(); i-- > 0 && pinned.size() < want.size();) {
+      const ProofClaim& c = pg.claims[i];
+      if (c.stmt.kind != S_CHAIN || c.stmt.any.size() != 1) {
+        continue;
+      }
+      const Chain& ch = c.stmt.any[0];
+      bool eqs = !ch.ops.empty();
+      for (int op : ch.ops) {
+        eqs = eqs && op == R_EQ;
+      }
+      if (!eqs) {
+        continue;
+      }
+      int cst = -1;
+      bool plain = true;
+      for (size_t k = 0; k < ch.terms.size(); k++) {
+        const Expr& t = ch.terms[k];
+        if (t.n[t.root].k == N_VAR && want.count(t.n[t.root].text)) {
+          continue;
+        }
+        std::set<std::string> fv;
+        vars_rec(t, t.root, fv);
+        for (auto& p : in.params) {
+          fv.erase(p.name);
+        }
+        bool only_unknowns = true;
+        for (auto& v : fv) {
+          only_unknowns = only_unknowns && want.count(v) > 0;
+        }
+        if (!only_unknowns) {
+          plain = false;
+        } else if (fv.empty() && cst < 0) {
+          cst = (int)k;
+        }
+      }
+      if (!plain || cst < 0) {
+        continue;
+      }
+      for (const Expr& t : ch.terms) {
+        if (t.n[t.root].k != N_VAR || !want.count(t.n[t.root].text)) {
+          continue;
+        }
+        const std::string& v = t.n[t.root].text;
+        if (!pinned.count(v)) {
+          pinned[v] = v + " = " + infix(ch.terms[cst]);
+          if (find_line == 0) {
+            find_line = c.line;
+            find_col = c.col;
+          }
+        }
+      }
+    }
+    if (pinned.size() < want.size()) {
+      std::string missing;
+      for (auto& v : in.spec.find) {
+        if (!pinned.count(v)) {
+          missing += (missing.empty() ? "" : ", ") + v;
+        }
+      }
+      why = "the proof does not give a value to " + missing;
       return false;
+    }
+    find_var = in.spec.find[0];
+    src = pinned[find_var];
+    for (size_t k = 1; k < in.spec.find.size(); k++) {
+      find_srcs.push_back(pinned[in.spec.find[k]]);
+    }
+    return true;
+  }
+
+  bool pick_answer(std::string& src, std::string& why) {
+    if (in.spec.find.size() > 1) {
+      return pick_system(src, why);
     }
     find_var = in.spec.find[0];
     ProofGraph pg;
@@ -8513,11 +8594,25 @@ struct Checker {
   // Each value of the answer satisfies every condition on the unknown:
   // 1 yes, 0 a value fails (find_why says which), -1 undecided.
   int answers_ok(const std::vector<Statement>& hyps) {
+    // The solutions: each value of one unknown, or the system's one tuple.
+    std::vector<std::vector<std::pair<std::string, const Expr*>>> sols;
+    if (!find_tuple.empty()) {
+      sols.push_back(find_tuple);
+    }
+    for (const Expr* val : find_vals) {
+      sols.push_back({{find_var, val}});
+    }
     std::vector<std::string> shown;
     int result = 1;
-    for (const Expr* val : find_vals) {
-      shown.push_back(find_var + " = " + infix(*val));
-      std::map<std::string, const Expr*> sub{{find_var, val}};
+    for (auto& sol : sols) {
+      std::string text;
+      std::map<std::string, const Expr*> sub;
+      for (auto& kv : sol) {
+        text +=
+            (text.empty() ? "" : ", ") + kv.first + " = " + infix(*kv.second);
+        sub[kv.first] = kv.second;
+      }
+      shown.push_back(text);
       for (auto& h : hyps) {
         for (const Fact& f : facts_of(h, 0)) {
           std::set<std::string> fv;
@@ -8525,7 +8620,11 @@ struct Checker {
             vars_rec(*fm.l, fm.l->root, fv);
             vars_rec(*fm.r, fm.r->root, fv);
           }
-          if (!fv.count(find_var)) {
+          bool mentions = false;
+          for (auto& kv : sol) {
+            mentions = mentions || fv.count(kv.first) > 0;
+          }
+          if (!mentions) {
             continue;
           }
           Fact at = subst_fact(f, sub, 0);
@@ -8535,13 +8634,11 @@ struct Checker {
           }
           int t = closed_truth(at);
           if (t == 0) {
-            find_why = find_var + " = " + infix(*val) + " does not satisfy " +
-                       fact_text(f);
+            find_why = text + " does not satisfy " + fact_text(f);
             return 0;
           }
           if (t < 0) {
-            find_why = "could not check " + find_var + " = " + infix(*val) +
-                       " in " + fact_text(f);
+            find_why = "could not check " + text + " in " + fact_text(f);
             result = -1;
           }
         }
@@ -8672,11 +8769,13 @@ struct Checker {
     } else if (equations_only(goal)) {
       for (auto& c : goal.any) {
         goal_eq.push_back(Form{&c.terms[0], &c.terms[1]});
-        if (find_goal) {
+        if (find_goal && in.spec.find.size() == 1) {
           const Expr& l = c.terms[0];
           bool var_left =
               l.n[l.root].k == N_VAR && l.n[l.root].text == find_var;
           find_vals.push_back(var_left ? &c.terms[1] : &c.terms[0]);
+        } else if (find_goal) {
+          find_tuple.push_back({find_var, &c.terms[1]});
         }
       }
     } else {
@@ -8684,6 +8783,18 @@ struct Checker {
           "the goal must be an equation, a disjunction of equations, a "
           "congruence, an inequality, a != claim or a membership such as "
           "sqrt(2) notin QQ");
+    }
+    // A system: the other unknowns' values are goals too.
+    for (auto& src : find_srcs) {
+      Statement st;
+      if (!parse_spec(src, "goal", st, err)) {
+        return error(err);
+      }
+      find_extra_stmts.push_back(std::move(st));
+      Statement& kept = find_extra_stmts.back();
+      Chain& c = kept.any[0];
+      find_extra.push_back({Form{&c.terms[0], &c.terms[1]}});
+      find_tuple.push_back({c.terms[0].n[c.terms[0].root].text, &c.terms[1]});
     }
     std::vector<Statement> miles;
     for (auto& m : in.milestones) {
@@ -9170,6 +9281,9 @@ struct Checker {
         reached = witnesses_ok(witnesses, witness_why);
       }
       reached = reached && answers == 1;
+      for (auto& ex : find_extra) {
+        reached = reached && goal_stated(0, ex);
+      }
       hide_tainted = false;
     }
 

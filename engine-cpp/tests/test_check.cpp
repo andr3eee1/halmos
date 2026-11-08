@@ -429,6 +429,19 @@ void test_find_all() {
            std::string("halmos"));
   CHECK_EQ(spec_run("Then $x = 4$.\n", find({"2^x = 8"})).o.verdict,
            std::string("wrong_answer"));
+  // Systems: one value per unknown, checked together.
+  ProofSpec sys;
+  sys.find = {"x", "y"};
+  sys.hypotheses = {"x + y = 2", "x - y = 0"};
+  Run solved =
+      spec_run("Adding, $2x = 2$, so $x = 1$. Then $y = 2 - x = 1$.\n", sys);
+  CHECK_EQ(solved.o.verdict, std::string("halmos"));
+  CHECK(solved.has("\"answer\":\"x = 1, y = 1\""));
+  CHECK_EQ(spec_run("Then $x = y = 1$.\n", sys).o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("Then $x = 1$ and $y = 2$.\n", sys).o.verdict,
+           std::string("wrong_answer"));
+  CHECK(spec_run("Then $x = 1$.\n", sys).o.review);
   // Statements.
   CHECK_EQ(inferred_spec("Find all real numbers $x$ such that "
                          "$x^2 - 5x + 6 = 0$."),
