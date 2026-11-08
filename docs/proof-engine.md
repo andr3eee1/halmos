@@ -30,7 +30,7 @@ induction (4g), existence claims (4h), trigonometry (4i) and logarithms
 floor, ceil, max and min (4m), congruences modulo a variable with
 Fermat's and Wilson's theorems (4n), "find all" problems (4o),
 divisors of a number (4p), monotone functions and comparisons of
-numbers (4q), and minimum and maximum problems (4r).
+numbers (4q), minimum and maximum problems (4r), and gcd and lcm (4s).
 
 Still out of scope (each of these goes to human review): synthetic
 geometry, counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
@@ -853,6 +853,23 @@ conditions as hypotheses and no goal); statements are read this way too:
 - **No point given**: the bound is proved but it is not yet the minimum.
   The rule `attainment` takes 2 points.
 - The report shows the answer (minimum 2) and whether it was attained.
+
+## 4s. gcd and lcm
+
+- `gcd(A, B)` and `lcm(A, B)` of integers are integers (so is a variable
+  defined as one, "Let d = gcd(a, b)"); the judge knows gcd(A, B) | A,
+  gcd(A, B) | B, A | lcm(A, B), B | lcm(A, B), and that both are ≥ 0.
+- A gcd may be the modulus of the algebra in 4n, as an opaque integer:
+  with d = gcd(n, n + 1), `d | n` and `d | n + 1` check, then `d | 1`
+  (4p), then `d = 1` from d ≥ 0 (an equation that is one alternative of
+  a known disjunction holds when every other alternative contradicts the
+  facts).
+- Equations between gcds use Euclid's algorithm on polynomials:
+  gcd(P, Q) = gcd(P, Q mod P) while P has a variable with coefficient ±1
+  (Q mod P is Q with that variable solved from P = 0). So
+  `gcd(a, b) = gcd(a - b, b)`, `gcd(n, n + 1) = 1`, `gcd(2n + 1, n) = 1`
+  and `gcd(n, n + 2) = gcd(n, 2)` check; `gcd(n, n + 2) = 1` is wrong at
+  n = 0.
 
 ## 5. Problem setup
 

@@ -384,6 +384,38 @@ void test_monotone() {
   CHECK(check("Then $ln a < ln b$.\n", {"a < b"}, "ln a < ln b").o.review);
 }
 
+// gcd and lcm: divisibility facts, Euclid's algorithm (4s).
+void test_gcd() {
+  auto nt = [](const char* text, const char* goal) {
+    return spec_run(text, make_spec({}, goal, true));
+  };
+  // The classic: a common divisor of n and n + 1 divides 1.
+  Run classic = spec_run(
+      "Let $d = gcd(n, n + 1)$. Then $d | n$ and $d | n + 1$, so $d | 1$.\n"
+      "Since $d >= 0$, $gcd(n, n + 1) = d = 1$.\n",
+      make_spec({"n >= 1"}, "gcd(n, n + 1) = 1", true));
+  CHECK_EQ(classic.o.verdict, std::string("halmos"));
+  const char* good[] = {
+      "gcd(a, b) = gcd(a - b, b)",
+      "gcd(n, n + 1) = 1",
+      "gcd(2 n + 1, n) = 1",
+      "gcd(n, n + 2) = gcd(n, 2)",
+  };
+  for (const char* g : good) {
+    Run r = nt((std::string("Then $") + g + "$.\n").c_str(), g);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "gcd identity not verified: %s\n", g);
+      CHECK(false);
+    }
+  }
+  CHECK_EQ(nt("Then $a | lcm(a, b)$ and $lcm(a, b) >= 0$.\n", "lcm(a, b) >= 0")
+               .o.verdict,
+           std::string("halmos"));
+  // False: gcd(0, 2) = 2.
+  Run bad = nt("Then $gcd(n, n + 2) = 1$.\n", "gcd(n, n + 2) = 1");
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+}
+
 // Minimum and maximum: the bound and its point of equality (4r).
 void test_extremum() {
   ProofSpec m;
@@ -2116,6 +2148,7 @@ void test_check() {
   test_divisors();
   test_monotone();
   test_extremum();
+  test_gcd();
   test_statement_goals();
   test_irrational();
   test_not_equal();
