@@ -101,6 +101,7 @@ enum Tactic {
   T_RATIONAL,
   T_TELESCOPE,
   T_ROOTS,
+  T_MODULO,
 };
 
 const char* tactic_text(int t) {
@@ -109,7 +110,7 @@ const char* tactic_text(int t) {
       "divide",   "zero_product", "fact",     "cases",       "contradiction",
       "accepted", "residues",     "write_as", "sum",         "product",
       "squares",  "induction",    "instance", "closure",     "known",
-      "rational", "telescoping",  "roots"};
+      "rational", "telescoping",  "roots",    "modulo"};
   return n[t];
 }
 
@@ -1923,8 +1924,12 @@ struct Checker {
   // Two congruences say the same thing: same modulus, and the same
   // difference l - r up to sign.
   bool same_congruence(const Fact& a, const Fact& b) {
-    int64_t ma = const_int(a.mod);
-    return ma != 0 && ma == const_int(b.mod) &&
+    int64_t ma = const_int(a.mod), mb = const_int(b.mod);
+    // The same number, or the same expression (mod p, mod n + 1).
+    bool same_mod = ma != 0 ? ma == mb
+                            : mb == 0 && a.mod && b.mod &&
+                                  canon_of(a.mod) == canon_of(b.mod);
+    return same_mod &&
            same_or_negated(Term{a.forms, nullptr}, Term{b.forms, nullptr});
   }
 
@@ -2643,12 +2648,23 @@ struct Checker {
       for (auto& p : in.params) {
         v.push_back({p.name, Rat{p.v, 1}});
       }
+      bool ok = true;
       for (size_t i = 0; i < k; i++) {
         Rat x;
         rat_make(pt[i], den, x);
         v.push_back({s.free[i], x});
+        // A declared prime takes prime values only.
+        if (prime_vars.count(s.free[i])) {
+          bool prime = x.d == 1 && x.n >= 2;
+          for (int64_t d = 2; prime && d <= x.n / d; d++) {
+            prime = x.n % d != 0;
+          }
+          ok = ok && prime;
+        }
       }
-      bool ok = true;
+      if (!ok) {
+        continue;
+      }
       for (auto* bd : s.binds) {
         Rat x;
         work++;
@@ -3411,6 +3427,321 @@ struct Checker {
                why) == 1;
   }
 
+  // ------------------------------------------- congruences, any modulus
+  //
+  // A modulus that is not a number (docs/proof-engine.md, 4n): l ≡ r
+  // (mod M) holds when, for integer polynomials, l - r vanishes once M is
+  // taken to be 0, with each known congruence a ≡ b (mod a multiple of M)
+  // used as a = b. M must have a variable v with coefficient ±1, so that
+  // l - r = M·Q + ... with Q an integer polynomial. Modulo a prime p,
+  // Fermat (a^p ≡ a, a^(p-1) ≡ 1 when p does not divide a) and Wilson
+  // ((p-1)! ≡ -1) rewrite the claim first.
+
+  // Variables the proof has declared prime (p in PP, "p is a prime").
+  std::set<std::string> prime_vars;
+
+  // The variable of h with coefficient ±1 that occurs only to the first
+  // power, as a plain integer variable, and h solved for it.
+  bool unit_solve(const Poly& h, const std::set<int>& skip, int& v, Poly& def) {
+    for (int x : poly_vars(h)) {
+      if (skip.count(x) || !plain_name(pv.names[x]) ||
+          !ints.count(pv.names[x])) {
+        continue;
+      }
+      Rat c{0, 1};
+      bool linear = true;
+      for (auto& kv : h.t) {
+        for (auto& ve : kv.first) {
+          if (ve.first != x) {
+            continue;
+          }
+          if (kv.first.size() != 1 || ve.second != 1) {
+            linear = false;
+          } else {
+            c = kv.second;
+          }
+        }
+      }
+      if (!linear || c.d != 1 || (c.n != 1 && c.n != -1)) {
+        continue;
+      }
+      Poly cv, rest;
+      if (!poly_scale(poly_var(x), c, cv) || !poly_sub(h, cv, rest) ||
+          !poly_scale(rest, Rat{-c.n, 1}, def)) {
+        continue;
+      }
+      v = x;
+      return true;
+    }
+    return false;
+  }
+
+  // e mentions one of `names` inside an exponent, a function, a quotient
+  // or the bounds of a sum, where taking it modulo M is not allowed.
+  static bool hidden_use(const Expr& e, int id,
+                         const std::set<std::string>& names, bool inside) {
+    const Node& x = e.n[id];
+    if (x.k == N_VAR) {
+      return inside && names.count(x.text);
+    }
+    for (size_t k = 0; k < x.kids.size(); k++) {
+      bool in = inside || x.k == N_CALL || (x.k == N_POW && k == 1) ||
+                (x.k == N_DIV && k == 1) ||
+                ((x.k == N_SUM || x.k == N_PROD) && k < 2);
+      if (hidden_use(e, x.kids[k], names, in)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // e is an integer: integer constants and variables, +, -, ·, and powers
+  // with exponents the branch shows nonnegative integers.
+  bool integral(int b, const Expr& e, int id) {
+    const Node& x = e.n[id];
+    switch (x.k) {
+      case N_NUM:
+        return x.text.find('.') == std::string::npos;
+      case N_VAR:
+        return ints.count(x.text) > 0 || params.count(x.text) > 0;
+      case N_ADD:
+      case N_SUB:
+      case N_MUL:
+      case N_NEG:
+        for (int k : x.kids) {
+          if (!integral(b, e, k)) {
+            return false;
+          }
+        }
+        return true;
+      case N_POW: {
+        if (!integral(b, e, x.kids[0])) {
+          return false;
+        }
+        Expr ex = expr_sub(e, x.kids[1]);
+        if (!integral(b, ex, ex.root)) {
+          return false;
+        }
+        Rat k;
+        if (rat_eval(ex, {}, k) == 1) {
+          return k.n >= 0;
+        }
+        Fact nn;
+        nn.kind = F_ORD;
+        nn.op = R_GE;
+        nn.forms = {Form{own(ex), zero}};
+        return prove_fact(b, nn);
+      }
+      case N_PROD:
+        // n!: a product of the integers 1..n.
+        return x.text == "#f" && integral(b, e, x.kids[1]);
+      default:
+        return false;
+    }
+  }
+
+  // p does not divide a: a fact says so, or a is a nonzero integer smaller
+  // in size than a known lower bound of p.
+  bool coprime_to(int b, const Expr& a, const std::string& p) {
+    Scope s = scope(b);
+    for (auto* f : s.facts) {
+      if (f->kind == F_NCONG && f->mod && f->mod->n[f->mod->root].k == N_VAR &&
+          f->mod->n[f->mod->root].text == p && zero_expr(*f->forms[0].r) &&
+          same_value(s, f->forms[0].l, &a)) {
+        return true;
+      }
+    }
+    Rat c;
+    if (rat_eval(a, {}, c) != 1 || c.d != 1 || c.n == 0) {
+      return false;
+    }
+    int64_t size = c.n < 0 ? -c.n : c.n;
+    if (size == 1) {
+      return true;
+    }
+    Fact big;
+    big.kind = F_ORD;
+    big.op = R_GT;
+    big.forms = {Form{var_expr(p), num_expr(size)}};
+    return prove_fact(b, big);
+  }
+
+  // e - (p + c) or e - (p - 1 + c) is 0 for a constant integer c >= 0:
+  // c, and which of the two.
+  bool exponent_offset(const Expr& ex, const std::string& p, int64_t& c,
+                       bool& minus_one) {
+    RatVals vals;
+    for (auto& par : in.params) {
+      vals.push_back({par.name, Rat{par.v, 1}});
+    }
+    std::set<std::string> fv;
+    vars_rec(ex, ex.root, fv);
+    if (fv.size() != 1 || !fv.count(p)) {
+      return false;
+    }
+    Rat a, b2;
+    vals.push_back({p, Rat{1000, 1}});
+    if (rat_eval(ex, vals, a) != 1) {
+      return false;
+    }
+    vals.back().second = Rat{2000, 1};
+    if (rat_eval(ex, vals, b2) != 1 || a.d != 1 || b2.d != 1 ||
+        b2.n - a.n != 1000) {
+      return false;
+    }
+    int64_t off = a.n - 1000;  // e = p + off
+    minus_one = off < 0;
+    c = minus_one ? off + 1 : off;
+    return c >= 0;
+  }
+
+  // Fermat and Wilson modulo the prime p, on a copy of e: a^(p + c) is
+  // a^(1 + c), a^(p - 1 + c) is a^c when p does not divide a, and
+  // (p - 1)! is -1. `used` names what was applied.
+  Expr fermat(int b, const Expr& e, const std::string& p,
+              std::set<std::string>& used) {
+    Expr out = e;
+    for (size_t id = 0; id < out.n.size(); id++) {
+      const Node x = out.n[id];
+      if (x.k == N_POW) {
+        Expr ex = expr_sub(out, x.kids[1]);
+        int64_t c;
+        bool m1;
+        if (!exponent_offset(ex, p, c, m1)) {
+          continue;
+        }
+        Expr base = expr_sub(out, x.kids[0]);
+        if (m1 && !coprime_to(b, base, p)) {
+          continue;
+        }
+        int k = (int)out.n.size();
+        out.n.push_back(Node(N_NUM, std::to_string(m1 ? c : c + 1), {}));
+        out.n[id].kids[1] = k;
+        used.insert("Fermat's little theorem");
+      } else if (x.k == N_PROD && x.text == "#f") {
+        Expr top = expr_sub(out, x.kids[1]);
+        int64_t c;
+        bool m1;
+        if (!exponent_offset(top, p, c, m1) || !m1 || c != 0) {
+          continue;
+        }
+        // (p - 1)! ≡ -1: the node becomes -1.
+        int one = (int)out.n.size();
+        out.n.push_back(Node(N_NUM, "1", {}));
+        out.n[id] = Node(N_NEG, "", {one});
+        used.insert("Wilson's theorem");
+      }
+    }
+    return out;
+  }
+
+  // 1 verified, -1 undecided (`why` says why).
+  int symbolic_congruence(int b, const Form& f0, const Expr* mod,
+                          std::string& why) {
+    if (vacuous(b)) {
+      return 1;
+    }
+    Form f = f0;
+    std::set<std::string> used;
+    const Node& mn = mod->n[mod->root];
+    if (mn.k == N_VAR && prime_vars.count(mn.text)) {
+      f.l = own(fermat(b, *f.l, mn.text, used));
+      f.r = own(fermat(b, *f.r, mn.text, used));
+    }
+    if (!integral(b, *f.l, f.l->root) || !integral(b, *f.r, f.r->root) ||
+        !integral(b, *mod, mod->root)) {
+      why = "a congruence modulo " + infix(*mod) +
+            " is checked for integers only";
+      return -1;
+    }
+    Scope s = scope(b);
+    PolyScope ps;
+    poly_scope(s, ps);
+    RatFun mr;
+    std::set<int> taken;
+    for (auto& kv : ps.sub) {
+      taken.insert(kv.first);
+    }
+    int mv;
+    Poly mdef;
+    if (!ratfun_of(*mod, pv, ps.sub, mr) || !mr.den.empty() ||
+        !poly_integral(mr.num) || !unit_solve(mr.num, taken, mv, mdef)) {
+      why =
+          "the modulus must be an integer, or have a variable with "
+          "coefficient 1";
+      return -1;
+    }
+    std::set<std::string> modded{pv.names[mv]};
+    std::map<int, Poly> sub = ps.sub;
+    auto compose = [&](int v, const Poly& def) {
+      std::map<int, Poly> one{{v, def}};
+      for (auto& kv : sub) {
+        if (!poly_subst(kv.second, one, kv.second)) {
+          return false;
+        }
+      }
+      sub[v] = def;
+      taken.insert(v);
+      return true;
+    };
+    if (!compose(mv, mdef)) {
+      why = "this congruence is too large to check";
+      return -1;
+    }
+    // Known congruences modulo a multiple of M, used as equations mod M.
+    std::vector<int> from;
+    for (auto* x : s.facts) {
+      if (x->kind != F_CONG || !x->mod) {
+        continue;
+      }
+      RatFun fm, dl, dr, d;
+      if (!ratfun_of(*x->mod, pv, sub, fm) || !fm.den.empty() ||
+          !poly_is_zero(fm.num)) {
+        continue;  // not a multiple of M
+      }
+      std::set<std::string> names = modded;
+      if (hidden_use(*x->forms[0].l, x->forms[0].l->root, names, false) ||
+          hidden_use(*x->forms[0].r, x->forms[0].r->root, names, false) ||
+          !ratfun_of(*x->forms[0].l, pv, sub, dl) ||
+          !ratfun_of(*x->forms[0].r, pv, sub, dr) || !ratfun_sub(dl, dr, d) ||
+          !d.den.empty() || !poly_integral(d.num)) {
+        continue;
+      }
+      int u;
+      Poly udef;
+      if (!unit_solve(d.num, taken, u, udef) || !compose(u, udef)) {
+        continue;
+      }
+      modded.insert(pv.names[u]);
+      from.push_back(x->line);
+    }
+    if (hidden_use(*f.l, f.l->root, modded, false) ||
+        hidden_use(*f.r, f.r->root, modded, false)) {
+      why =
+          "the modulus, or a number known only modulo it, appears in an "
+          "exponent or a function";
+      return -1;
+    }
+    RatFun a, c, d;
+    if (!ratfun_of(*f.l, pv, sub, a) || !ratfun_of(*f.r, pv, sub, c) ||
+        !ratfun_sub(a, c, d) || !d.den.empty() || !poly_is_zero(d.num)) {
+      why = "could not verify this congruence from the facts known here";
+      return -1;
+    }
+    sym_from = from;
+    sym_used.assign(used.begin(), used.end());
+    return 1;
+  }
+
+  // What the last verified symbolic congruence used.
+  std::vector<int> sym_from;
+  std::vector<std::string> sym_used;
+
+  static bool zero_expr(const Expr& e) {
+    Rat v;
+    return rat_eval(e, {}, v) == 1 && v.n == 0;
+  }
+
   // The working modulus: m, enlarged by the moduli of known congruences so
   // they constrain the residues too, while the search stays small.
   int64_t working_modulus(const Scope& s, int64_t m, size_t nvars) {
@@ -3441,7 +3772,16 @@ struct Checker {
                  int64_t& m, std::string& why) {
     m = const_int(mod);
     if (m == 0) {
-      why = "the modulus must be a nonzero integer constant";
+      // A modulus that is not a number: the algebra of section 4n.
+      why.clear();
+      if (!negated && symbolic_congruence(b, f, mod, why) == 1) {
+        return 1;
+      }
+      if (why.empty()) {
+        why = negated ? "a congruence that fails modulo a variable is not "
+                        "checked automatically"
+                      : "the modulus must be a nonzero integer constant";
+      }
       return -1;
     }
     if (vacuous(b)) {
@@ -3562,6 +3902,38 @@ struct Checker {
     return found;
   }
 
+  // An integer point where l ≢ r modulo a modulus that is not a number
+  // (or l ≡ r, for a negated claim).
+  bool symbolic_counterexample(int b, const Fact& lf, bool negated, Step& st) {
+    RatVals v;
+    int64_t got = 0;
+    bool found = search(
+        b,
+        [&](const RatVals& vals) {
+          Rat a, c, d, m;
+          if (rat_eval(*lf.forms[0].l, vals, a) != 1 ||
+              rat_eval(*lf.forms[0].r, vals, c) != 1 || !rat_sub(a, c, d) ||
+              rat_eval(*lf.mod, vals, m) != 1 || d.d != 1 || m.d != 1 ||
+              m.n == 0) {
+            return false;
+          }
+          int64_t mm = m.n < 0 ? -m.n : m.n;
+          int64_t r = ((d.n % mm) + mm) % mm;
+          if (negated ? r != 0 : r == 0) {
+            return false;
+          }
+          got = r;
+          return true;
+        },
+        v);
+    if (found) {
+      st.witness = vals_json(v);
+      st.lhs = std::to_string(got);
+      st.rhs = negated ? "a nonzero residue" : "0";
+    }
+    return found;
+  }
+
   // A claim with congruences or divisibility. '=' links in a congruence
   // chain must hold as equations.
   void number_claim(int b, const ProofClaim& cl, Step& st) {
@@ -3608,18 +3980,39 @@ struct Checker {
       }
       if (r == 1) {
         st.status = ST_OK;
-        st.tactic = T_RESIDUES;
+        if (m == 0) {
+          // Modulo a variable: algebra, perhaps Fermat or Wilson.
+          st.tactic = T_MODULO;
+          for (int x : sym_from) {
+            if (std::find(st.from.begin(), st.from.end(), x) == st.from.end()) {
+              st.from.push_back(x);
+            }
+          }
+          for (auto& u : sym_used) {
+            if (st.reason.find(u) == std::string::npos) {
+              st.reason += (st.reason.empty() ? "by " : " and ") + u;
+            }
+          }
+        } else if (st.tactic != T_MODULO) {
+          st.tactic = T_RESIDUES;
+        }
         st.mod = std::max(st.mod, m);
         add_fact(b, lf);
         st.proven_cong.push_back(lf);
         continue;
       }
       if (ch.ops.size() > 1) {
-        st.link = form_text(lf.forms[0]) + " (mod " + std::to_string(m) + ")";
+        st.link = form_text(lf.forms[0]) + " (mod " +
+                  canon_rec(*lf.mod, lf.mod->root) + ")";
       }
       if (m > 0 && congruence_counterexample(b, lf.forms[0], m, negated, st)) {
         st.status = ST_WRONG;
         st.mod = m;
+        return;
+      }
+      if (m == 0 && !over_budget &&
+          symbolic_counterexample(b, lf, negated, st)) {
+        st.status = ST_WRONG;
         return;
       }
       st.status = ST_REVIEW;
@@ -5780,7 +6173,8 @@ struct Checker {
     };
     for (auto* f : s.facts) {
       if (f->kind == F_MEM &&
-          (f->set == "ZZ" || f->set == "NN" || (!integer && f->set == "QQ")) &&
+          (f->set == "ZZ" || f->set == "NN" || f->set == "PP" ||
+           (!integer && f->set == "QQ")) &&
           canon_of(f->forms[0].l) == node_text()) {
         return true;
       }
@@ -5912,6 +6306,23 @@ struct Checker {
           same_value(s, k->forms[0].l, &e)) {
         return T_FACT;
       }
+    }
+    if (f.set == "PP") {
+      // A declared prime, or a number tested by trial division.
+      const Node& x = e.n[e.root];
+      bool known = x.k == N_VAR && prime_vars.count(x.text);
+      Rat v;
+      bool number = rat_eval(e, {}, v) == 1 && v.d == 1;
+      bool prime = number && v.n >= 2;
+      for (int64_t d = 2; prime && d <= v.n / d; d++) {
+        prime = v.n % d != 0;
+      }
+      if (f.kind == F_MEM ? (known || prime) : (number && !prime)) {
+        return T_KNOWN;
+      }
+      why = f.kind == F_MEM ? "could not show that this is a prime"
+                            : "could not show that this is not a prime";
+      return T_NONE;
     }
     if (f.kind == F_MEM) {
       if ((f.set == "QQ" && rational_expr(s, e, e.root, false)) ||
@@ -7560,6 +7971,24 @@ struct Checker {
   void declare(int b, const Statement& sm, int line) {
     if (sm.set == "->") {
       return;  // functions are known to the parser already
+    }
+    if (sm.set == "PP") {
+      // "p in PP": an integer p >= 2 with no divisor but 1 and itself.
+      // A variable the problem already has does not become prime by the
+      // proof saying so: only the problem's own hypotheses declare that.
+      for (auto& v : sm.vars) {
+        if (line != 0 && allowed.count(v) && !prime_vars.count(v)) {
+          continue;
+        }
+        prime_vars.insert(v);
+        ints.insert(v);
+        Fact f;
+        f.kind = F_ORD;
+        f.op = R_GE;
+        f.forms = {Form{var_expr(v), num_expr(2)}};
+        f.line = line;
+        add_fact(b, f);
+      }
     }
     allowed.insert(sm.vars.begin(), sm.vars.end());
     if (sm.set == "ZZ" || sm.set == "NN") {

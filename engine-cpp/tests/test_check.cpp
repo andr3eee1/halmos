@@ -345,6 +345,87 @@ void test_floor_max() {
            std::string("halmos"));
 }
 
+// Congruences modulo a variable, and primes (4n).
+void test_symbolic_mod() {
+  const std::vector<std::string> z = {"a in ZZ", "b in ZZ", "m in ZZ",
+                                      "n in ZZ", "k in ZZ"};
+  auto with = [&](std::vector<std::string> more) {
+    std::vector<std::string> h = z;
+    h.insert(h.end(), more.begin(), more.end());
+    return h;
+  };
+
+  struct Case {
+    std::vector<std::string> hyps;
+    const char* claim;
+    const char* goal;
+  };
+
+  const Case good[] = {
+      {with({}), "(a + m)^2 ≡ a^2 (mod m)", "(a + m)^2 equiv a^2 (mod m)"},
+      {with({"a equiv b (mod m)"}), "a^2 ≡ b^2 (mod m)",
+       "a^2 equiv b^2 (mod m)"},
+      {with({"a equiv b (mod m)", "k >= 0"}), "a^k ≡ b^k (mod m)",
+       "a^k equiv b^k (mod m)"},
+      {with({"a equiv b (mod 2 m)"}), "a ≡ b (mod m)", "a equiv b (mod m)"},
+      {with({"m | a", "m | b"}), "m | a + b", "m | a + b"},
+      {with({}), "n + 1 | n^2 - 1", "n + 1 | n^2 - 1"},
+      {{"a in ZZ", "p in PP"}, "a^p ≡ a (mod p)", "a^p equiv a (mod p)"},
+      {{"a in ZZ", "p in PP", "p !| a"},
+       "a^(p-1) ≡ 1 (mod p)",
+       "a^(p-1) equiv 1 (mod p)"},
+      {{"p in PP", "p > 3"}, "2^(p-1) ≡ 1 (mod p)", "2^(p-1) equiv 1 (mod p)"},
+      {{"p in PP"}, "(p-1)! ≡ -1 (mod p)", "(p-1)! equiv -1 (mod p)"},
+      {{"a in ZZ", "p in PP"},
+       "a^(p+1) ≡ a^2 (mod p)",
+       "a^(p+1) equiv a^2 (mod p)"},
+  };
+  for (const Case& c : good) {
+    Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.goal);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "congruence not verified: %s\n", c.claim);
+      CHECK(false);
+    }
+  }
+  const Case wrong[] = {
+      {with({}), "(a + m)^2 ≡ a^2 + 1 (mod m)",
+       "(a + m)^2 equiv a^2 + 1 (mod m)"},
+      {with({"p | a b"}), "p | a", "p | a"},
+      {with({}), "n + 1 | n^2 + 1", "n + 1 | n^2 + 1"},
+      {{"a in ZZ", "p in PP"},
+       "a^p ≡ a + 1 (mod p)",
+       "a^p equiv a + 1 (mod p)"},
+  };
+  for (const Case& c : wrong) {
+    Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.goal);
+    if (r.o.verdict != "wrong_answer") {
+      fprintf(stderr, "false congruence not wrong: %s\n", c.claim);
+      CHECK(false);
+    }
+  }
+  // Not true in general: wrong, with a point.
+  CHECK_EQ(check("Then $a ≡ b (mod 2 m)$.\n", with({"a equiv b (mod m)"}),
+                 "a equiv b (mod 2 m)")
+               .o.verdict,
+           std::string("wrong_answer"));
+  // Fermat needs p not to divide a: a = p breaks it.
+  CHECK_EQ(check("Then $a^(p-1) ≡ 1 (mod p)$.\n", {"a in ZZ", "p in PP"},
+                 "a^(p-1) equiv 1 (mod p)")
+               .o.verdict,
+           std::string("wrong_answer"));
+  // The proof cannot make the problem's own variable prime (p = 4, a = 2).
+  CHECK_EQ(check("Let $p$ be a prime. Then $a^p ≡ a (mod p)$.\n",
+                 {"a in ZZ", "p in ZZ", "p >= 2"}, "a^p equiv a (mod p)")
+               .o.verdict,
+           std::string("wrong_answer"));
+  // A declared prime counts as one; a number is tested.
+  Run fermat = check("By Fermat, $a^p ≡ a (mod p)$.\n", {"a in ZZ", "p in PP"},
+                     "a^p equiv a (mod p)");
+  CHECK(fermat.has("Fermat's little theorem"));
+  CHECK_EQ(check("Then $7 in PP$.\n", {}, "7 in PP").o.verdict,
+           std::string("halmos"));
+}
+
 void test_roots() {
   std::vector<std::string> p2 = {"a > 0", "b > 0"};
   std::vector<std::string> p3 = {"a > 0", "b > 0", "c > 0"};
@@ -1059,10 +1140,9 @@ void test_number_theory() {
               "x^2 equiv x (mod 2)", false)
                .o.verdict,
            std::string("halmos"));
-  // A symbolic modulus is not decided by residues.
+  // A modulus that is not a number is decided by algebra (4n).
   Run sym = nt("Then $n ≡ n + m (mod m)$.\n", {}, "n equiv m (mod 2)");
-  CHECK(sym.o.review);
-  CHECK(sym.has("the modulus must be a nonzero integer constant"));
+  CHECK(sym.has("\"tactic\":\"modulo\""));
 
   // Congruence milestones.
   std::vector<ProofMilestone> m = {{1, "n^3 equiv n (mod 2)", 2}};
@@ -1677,6 +1757,17 @@ std::string inferred(const std::string& statement) {
 }
 
 void test_statement_goals() {
+  // A prime p is a hypothesis (4n); "primes" in general are not modelled.
+  CHECK_EQ(inferred("Let $p$ be a prime and let $a$ be an integer. Prove "
+                    "that $a^p - a$ is divisible by $p$."),
+           std::string("{\"goal\":\"(p) | (a^p - a)\",\"hypotheses\":[\"p in "
+                       "PP\"],\"domain\":\"integer\"}"));
+  CHECK_EQ(inferred("Fie $p$ un numar prim si $a$ un numar intreg. Aratati "
+                    "ca $p | a^p - a$."),
+           std::string("{\"goal\":\"p | a^p - a\",\"hypotheses\":[\"p in "
+                       "PP\"],\"domain\":\"integer\"}"));
+  CHECK(inferred("Prove that there are infinitely many primes.")
+            .rfind("no:", 0) == 0);
   // Logarithms too.
   CHECK_EQ(inferred("Prove that $log_2 8 = 3$."),
            std::string("{\"goal\":\"log_2 8 = 3\",\"hypotheses\":[],"
@@ -1778,6 +1869,7 @@ void test_check() {
   test_roots();
   test_log_abs();
   test_floor_max();
+  test_symbolic_mod();
   test_statement_goals();
   test_irrational();
   test_not_equal();

@@ -62,6 +62,7 @@ static const Repl kMathRepl[] = {
     {"\xE2\x84\x95", "NN"},       // ℕ
     {"\xE2\x84\x9A", "QQ"},       // ℚ
     {"\xE2\x84\x82", "CC"},       // ℂ
+    {"\xE2\x84\x99", "PP"},       // ℙ
     {"\xC2\xB2", "^2"},           // ²
     {"\xC2\xB3", "^3"},           // ³
     {"\xE2\x89\xA1", " equiv "},  // ≡
@@ -514,7 +515,16 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
     i++;
   }
   if (!copula) {
-    return false;
+    // "Fie $p$ un numar prim": Romanian drops the copula after "fie".
+    bool prime = ws.size() >= 2 && ws[0].w == "un" &&
+                 (ws[1].w == "prim" ||
+                  (ws.size() >= 3 && ws[1].w == "numar" && ws[2].w == "prim"));
+    if (!prime) {
+      return false;
+    }
+    pre = "";
+    post = " in PP";
+    return true;
   }
   bool neg = false;
   if (i < ws.size() && (ws[i].w == "not" || ws[i].w == "nu")) {
@@ -535,6 +545,17 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
   auto starts = [&](const char* s) {
     return w.compare(0, strlen(s), s) == 0;
   };
+  // "is a prime", "is an odd prime", "este (un numar) prim".
+  bool prime = false;
+  for (size_t k = i; k < ws.size() && k < i + 2; k++) {
+    prime =
+        prime || ws[k].w == "prime" || ws[k].w == "prim" || ws[k].w == "prima";
+  }
+  if (prime) {
+    pre = "";
+    post = neg ? " notin PP" : " in PP";
+    return true;
+  }
   if (starts("irational") || starts("irrational")) {
     pre = "(";
     post = neg ? ") in QQ" : ") notin QQ";

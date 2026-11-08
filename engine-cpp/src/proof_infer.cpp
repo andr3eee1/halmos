@@ -80,26 +80,25 @@ bool in(const char* const* list, const std::string& w) {
 // Words that ask for something other than one closed claim, or that name
 // objects the engine has no model of.
 const char* const kRefuse[] = {
-    "find",        "determine",      "compute",     "calculate",   "evaluate",
-    "exist",       "exists",         "existence",   "function",    "functions",
-    "sequence",    "sequences",      "polynomial",  "polynomials", "triangle",
-    "circle",      "angle",          "angles",      "point",       "points",
-    "polygon",     "line",           "lines",       "prime",       "primes",
-    "probability", "minimum",        "maximum",     "smallest",    "largest",
-    "least",       "greatest",       "infinitely",  "infinite",    "unique",
-    "uniquely",    "only",           "digit",       "digits",      "divisor",
-    "divisors",    "matrix",         "matrices",    "vector",      "vectors",
-    "set",         "sets",           "limit",       "integral",    "derivative",
-    "many",        "gasiti",         "determinati", "calculati",   "aflati",
-    "exista",      "functie",        "functia",     "functii",     "functiile",
-    "sir",         "sirul",          "siruri",      "polinom",     "polinomul",
-    "triunghi",    "triunghiul",     "cerc",        "cercul",      "unghi",
-    "unghiul",     "punct",          "puncte",      "dreapta",     "prim",
-    "prime",       "probabilitatea", "minim",       "minima",      "maxim",
-    "maxima",      "unic",           "unica",       "cifra",       "cifre",
-    "divizor",     "divizori",       "infinit",     "infinitate",  "matrice",
-    "multime",     "multimea",       "limita",      "integrala",   "derivata",
-    "cate",        nullptr};
+    "find",       "determine",   "compute",    "calculate",      "evaluate",
+    "exist",      "exists",      "existence",  "function",       "functions",
+    "sequence",   "sequences",   "polynomial", "polynomials",    "triangle",
+    "circle",     "angle",       "angles",     "point",          "points",
+    "polygon",    "line",        "lines",      "primes",         "probability",
+    "minimum",    "maximum",     "smallest",   "largest",        "least",
+    "greatest",   "infinitely",  "infinite",   "unique",         "uniquely",
+    "only",       "digit",       "digits",     "divisor",        "divisors",
+    "matrix",     "matrices",    "vector",     "vectors",        "set",
+    "sets",       "limit",       "integral",   "derivative",     "many",
+    "gasiti",     "determinati", "calculati",  "aflati",         "exista",
+    "functie",    "functia",     "functii",    "functiile",      "sir",
+    "sirul",      "siruri",      "polinom",    "polinomul",      "triunghi",
+    "triunghiul", "cerc",        "cercul",     "unghi",          "unghiul",
+    "punct",      "puncte",      "dreapta",    "probabilitatea", "minim",
+    "minima",     "maxim",       "maxima",     "unic",           "unica",
+    "cifra",      "cifre",       "divizor",    "divizori",       "infinit",
+    "infinitate", "matrice",     "multime",    "multimea",       "limita",
+    "integrala",  "derivata",    "cate",       nullptr};
 
 // Names a statement's math may use only as functions the engine lacks.
 const char* const kMathRefuse[] = {"lim",  "arcsin", "arccos", "arctan",
@@ -360,7 +359,13 @@ struct Reader {
           return false;
         }
         declared.insert(declared.end(), st.vars.begin(), st.vars.end());
-        integer = integer || st.set == "ZZ" || st.set == "NN";
+        if (st.set == "PP") {
+          // "Let $p$ be a prime": p in PP, an integer.
+          for (auto& v : st.vars) {
+            hyp(v + " in PP");
+          }
+        }
+        integer = integer || st.set == "ZZ" || st.set == "NN" || st.set == "PP";
         natural = natural || st.set == "NN";
         real = real || st.set == "RR" || st.set == "QQ";
         continue;
@@ -706,6 +711,37 @@ bool proof_spec_infer(const std::string& statement, ProofSpec& s,
   if (!every) {
     for (auto& kv : rd.ints) {
       rd.hyp(kv.first + (kv.second == 'N' ? " in NN" : " in ZZ"));
+    }
+  }
+  // A prime named some other way ("for every prime $p > 3$") would be
+  // lost: only "$p$ is a prime" and its kin declare one.
+  bool declared_prime = false;
+  for (auto& h : s.hypotheses) {
+    declared_prime = declared_prime || h.find(" in PP") != std::string::npos;
+  }
+  // Every "prime" must be such a declaration: "is (an odd) prime", "be a
+  // prime", or "$p$ un numar prim".
+  static const char* const kBefore[] = {"a",     "an", "odd",   "un",
+                                        "numar", "o",  "impar", nullptr};
+  static const char* const kCop[] = {"is", "be",   "are",  "este",
+                                     "e",  "sunt", nullptr};
+  for (size_t i = 0; i < t.size(); i++) {
+    if (t[i].kind != T_WORD ||
+        (t[i].s != "prime" && t[i].s != "prim" && t[i].s != "prima")) {
+      continue;
+    }
+    size_t j = i;
+    while (j > 0 && t[j - 1].kind == T_WORD && in(kBefore, t[j - 1].s)) {
+      j--;
+    }
+    bool ok = declared_prime && j > 0 &&
+              ((t[j - 1].kind == T_WORD && in(kCop, t[j - 1].s)) ||
+               (t[j - 1].kind == T_MATH && j < i && t[j].s == "un"));
+    if (!ok) {
+      why =
+          "the statement speaks of a prime it does not declare as "
+          "\"$p$ is a prime\"";
+      return false;
     }
   }
   return true;

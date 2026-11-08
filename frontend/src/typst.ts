@@ -123,6 +123,7 @@ const SYMBOLS: Record<string, string> = {
   QQ: "\\mathbb{Q}",
   RR: "\\mathbb{R}",
   CC: "\\mathbb{C}",
+  PP: "\\mathbb{P}",
   sin: "\\sin",
   cos: "\\cos",
   tan: "\\tan",
