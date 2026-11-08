@@ -384,6 +384,47 @@ void test_monotone() {
   CHECK(check("Then $ln a < ln b$.\n", {"a < b"}, "ln a < ln b").o.review);
 }
 
+// Polynomial divisibility over the rationals; strong induction with
+// several base cases on one line.
+void test_poly_strong() {
+  CHECK_EQ(
+      check("Since $1^3 - 1 = 0$, $x - 1 | x^3 - 1$.\n", {}, "x - 1 | x^3 - 1")
+          .o.verdict,
+      std::string("halmos"));
+  CHECK_EQ(check("Then $2 x + 1 | 4 x^2 - 1$.\n", {}, "2 x + 1 | 4 x^2 - 1")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(check("Then $x - 2 | x^3 - 1$.\n", {}, "x - 2 | x^3 - 1").o.verdict,
+           std::string("wrong_answer"));
+  ProofSpec p = make_spec({"p(1) = 0"}, "x - 1 | p(x)");
+  p.functions = {"p"};
+  CHECK(spec_run("Since $p(1) = 0$, $x - 1 | p(x)$.\n", p)
+            .has("the factor theorem"));
+  // a_(k+2) from a_(k+1) and a_k: two base cases, shown on one line.
+  ProofSpec rec =
+      make_spec({"a_1 = 1", "a_2 = 3", "a_(m+2) = 3 a_(m+1) - 2 a_m", "n >= 1",
+                 "n in NN"},
+                "a_n = 2^n - 1");
+  rec.functions = {"a"};
+  rec.forall = {"m"};
+  const char* step =
+      "Inductive step: assume $a_k = 2^k - 1$ and $a_(k+1) = 2^(k+1) - 1$.\n"
+      "Then $a_(k+2) = 3 a_(k+1) - 2 a_k = 3(2^(k+1) - 1) - 2(2^k - 1) = "
+      "2^(k+2) - 1$.\n";
+  CHECK_EQ(spec_run(std::string("We prove $a_n = 2^n - 1$ by strong induction "
+                                "on $n$.\nBase cases: $a_1 = 1 = 2^1 - 1$ and "
+                                "$a_2 = 3 = 2^2 - 1$.\n") +
+                        step,
+                    rec)
+               .o.verdict,
+           std::string("halmos"));
+  Run one = spec_run(std::string("We prove $a_n = 2^n - 1$ by strong induction "
+                                 "on $n$.\nBase case: $a_1 = 1 = 2^1 - 1$.\n") +
+                         step,
+                     rec);
+  CHECK(one.has("needs the base case n = 2"));
+}
+
 // Not congruent, disjunctions of congruences, equations modulo a
 // variable (4b, 4n).
 void test_nt_more() {
@@ -2276,6 +2317,7 @@ void test_check() {
   test_gcd();
   test_binomial();
   test_nt_more();
+  test_poly_strong();
   test_statement_goals();
   test_irrational();
   test_not_equal();
