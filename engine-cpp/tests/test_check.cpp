@@ -354,6 +354,42 @@ void test_floor_max() {
 
 // Congruences modulo a variable, and primes (4n).
 // "Find all" problems (4o).
+// Divisors of a number; constant facts modulo a variable (4p).
+void test_divisors() {
+  auto nt = [](const char* text, std::vector<std::string> hyps,
+               const char* goal) {
+    ProofSpec s = make_spec(std::move(hyps), goal, true);
+    return spec_run(text, s);
+  };
+  CHECK_EQ(nt("So $n + 1 = -2$ or $n + 1 = -1$ or $n + 1 = 1$ or $n + 1 = 2$.\n"
+              "Hence $n = -3$ or $n = -2$ or $n = 0$ or $n = 1$.\n",
+              {"n + 1 | 2"}, "n = -3 or n = -2 or n = 0 or n = 1")
+               .o.verdict,
+           std::string("halmos"));
+  Run half = nt("So $n + 1 = 1$ or $n + 1 = 2$.\n", {"n + 1 | 2"},
+                "n + 1 = 1 or n + 1 = 2");
+  CHECK_EQ(half.o.verdict, std::string("wrong_answer"));
+  CHECK(half.has("\"n\":\"-2\""));
+  CHECK_EQ(nt("So $n + 1 | 4$.\n", {"n + 1 | 2"}, "n + 1 | 4").o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(nt("So $n + 1 | 1$.\n", {"n + 1 | 2"}, "n + 1 | 1").o.verdict,
+           std::string("wrong_answer"));
+  CHECK_EQ(nt("So $n | 3$.\n", {"n | n^2 + 3"}, "n | 3").o.verdict,
+           std::string("halmos"));
+  // The whole "find all".
+  ProofSpec find;
+  find.find = {"n"};
+  find.hypotheses = {"(n + 1) | (n^2 + 1)"};
+  find.integers = true;
+  CHECK_EQ(spec_run("Since $n^2 + 1 = (n + 1)(n - 1) + 2$, $n + 1 | 2$.\n"
+                    "So $n + 1 = -2$ or $n + 1 = -1$ or $n + 1 = 1$ or "
+                    "$n + 1 = 2$.\n"
+                    "Hence $n = -3$ or $n = -2$ or $n = 0$ or $n = 1$.\n",
+                    find)
+               .o.verdict,
+           std::string("halmos"));
+}
+
 void test_find_all() {
   auto find = [](std::vector<std::string> hyps) {
     ProofSpec s;
@@ -1929,6 +1965,7 @@ void test_check() {
   test_floor_max();
   test_symbolic_mod();
   test_find_all();
+  test_divisors();
   test_statement_goals();
   test_irrational();
   test_not_equal();
