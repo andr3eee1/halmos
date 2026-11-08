@@ -472,6 +472,35 @@ void test_find_all() {
   CHECK_EQ(spec_run("Then $x = 1$ and $y = 2$.\n", sys).o.verdict,
            std::string("wrong_answer"));
   CHECK(spec_run("Then $x = 1$.\n", sys).o.review);
+  // Several solutions, one per case.
+  ProofSpec two;
+  two.find = {"x", "y"};
+  two.hypotheses = {"x + y = 5", "x y = 6"};
+  const char* derive =
+      "Then $y = 5 - x$, so $x(5 - x) = 6$, so $(x - 2)(x - 3) = 0$, so "
+      "$x = 2$ or $x = 3$.\n";
+  Run pairs = spec_run(std::string(derive) +
+                           "Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
+                           "Case 2: $x = 3$. Then $y = 5 - x = 2$.\n",
+                       two);
+  CHECK_EQ(pairs.o.verdict, std::string("halmos"));
+  CHECK(pairs.has("\"answer\":\"x = 2, y = 3 or x = 3, y = 2\""));
+  CHECK_EQ(
+      spec_run(std::string(derive) + "Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
+                                     "Case 2: $x = 3$. Then $y = 5 - x = 4$.\n",
+               two)
+          .o.verdict,
+      std::string("wrong_answer"));
+  // Cases that do not follow from anything do not settle the answer.
+  CHECK(!spec_run("Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
+                  "Case 2: $x = 3$. Then $y = 5 - x = 2$.\n",
+                  two)
+             .has("\"verdict\":\"halmos\""));
+  CHECK_EQ(spec_run("Case 1: $x >= 0$. Then $x = abs(x) = 2$.\n"
+                    "Case 2: $x < 0$. Then $x = -abs(x) = -2$.\n",
+                    find({"abs(x) = 2"}))
+               .o.verdict,
+           std::string("halmos"));
   // Statements.
   CHECK_EQ(inferred_spec("Find all real numbers $x$ such that "
                          "$x^2 - 5x + 6 = 0$."),

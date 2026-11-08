@@ -782,8 +782,15 @@ $x$ pentru care …", "Rezolvați ecuația …".
   is the last claim that sets it to a number, alone or in a chain
   (`x = 1`, `y = 2 - x = 1`, `x = y = 1`). Every value must be derived,
   and the values are checked in the conditions together: with x + y = 2
-  and x − y = 0, `x = 1 and y = 2` is wrong. A system with several
-  solutions (tuples) goes to review for now.
+  and x − y = 0, `x = 1 and y = 2` is wrong.
+- **Answers by cases**: with no answer at the top level of the proof, the
+  last top-level case split whose every branch sets every unknown to a
+  number gives the solutions, one per branch ("Case 1: x = 2. Then y = 3.
+  Case 2: x = 3. Then y = 2."). The split must be exhaustive (its case
+  conditions follow from a known disjunction or cover every sign), each
+  branch must derive its values, and each tuple is checked; one that
+  fails a condition is wrong. One unknown works the same way (|x| = 2 by
+  the sign of x gives x = 2 or x = −2).
 - A proof that states no answer of this form goes to review.
 - The report shows the answer and whether every value was checked.
 

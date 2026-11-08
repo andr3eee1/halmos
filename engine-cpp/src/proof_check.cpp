@@ -8676,6 +8676,141 @@ struct Checker {
   // The answer claim: the last one that sets the unknown to constants.
   // A system: for each unknown, the last claim that sets it (alone, or in
   // a chain with other unknowns) to a number.
+  // Answers given by cases: the last case split at the top level of the
+  // proof whose every branch sets every unknown to a number ("Case 1: …
+  // x = 2, y = 3. Case 2: … x = 3, y = 2."). The split must be
+  // exhaustive, each branch must derive its values, and each tuple is a
+  // solution to check.
+  int find_gid = -1;
+  std::vector<int> find_case_branch;
+  std::vector<std::vector<std::string>> find_case_srcs;  // per branch
+  std::vector<std::pair<int, int>> find_case_pos;        // line, col
+  std::deque<Statement> find_case_stmts;
+  std::vector<std::vector<std::vector<Form>>> find_case_goals;
+  std::vector<std::vector<std::pair<std::string, const Expr*>>> find_case_sols;
+  int find_fail = -1;  // the solution that failed, for marking its step
+
+  // The unknowns that claim c sets to a number: "x = 2", "x = y = 1".
+  void pins_of(const ProofClaim& c, const std::set<std::string>& want,
+               std::map<std::string, std::string>& pinned, int& line,
+               int& col) {
+    if (c.stmt.kind != S_CHAIN || c.stmt.any.size() != 1) {
+      return;
+    }
+    const Chain& ch = c.stmt.any[0];
+    for (int op : ch.ops) {
+      if (op != R_EQ) {
+        return;
+      }
+    }
+    int cst = -1;
+    for (size_t k = 0; k < ch.terms.size(); k++) {
+      const Expr& t = ch.terms[k];
+      if (t.n[t.root].k == N_VAR && want.count(t.n[t.root].text)) {
+        continue;
+      }
+      std::set<std::string> fv;
+      vars_rec(t, t.root, fv);
+      for (auto& p : in.params) {
+        fv.erase(p.name);
+      }
+      for (auto& v : fv) {
+        if (!want.count(v)) {
+          return;
+        }
+      }
+      if (fv.empty() && cst < 0) {
+        cst = (int)k;
+      }
+    }
+    if (cst < 0) {
+      return;
+    }
+    for (const Expr& t : ch.terms) {
+      if (t.n[t.root].k == N_VAR && want.count(t.n[t.root].text) &&
+          !pinned.count(t.n[t.root].text)) {
+        pinned[t.n[t.root].text] =
+            t.n[t.root].text + " = " + infix(ch.terms[cst]);
+        if (line == 0) {
+          line = c.line;
+          col = c.col;
+        }
+      }
+    }
+  }
+
+  bool pick_cases(std::string& src, std::string& why) {
+    ProofGraph pg;
+    proof_parse(in.text, pg, &popts);
+    std::set<std::string> want(in.spec.find.begin(), in.spec.find.end());
+    auto inside = [&](int at, int top) {
+      for (int x = at; x >= 0; x = pg.branches[x].parent) {
+        if (x == top) {
+          return true;
+        }
+      }
+      return false;
+    };
+    for (int gid = (int)pg.groups.size() - 1; gid >= 0; gid--) {
+      const ProofGroup& gr = pg.groups[gid];
+      if (gr.kind != G_CASES || gr.parent != 0 || gr.branches.size() < 2) {
+        continue;
+      }
+      std::vector<std::vector<std::string>> srcs;
+      std::vector<std::pair<int, int>> pos;
+      bool all = true;
+      for (int bid : gr.branches) {
+        std::map<std::string, std::string> pinned;
+        int line = 0, col = 0;
+        for (size_t i = pg.claims.size(); i-- > 0;) {
+          if (inside(pg.claims[i].branch, bid)) {
+            pins_of(pg.claims[i], want, pinned, line, col);
+          }
+        }
+        if (pinned.size() < want.size()) {
+          all = false;
+          break;
+        }
+        std::vector<std::string> one;
+        for (auto& v : in.spec.find) {
+          one.push_back(pinned[v]);
+        }
+        srcs.push_back(one);
+        pos.push_back({line, col});
+      }
+      if (!all) {
+        continue;
+      }
+      find_gid = gid;
+      find_case_branch = gr.branches;
+      find_case_srcs = srcs;
+      find_case_pos = pos;
+      find_var = in.spec.find[0];
+      src = srcs[0][0];
+      return true;
+    }
+    why += "; nor does a case split give every unknown a value in each case";
+    return false;
+  }
+
+  // Each branch of the split derives its values, and the split is
+  // exhaustive.
+  bool cases_reached() {
+    std::string why;
+    if (!exhaustive(find_gid, why)) {
+      find_why = why;
+      return false;
+    }
+    for (size_t k = 0; k < find_case_branch.size(); k++) {
+      for (auto& goal : find_case_goals[k]) {
+        if (!goal_stated(find_case_branch[k], goal)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   bool pick_system(std::string& src, std::string& why) {
     ProofGraph pg;
     proof_parse(in.text, pg, &popts);
@@ -8683,6 +8818,9 @@ struct Checker {
     std::map<std::string, std::string> pinned;
     for (size_t i = pg.claims.size(); i-- > 0 && pinned.size() < want.size();) {
       const ProofClaim& c = pg.claims[i];
+      if (c.branch != 0) {
+        continue;  // a value inside a case is not the answer
+      }
       if (c.stmt.kind != S_CHAIN || c.stmt.any.size() != 1) {
         continue;
       }
@@ -8741,7 +8879,7 @@ struct Checker {
         }
       }
       why = "the proof does not give a value to " + missing;
-      return false;
+      return pick_cases(src, why);
     }
     find_var = in.spec.find[0];
     src = pinned[find_var];
@@ -8760,6 +8898,9 @@ struct Checker {
     proof_parse(in.text, pg, &popts);
     for (size_t i = pg.claims.size(); i-- > 0;) {
       const ProofClaim& c = pg.claims[i];
+      if (c.branch != 0) {
+        continue;  // a value inside a case is not the answer
+      }
       if (c.stmt.kind != S_CHAIN || c.stmt.any.empty()) {
         continue;
       }
@@ -8794,7 +8935,7 @@ struct Checker {
     }
     why = "the proof does not state its answer as " + find_var +
           " = ... (or several values joined by \"or\")";
-    return false;
+    return pick_cases(src, why);
   }
 
   // A number's approximate value, for signs that exact arithmetic cannot
@@ -8995,7 +9136,8 @@ struct Checker {
   // 1 yes, 0 a value fails (find_why says which), -1 undecided.
   int answers_ok(const std::vector<Statement>& hyps) {
     // The solutions: each value of one unknown, or the system's one tuple.
-    std::vector<std::vector<std::pair<std::string, const Expr*>>> sols;
+    std::vector<std::vector<std::pair<std::string, const Expr*>>> sols =
+        find_case_sols;
     if (!find_tuple.empty()) {
       sols.push_back(find_tuple);
     }
@@ -9035,6 +9177,7 @@ struct Checker {
           int t = closed_truth(at);
           if (t == 0) {
             find_why = text + " does not satisfy " + fact_text(f);
+            find_fail = (int)shown.size() - 1;
             return 0;
           }
           if (t < 0) {
@@ -9169,7 +9312,9 @@ struct Checker {
     } else if (equations_only(goal)) {
       for (auto& c : goal.any) {
         goal_eq.push_back(Form{&c.terms[0], &c.terms[1]});
-        if (find_goal && in.spec.find.size() == 1) {
+        if (find_goal && find_gid >= 0) {
+          // answers by cases: set up below
+        } else if (find_goal && in.spec.find.size() == 1) {
           const Expr& l = c.terms[0];
           bool var_left =
               l.n[l.root].k == N_VAR && l.n[l.root].text == find_var;
@@ -9183,6 +9328,23 @@ struct Checker {
           "the goal must be an equation, a disjunction of equations, a "
           "congruence, an inequality, a != claim or a membership such as "
           "sqrt(2) notin QQ");
+    }
+    // Answers by cases: every branch's values are goals of that branch.
+    for (size_t k = 0; k < find_case_srcs.size(); k++) {
+      std::vector<std::vector<Form>> goals;
+      std::vector<std::pair<std::string, const Expr*>> sol;
+      for (auto& src : find_case_srcs[k]) {
+        Statement st;
+        if (!parse_spec(src, "goal", st, err)) {
+          return error(err);
+        }
+        find_case_stmts.push_back(std::move(st));
+        Chain& c = find_case_stmts.back().any[0];
+        goals.push_back({Form{&c.terms[0], &c.terms[1]}});
+        sol.push_back({c.terms[0].n[c.terms[0].root].text, &c.terms[1]});
+      }
+      find_case_goals.push_back(goals);
+      find_case_sols.push_back(sol);
     }
     // A system: the other unknowns' values are goals too.
     for (auto& src : find_srcs) {
@@ -9632,7 +9794,15 @@ struct Checker {
     if (find_goal) {
       answers = answers_ok(hyps);
       for (auto& st : steps) {
-        if (st.line != find_line || st.col != find_col) {
+        int want_line = find_line, want_col = find_col;
+        if (find_gid >= 0 && find_fail >= 0 &&
+            find_fail < (int)find_case_pos.size()) {
+          want_line = find_case_pos[find_fail].first;
+          want_col = find_case_pos[find_fail].second;
+        } else if (find_gid >= 0 && answers != 0) {
+          continue;  // nothing to mark on one line
+        }
+        if (st.line != want_line || st.col != want_col) {
           continue;
         }
         // A value that is not a solution makes the answer wrong, whatever
@@ -9679,6 +9849,9 @@ struct Checker {
       reached = goal_stated(0, goal_eq);
       if (reached && exists_goal) {
         reached = witnesses_ok(witnesses, witness_why);
+      }
+      if (find_gid >= 0) {
+        reached = cases_reached();
       }
       reached = reached && answers == 1;
       for (auto& ex : find_extra) {
