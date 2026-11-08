@@ -47,6 +47,9 @@ struct Fact {
   // Stated by a wrong step, or by a step that needs one: the line of that
   // wrong step. 0 = sound. Steps that need such a fact are invalid too.
   int taint = 0;
+  // True for every value (sin x <= 1, floor(x) <= x): a point where it
+  // cannot be evaluated exactly is not ruled out by it.
+  bool always = false;
 };
 
 // var = def, substituted before evaluation.
@@ -104,6 +107,7 @@ enum Tactic {
   T_TELESCOPE,
   T_ROOTS,
   T_MODULO,
+  T_NUMERIC,
 };
 
 const char* tactic_text(int t) {
@@ -112,7 +116,7 @@ const char* tactic_text(int t) {
       "divide",   "zero_product", "fact",     "cases",       "contradiction",
       "accepted", "residues",     "write_as", "sum",         "product",
       "squares",  "induction",    "instance", "closure",     "known",
-      "rational", "telescoping",  "roots",    "modulo"};
+      "rational", "telescoping",  "roots",    "modulo",      "numeric"};
   return n[t];
 }
 
@@ -1477,6 +1481,11 @@ struct Checker {
     if (f.kind == F_CONG) {
       return divisor_fact(f, out);
     }
+    if (f.kind == F_ORD) {
+      // ln A < ln B gives A < B (4q).
+      std::vector<Fact> domain;
+      return unwrap_order(f, out, domain);
+    }
     if (f.kind != F_EQ || f.forms.size() != 1) {
       return false;
     }
@@ -2754,7 +2763,7 @@ struct Checker {
         // A fact about numbers alone (ln 2 > 0, sin 1 <= 1) does not depend
         // on the point: when it cannot be evaluated exactly it constrains
         // nothing here.
-        if (closed_fact(*f)) {
+        if (closed_fact(*f) || f->always) {
           bool exact = true;
           for (auto& fm : f->forms) {
             Rat a, c;
@@ -2769,6 +2778,20 @@ struct Checker {
           Rat a, c;
           work += 2;
           if (rat_eval(*fm.l, v, a) != 1 || rat_eval(*fm.r, v, c) != 1) {
+            // An inequality with sin 2 or ln 3 in it: decided numerically
+            // when well away from equality, otherwise the point is out.
+            long double x = 0, y = 0;
+            if (f->kind == F_ORD && approx(*fm.l, fm.l->root, x, &v) &&
+                approx(*fm.r, fm.r->root, y, &v)) {
+              long double d = x - y, scale = 1 + std::fabs(x) + std::fabs(y);
+              if (std::fabs(d) > 1e-9L * scale) {
+                bool holds =
+                    (f->op == R_LT && d < 0) || (f->op == R_LE && d <= 0) ||
+                    (f->op == R_GT && d > 0) || (f->op == R_GE && d >= 0);
+                any |= holds;
+                continue;
+              }
+            }
             ok = false;
             break;
           }
@@ -5710,6 +5733,209 @@ struct Checker {
     return true;
   }
 
+  // ------------------------------------------------- monotone functions
+  //
+  // ln, log_b, exp, sqrt and roots keep (or, for log_b with b < 1,
+  // reverse) the order of their arguments where they are defined
+  // (docs/proof-engine.md, 4q).
+
+  // e is f(arg) with f monotone: its direction (1 increasing, -1
+  // decreasing), the argument, the least value the argument must exceed
+  // (or reach) for f to be defined, and a key naming f.
+  struct Mono1 {
+    int dir = 0;
+    const Expr* arg = nullptr;
+    int domain = 0;  // 0 none, 1 arg >= 0, 2 arg > 0
+    std::string key;
+  };
+
+  bool monotone_of(const Expr& e, Mono1& m) {
+    const Node& x = e.n[e.root];
+    if (x.k != N_CALL || x.kids.empty()) {
+      return false;
+    }
+    m = Mono1();
+    m.arg = own(expr_sub(e, x.kids.back()));
+    if (x.text == "ln" && x.kids.size() == 1) {
+      m.dir = 1;
+      m.domain = 2;
+      m.key = "ln";
+    } else if (x.text == "exp" && x.kids.size() == 1) {
+      m.dir = 1;
+      m.key = "exp";
+    } else if (x.text == "sqrt" && x.kids.size() == 1) {
+      m.dir = 1;
+      m.domain = 1;
+      m.key = "sqrt";
+    } else if ((x.text == "log" || x.text == "root") && x.kids.size() == 2) {
+      Rat base;
+      if (rat_eval(expr_sub(e, x.kids[0]), {}, base) != 1 || base.n <= 0) {
+        return false;
+      }
+      m.key = x.text + "/" + rat_text(base);
+      if (x.text == "log") {
+        if (base.n == base.d) {
+          return false;
+        }
+        m.dir = base.n > base.d ? 1 : -1;
+        m.domain = 2;
+      } else {
+        if (base.d != 1) {
+          return false;
+        }
+        m.dir = 1;
+        m.domain = base.n % 2 == 0 ? 1 : 0;
+      }
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  // The number whose image under f (as in `like`) is c, when it is a
+  // rational: ln -> e^c only for c = 0, log_b -> b^c for integer c,
+  // sqrt -> c^2 for c >= 0, exp -> only c = 1.
+  const Expr* preimage(const Expr& like, Rat c) {
+    const Node& x = like.n[like.root];
+    if (x.text == "ln") {
+      return c.n == 0 ? num_expr(1) : nullptr;
+    }
+    if (x.text == "exp") {
+      return c.n == c.d ? num_expr(0) : nullptr;
+    }
+    if (x.text == "sqrt") {
+      if (c.n < 0) {
+        return nullptr;
+      }
+      Rat sq;
+      if (!rat_mul(c, c, sq)) {
+        return nullptr;
+      }
+      Expr out;
+      ExprErr pe;
+      return expr_parse(rat_text(sq), out, pe) ? own(out) : nullptr;
+    }
+    if (x.text == "log" && c.d == 1 && c.n >= -6 && c.n <= 30) {
+      Expr p = join(expr_sub(like, x.kids[0]), *num_expr(c.n), N_POW);
+      return own(p);
+    }
+    return nullptr;
+  }
+
+  // f(A) op f(B), or f(A) op c: the claim A op' B on the arguments (op'
+  // = op, or reversed for a decreasing f), and what must hold for f to be
+  // defined there.
+  bool unwrap_order(const Fact& f, Fact& out, std::vector<Fact>& domain) {
+    if (f.kind != F_ORD || f.forms.size() != 1) {
+      return false;
+    }
+    const Form& fm = f.forms[0];
+    Mono1 a, c;
+    bool ma = monotone_of(*fm.l, a), mc = monotone_of(*fm.r, c);
+    const Expr* la = nullptr;
+    const Expr* rc = nullptr;
+    int dir = 0;
+    Mono1 any;
+    if (ma && mc) {
+      if (a.key != c.key) {
+        return false;
+      }
+      la = a.arg;
+      rc = c.arg;
+      dir = a.dir;
+      any = a;
+    } else if (ma || mc) {
+      Rat k;
+      const Expr* other = ma ? fm.r : fm.l;
+      if (rat_eval(*other, {}, k) != 1) {
+        return false;
+      }
+      const Expr* pre = preimage(ma ? *fm.l : *fm.r, k);
+      if (!pre) {
+        return false;
+      }
+      any = ma ? a : c;
+      la = ma ? a.arg : pre;
+      rc = ma ? pre : c.arg;
+      dir = any.dir;
+    } else {
+      return false;
+    }
+    out = f;
+    out.forms = {Form{la, rc}};
+    if (dir < 0) {
+      out.op = f.op == R_LT   ? R_GT
+               : f.op == R_LE ? R_GE
+               : f.op == R_GT ? R_LT
+                              : R_LE;
+    }
+    domain.clear();
+    if (any.domain > 0) {
+      for (const Expr* e : {la, rc}) {
+        Fact d;
+        d.kind = F_ORD;
+        d.op = any.domain == 2 ? R_GT : R_GE;
+        d.forms = {Form{e, zero}};
+        d.line = f.line;
+        domain.push_back(d);
+      }
+    }
+    return true;
+  }
+
+  int monotone_depth = 0;
+
+  // The claim from its arguments: f(A) <= f(B) from A <= B and the
+  // domain conditions.
+  bool monotone_cert(int b, const Fact& claim, int line, Cert& out) {
+    Fact inner;
+    std::vector<Fact> domain;
+    if (monotone_depth > 2 || !unwrap_order(claim, inner, domain)) {
+      return false;
+    }
+    monotone_depth++;
+    Cert c = prove_order(b, inner, line);
+    bool ok = c.tactic != T_NONE;
+    std::vector<int> from = c.from;
+    for (auto& d : domain) {
+      if (!ok) {
+        break;
+      }
+      Rat k;
+      if (rat_eval(*d.forms[0].l, {}, k) == 1) {
+        ok = d.op == R_GT ? k.n > 0 : k.n >= 0;
+        continue;
+      }
+      Cert dc = prove_order(b, d, line);
+      ok = dc.tactic != T_NONE;
+      from.insert(from.end(), dc.from.begin(), dc.from.end());
+    }
+    monotone_depth--;
+    if (!ok) {
+      return false;
+    }
+    out = c;
+    out.from = from;
+    out.text = "the function is monotone: " + infix(*inner.forms[0].l) + " " +
+               rel_op_text(inner.op) + " " + infix(*inner.forms[0].r) +
+               (c.text.empty() ? "" : "; " + c.text);
+    return true;
+  }
+
+  // A comparison of numbers alone that exact arithmetic cannot settle
+  // (ln 2 < 1, e^2 > 7, pi > 3): 1 true, 0 false, -1 too close to tell.
+  int numeric_order(const Fact& claim) {
+    if (!closed_fact(claim)) {
+      return -1;
+    }
+    Rat a, c;
+    if (rat_eval(*claim.forms[0].l, {}, a) == 1 &&
+        rat_eval(*claim.forms[0].r, {}, c) == 1) {
+      return -1;  // exact: the certificates decide it
+    }
+    return closed_truth(claim);
+  }
+
   // t >= 0 from t·g >= 0 when a fact says g > 0: dividing by g. So with
   // x + 1 > 0, x - 1 >= 0 follows from x^2 - 1 >= 0 (docs 4c).
   bool positive_factor(bool strict, const Scope& s, const PolyScope& ps,
@@ -5820,6 +6046,12 @@ struct Checker {
       out.tactic = T_CONTRADICTION;
       return out;
     }
+    // Numbers alone: ln 2 < 1, pi > 3.
+    if (numeric_order(claim) == 1) {
+      out.tactic = T_NUMERIC;
+      out.text = "numerically";
+      return out;
+    }
     Form f;
     bool strict = false;
     oriented(claim, f, strict);
@@ -5856,6 +6088,9 @@ struct Checker {
       return out;
     }
     if (positive_factor(strict, s, ps, facts, t, out)) {
+      return out;
+    }
+    if (monotone_cert(b, claim, line, out)) {
       return out;
     }
     // By cases: every case of an exhaustive split under b proves it.
@@ -5986,6 +6221,7 @@ struct Checker {
     f.op = op;
     f.forms = {Form{own(lhs), rhs}};
     f.line = 0;
+    f.always = true;
     add_fact(0, f);
   }
 
@@ -6123,6 +6359,20 @@ struct Checker {
         if (over_budget) {
           st.status = ST_REVIEW;
           st.reason = "the proof is too large to check automatically";
+          return;
+        }
+        if (numeric_order(lf) == 0) {
+          long double x = 0, y = 0;
+          approx(*lf.forms[0].l, lf.forms[0].l->root, x);
+          approx(*lf.forms[0].r, lf.forms[0].r->root, y);
+          char buf[64];
+          snprintf(buf, sizeof buf, "%.6Lg", x);
+          st.lhs = buf;
+          snprintf(buf, sizeof buf, "%.6Lg", y);
+          st.rhs = buf;
+          st.status = ST_WRONG;
+          st.reason =
+              "false: the two sides are about " + st.lhs + " and " + st.rhs;
           return;
         }
         if (order_counterexample(b, lf, st)) {
@@ -8549,12 +8799,16 @@ struct Checker {
 
   // A number's approximate value, for signs that exact arithmetic cannot
   // settle (sqrt(2) > 1).
-  static bool approx(const Expr& e, int id, long double& out) {
+  static bool approx(const Expr& e, int id, long double& out,
+                     const RatVals* vals = nullptr) {
     const Node& x = e.n[id];
+    if (x.k == N_SUM || x.k == N_PROD) {
+      return false;
+    }
     std::vector<long double> a;
     for (int k : x.kids) {
       long double v;
-      if (!approx(e, k, v)) {
+      if (!approx(e, k, v, vals)) {
         return false;
       }
       a.push_back(v);
@@ -8563,6 +8817,16 @@ struct Checker {
       case N_NUM:
         out = std::strtold(x.text.c_str(), nullptr);
         return true;
+      case N_VAR:
+        if (vals) {
+          for (auto& kv : *vals) {
+            if (kv.first == x.text) {
+              out = (long double)kv.second.n / (long double)kv.second.d;
+              return true;
+            }
+          }
+        }
+        return false;
       case N_ADD:
         out = 0;
         for (auto v : a) {

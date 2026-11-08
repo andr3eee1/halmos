@@ -20,8 +20,9 @@ const GOOD_PROOF = [
   "Cazul 2: $x - 3 = 0$, deci $x = 3$.",
   "În ambele cazuri $x = 2$ sau $x = 3$.",
 ].join("\n");
-// Line 1 is an inequality with a logarithm, which only a reviewer can accept.
-const REVIEW_PROOF = "Then $ln 2 < 1$.\nDeci $x = 2$ sau $x = 3$.";
+// Line 1 uses x as an angle and a number at once, which only a reviewer can
+// accept.
+const REVIEW_PROOF = "Then $sin(x)^2 <= x^2$.\nDeci $x = 2$ sau $x = 3$.";
 
 test.describe.configure({ mode: "serial" });
 

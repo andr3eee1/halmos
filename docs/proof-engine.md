@@ -28,8 +28,9 @@ proofs by contradiction (4e), functional equations and recurrences (4f),
 induction (4g), existence claims (4h), trigonometry (4i) and logarithms
 (4j), closed forms of sums (4k), geometry by complex numbers (4l), and
 floor, ceil, max and min (4m), congruences modulo a variable with
-Fermat's and Wilson's theorems (4n), "find all" problems (4o), and
-divisors of a number (4p).
+Fermat's and Wilson's theorems (4n), "find all" problems (4o),
+divisors of a number (4p), and monotone functions and comparisons of
+numbers (4q).
 
 Still out of scope (each of these goes to human review): synthetic
 geometry, counting arguments, OCR of photos, hacking. Photo-only proofs wait for a
@@ -639,7 +640,7 @@ side also gives its inverse, wherever that side is defined. `log_b E = R`
 gives `E = b^R`, `ln E = R` gives `E = exp(R)`, `exp(A) = R` gives
 `A = ln R`, and `log_b E = log_b F` gives `E = F`. So `log_2 x = 3`, then
 `x = 2^3 = 8` checks, and `x = 9` is wrong at x = 8. Inequalities with
-logarithms go to review (exp, though, is known to be positive). Exact values: `log_b x` is computed when x is a rational power
+logarithms use monotonicity (4q); exp is known to be positive. Exact values: `log_b x` is computed when x is a rational power
 of b (`log_4 2 = 1/2`, `log_2 2^n = n`), `ln 1 = 0` and `exp 0 = 1`, so a
 false step such as `log_2 8 = 4` is wrong, with the values shown.
 
@@ -805,6 +806,24 @@ Together with 4o this settles the usual integer "find all": "Find all
 integers n such that n + 1 divides n^2 + 1" with `n + 1 | 2`, then the
 four values of n + 1, then `n = -3 or n = -2 or n = 0 or n = 1`, each
 checked.
+
+## 4q. Monotone functions; comparisons of numbers
+
+- `ln`, `log_b` (b > 1; b < 1 reverses), `exp`, `sqrt` and `root(k, ·)`
+  keep the order of their arguments where they are defined. So
+  `ln a < ln b` follows from `0 < a < b` (the smaller argument must be
+  positive for ln, nonnegative for sqrt, and the step says so),
+  `exp(x) < exp(y)` from `x < y`, and `log_2 x > 0` from `x > 1` (a number
+  on one side is read as f of its preimage: 0 = log_2 1). Known facts work
+  the other way: `ln a < ln b` gives `a < b`.
+- A comparison of numbers alone that exact arithmetic cannot settle
+  (`ln 2 < 1`, `pi > 3`) is computed, tactic `numeric`, when the sides are
+  apart by more than rounding could explain; `ln 2 > 1` is wrong ("about
+  0.693 and 1"). Closer calls go to review.
+- Counterexample search evaluates such inequalities numerically at its
+  points too, and skips facts about numbers alone and the bounds every
+  real number meets (sin x ≤ 1), so a false step after them is still
+  wrong.
 
 ## 5. Problem setup
 

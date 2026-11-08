@@ -354,6 +354,36 @@ void test_floor_max() {
 
 // Congruences modulo a variable, and primes (4n).
 // "Find all" problems (4o).
+// Monotone functions and comparisons of numbers (4q).
+void test_monotone() {
+  struct Case {
+    std::vector<std::string> hyps;
+    const char* claim;
+  };
+
+  const Case good[] = {
+      {{"0 < a", "a < b"}, "ln a < ln b"},
+      {{"a > 0", "b > 0", "ln a < ln b"}, "a < b"},
+      {{"x < y"}, "exp(x) < exp(y)"},
+      {{"0 <= a", "a < b"}, "sqrt(a) < sqrt(b)"},
+      {{"x > 1"}, "log_2 x > 0"},
+      {{}, "ln 2 < 1"},
+      {{}, "pi > 3"},
+  };
+  for (const Case& c : good) {
+    Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.claim);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "monotone claim not verified: %s\n", c.claim);
+      CHECK(false);
+    }
+  }
+  Run big = check("Then $ln 2 > 1$.\n", {}, "ln 2 > 1");
+  CHECK_EQ(big.o.verdict, std::string("wrong_answer"));
+  CHECK(big.has("0.693147"));
+  // ln of a number that may be negative: not shown.
+  CHECK(check("Then $ln a < ln b$.\n", {"a < b"}, "ln a < ln b").o.review);
+}
+
 // Divisors of a number; constant facts modulo a variable (4p).
 void test_divisors() {
   auto nt = [](const char* text, std::vector<std::string> hyps,
@@ -1079,9 +1109,10 @@ void test_outcomes() {
   CHECK(bad.has("\"first_issue\":{\"line\":1,\"kind\":\"parse\""));
 
   // A review does not hide a later error from the reviewer.
-  // (A fact about numbers alone, such as ln 2 < 1, does not stop the
+  // (Facts the search cannot evaluate, such as sin x <= 1, do not stop the
   // search for a counterexample.)
-  Run later = check("Then $ln 2 < 1$.\nSo $x = 3$.\n", {"x = 2"}, "x = 2");
+  Run later = check("Then $sin(x)^2 < x^2/4$.\nSo $x = 3$.\n", {"x^2 = 4"},
+                    "x = 2 or x = -2");
   CHECK(later.o.review);
   CHECK(later.has("\"status\":\"wrong\""));
 
@@ -1131,11 +1162,11 @@ void test_judge_proofs() {
 }
 
 void test_reviews() {
-  // A step the engine cannot check (an inequality with a logarithm)
-  // blocks the verdict until a reviewer accepts its line; then the rest is
-  // judged as usual.
+  // A step the engine cannot check (sin x as an angle and a number at
+  // once) blocks the verdict until a reviewer accepts its line; then the
+  // rest is judged as usual.
   ProofCheckIn in;
-  in.text = "Then $ln 2 < 1$.\nDeci $x = 2$ sau $x = 3$.\n";
+  in.text = "Then $sin(x)^2 <= x^2$.\nDeci $x = 2$ sau $x = 3$.\n";
   in.spec.hypotheses = {"x^2 - 5x + 6 = 0"};
   in.spec.goal = "x = 2 or x = 3";
   in.seed = 7;
@@ -1995,6 +2026,7 @@ void test_check() {
   test_symbolic_mod();
   test_find_all();
   test_divisors();
+  test_monotone();
   test_statement_goals();
   test_irrational();
   test_not_equal();
