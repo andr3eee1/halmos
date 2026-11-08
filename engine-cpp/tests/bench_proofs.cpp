@@ -106,6 +106,8 @@ std::vector<Case> cases() {
        spec({}, "(a^2+b^2+c^2)(x^2+y^2+z^2) >= (ax+by+cz)^2")},
       {"AM-GM, 3 terms", "By AM-GM, $a^3 + b^3 + c^3 >= 3abc$.\n",
        spec({"a >= 0", "b >= 0", "c >= 0"}, "a^3 + b^3 + c^3 >= 3abc")},
+      {"AM-GM with roots", "By AM-GM, $a + b + c >= 3 root(3, a b c) = 3$.\n",
+       spec({"a > 0", "b > 0", "c > 0", "a b c = 1"}, "a + b + c >= 3")},
       {"x^4 - 4x + 3", "Then $x^4 - 4x + 3 >= 0$.\n",
        spec({}, "x^4 - 4x + 3 >= 0")},
       {"wrong inequality", "Then $a^2 >= a$.\n", spec({}, "a^2 >= a")},

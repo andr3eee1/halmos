@@ -49,6 +49,9 @@ struct PolyVars {
   int id(const std::string& name);
 };
 
+// The variable named `name`, with its side facts recorded the first time.
+int poly_atom(PolyVars& vars, const std::string& name, const PolySide& side);
+
 Poly poly_const(Rat c);
 Poly poly_var(int id);
 bool poly_add(const Poly& a, const Poly& b, Poly& out);

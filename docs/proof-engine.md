@@ -309,10 +309,39 @@ facts times squares) are counted as `terms`. Above `proof_spec.max_terms`
 (three squares) is one step, while three-term AM-GM needs a citation or
 intermediate steps. 0 removes the limit.
 
-**Not covered** (these go to review): roots and fractional powers (AM-GM is
-written in polynomial form, such as `a^3 + b^3 + c^3 >= 3abc`), inequalities
-whose only certificates need higher-degree multipliers (Schur, for example),
-disjunctions of inequalities, and WLOG orderings ("assume a >= b >= c").
+**Roots** (tactic `roots`). AM-GM, GM-HM, QM-AM and the like check as
+written, with `sqrt(x)` and `root(k, x)` (k up to 6):
+
+- *Roots of monomials:* a variable under a root is written as a power of a
+  new variable, its root, with the least exponent that makes every such
+  root a monomial: with `a, b > 0`, a = s², b = t², so `sqrt(ab)` = st and
+  `a + b >= 2 sqrt(ab)` is (s − t)² ≥ 0. Even roots need the variable
+  nonnegative by the facts; odd roots need nothing (`a + b + c >= 3
+  root(3, abc)` with a = x³, …, is x³ + y³ + z³ ≥ 3xyz). Constants that are
+  not perfect powers stay roots of their own: `sqrt(2ab)` = sqrt(2)·st.
+- *Squaring:* any other square root v = sqrt(R) is removed: with the claim
+  t = A + C·v (powers of v reduced by v² = R), t ≥ 0 follows from A ≥ 0 and
+  A² − R·C² ≥ 0, or from C·v ≥ 0 and R·C² − A² ≥ 0. Each part may be squared
+  again, so `sqrt(a) + sqrt(b) <= sqrt(2(a + b))`, `sqrt((a^2 + b^2)/2) >=
+  (a + b)/2` and `sqrt(2) + sqrt(3) < sqrt(10)` check.
+- *Positive factors:* a monomial common to every term, with positive
+  variables, is divided out: GM-HM, `sqrt(ab) >= 2ab/(a + b)`, is
+  st(s − t)² ≥ 0, so (s − t)² ≥ 0.
+- *Equations:* l = r with a root v, v^k = R, l − r = A + C·v, is raised to
+  the k-th power: C^k·R = (−A)^k where the facts hold (so `sqrt(ab) = 2`
+  given ab = 4, `root(3, abc) = 1` given abc = 1). For even k, C·v and −A
+  also need the same sign, and every even root's radicand must be
+  nonnegative by the facts alone, as in the evaluator below.
+
+The usual AM-GM chain `a + b + c >= 3 root(3, abc) = 3` (with abc = 1)
+checks link by link.
+
+**Not covered** (these go to review): fractional powers written as
+exponents (`a^(1/2)`; write `sqrt(a)`), inequalities whose only
+certificates need higher-degree multipliers, disjunctions of inequalities,
+and power means beyond what squaring reaches. Schur's inequality has a
+certificate but is larger than one unexplained step: cite it ("By
+Schur").
 
 ## 4d. Roots, rationals and functions in the grammar
 
@@ -651,7 +680,8 @@ statements are not read for geometry: a geometry problem needs its setup.
 triangles), counting arguments (pigeonhole, double counting, bijections), sums that do not telescope to a closed form in one
 step (binomial identities over k with n inside the summand),
 existence proved without an explicit witness, trigonometric and
-logarithmic equations solved for their unknown, and inequalities with
+logarithmic equations solved for their unknown, fractional exponents
+(`a^(1/2)`), and inequalities with
 logarithms or with trigonometric bounds beyond |sin|, |cos| <= 1 and
 sin² + cos² = 1.
 
