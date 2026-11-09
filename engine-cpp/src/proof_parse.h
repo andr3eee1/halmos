@@ -36,6 +36,10 @@ struct ProofClaim {
   // The line gives the reason for passing a divisibility from a power to its
   // base: "since 2 is prime", "by Euclid's lemma".
   bool euclid = false;
+  // The line applies the pigeonhole principle: its math is rewritten to
+  // N > k (m - 1) for N objects in k boxes and a box with at least m.
+  // pigeon names the three, e.g. "n + 1 objects, n boxes, at least 2".
+  std::string pigeon;
   std::string math;  // the math as parsed (ASCII-normalised)
   std::string cite;  // citation hint, e.g. "am-gm"; may be empty
   Statement stmt;
