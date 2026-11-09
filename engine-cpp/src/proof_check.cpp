@@ -13,6 +13,7 @@
 
 #include "expr.h"
 #include "field.h"
+#include "geometry.h"
 #include "json.h"
 #include "lp.h"
 #include "poly.h"
@@ -3942,6 +3943,130 @@ struct Checker {
     return true;
   }
 
+  // ------------------------------------------------- synthetic geometry
+  //
+  // docs/proof-engine.md, 4v: a step about points holds when it holds in
+  // every configuration sampled from the facts known so far (geometry.h).
+
+  // Sampled configurations, by the facts and variables they were drawn for.
+  std::map<std::string, std::vector<GeoEnv>> geo_cache;
+
+  bool geo_claim(const std::vector<Form>& forms) const {
+    if (!in.spec.geometry) {
+      return false;
+    }
+    for (auto& f : forms) {
+      if (geo_mentions(*f.l, f.l->root) || geo_mentions(*f.r, f.r->root)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 1: true in every sampled configuration; 0: false in one, which goes to
+  // st.witness; -1: too few configurations, or the claim is undefined in
+  // one. any: the relations are alternatives, else all must hold.
+  int geometry_check(int b, const std::vector<GeoRel>& claim, bool any,
+                     Step& st) {
+    Scope s = scope(b);
+    std::vector<GeoRel> facts;
+    std::set<std::string> vars;
+    std::string key;
+    auto note = [&](const GeoRel& r) {
+      facts.push_back(r);
+      vars_rec(*r.l, r.l->root, vars);
+      vars_rec(*r.r, r.r->root, vars);
+      key += std::to_string(r.op) + ":" + canon_rec(*r.l, r.l->root) + "," +
+             canon_rec(*r.r, r.r->root) + ";";
+    };
+    for (auto* bd : s.binds) {
+      note(GeoRel{var_expr(bd->var), bd->def, R_EQ});
+    }
+    for (auto* f : s.facts) {
+      if ((f->kind != F_EQ && f->kind != F_ORD && f->kind != F_NE) ||
+          f->forms.size() != 1) {
+        continue;
+      }
+      int op = f->kind == F_EQ ? R_EQ : f->kind == F_NE ? R_NE : f->op;
+      note(GeoRel{f->forms[0].l, f->forms[0].r, op});
+    }
+    for (auto& c : claim) {
+      vars_rec(*c.l, c.l->root, vars);
+      vars_rec(*c.r, c.r->root, vars);
+    }
+    GeoEnv fixed;
+    for (auto& p : in.params) {
+      GeoVal v;
+      v.x = (long double)p.v;
+      fixed[p.name] = v;
+    }
+    std::vector<std::string> points, reals;
+    key += "|";
+    for (auto& v : vars) {
+      key += v + ",";
+      if (!fixed.count(v)) {
+        (geo_point_name(v) ? points : reals).push_back(v);
+      }
+    }
+    auto it = geo_cache.find(key);
+    if (it == geo_cache.end()) {
+      std::vector<GeoEnv> envs;
+      if (!geo_sample(points, reals, fixed, facts, 16, 7, envs)) {
+        envs.clear();
+      }
+      it = geo_cache.emplace(key, std::move(envs)).first;
+    }
+    const std::vector<GeoEnv>& envs = it->second;
+    if (envs.size() < 4) {
+      return -1;
+    }
+    for (auto& env : envs) {
+      bool ok = !any, undefined = false;
+      for (auto& c : claim) {
+        int t = geo_truth(c, env);
+        undefined = undefined || t < 0;
+        ok = any ? (ok || t == 1) : (ok && t == 1);
+      }
+      if (ok) {
+        continue;
+      }
+      if (undefined) {
+        return -1;
+      }
+      st.witness = geo_env_json(env, fixed);
+      return 0;
+    }
+    return 1;
+  }
+
+  // The geometry check of an equation (or alternatives) the algebra left
+  // open. True: c is now verified; false: st holds the verdict.
+  bool geometry_forms(int b, const std::vector<Form>& forms, bool any, Check& c,
+                      Step& st) {
+    std::vector<GeoRel> rels;
+    for (auto& f : forms) {
+      rels.push_back(GeoRel{f.l, f.r, R_EQ});
+    }
+    int t = geometry_check(b, rels, any, st);
+    if (t == 1) {
+      c = Check();
+      c.tactic = T_NUMERIC;
+      c.note = kGeoTrue;
+      return true;
+    }
+    st.status = t == 0 ? ST_WRONG : ST_REVIEW;
+    st.reason = t == 0 ? kGeoFalse : kGeoUnknown;
+    return false;
+  }
+
+  static constexpr const char* kGeoTrue =
+      "true in every configuration sampled from the facts (geometry)";
+  static constexpr const char* kGeoFalse =
+      "false: it fails in a configuration where all the facts hold";
+  static constexpr const char* kGeoUnknown =
+      "could not check this geometry step: too few configurations satisfy "
+      "the facts, or the claim is undefined in one";
+
   // ------------------------------------------------ the binomial theorem
   //
   // sum_(k=0)^n c binom(n, k) X^k Y^(n - k) = c (X + Y)^n, with c, X, Y free
@@ -7419,6 +7544,20 @@ struct Checker {
         continue;
       }
       Cert c = prove_order(b, lf, cl.line);
+      if (c.tactic == T_NONE && !over_budget && geo_claim(lf.forms)) {
+        int t = geometry_check(b, {GeoRel{lf.forms[0].l, lf.forms[0].r, lf.op}},
+                               false, st);
+        if (t != 1) {
+          st.link = multi ? order_text(lf) : "";
+          st.status = t == 0 ? ST_WRONG : ST_REVIEW;
+          st.reason = t == 0 ? kGeoFalse : kGeoUnknown;
+          return;
+        }
+        c.tactic = T_NUMERIC;
+        if (st.reason.empty()) {
+          st.reason = kGeoTrue;
+        }
+      }
       if (c.tactic == T_NONE) {
         st.link = multi ? order_text(lf) : "";
         if (over_budget) {
@@ -9457,6 +9596,10 @@ struct Checker {
       if (c.tactic == T_NONE && !over_budget) {
         trig_family(b, forms, c);
       }
+      if ((c.tactic == T_NONE || c.tactic == T_DIVIDE) && !over_budget &&
+          geo_claim(forms) && !geometry_forms(b, forms, true, c, st)) {
+        return;
+      }
       if (c.tactic != T_NONE && c.tactic != T_DIVIDE) {
         verified(st, c);
         for (auto& f : facts_of(stmt, cl.line)) {
@@ -9508,6 +9651,12 @@ struct Checker {
     if (c.tactic == T_NONE && !over_budget) {
       power_of_zero(b, f, c);
     }
+    if ((c.tactic == T_NONE || (c.tactic == T_DIVIDE && !c.divisor_ok)) &&
+        !over_budget && geo_claim({f}) &&
+        !geometry_forms(b, {f}, false, c, st)) {
+      st.link = multi ? form_text(f) : "";
+      return false;
+    }
     if (c.tactic == T_DIVIDE && !c.divisor_ok) {
       st.link = form_text(f);
       if (divisor_zero(b, c.divisor, st)) {
@@ -9527,6 +9676,9 @@ struct Checker {
       return false;
     }
     verified(st, c);
+    if (c.tactic == T_NUMERIC && !c.note.empty() && st.reason.empty()) {
+      st.reason = c.note;
+    }
     if (c.tactic == T_INSTANCE) {
       for (auto inst : c.instance) {
         inst.line = cl.line;
@@ -10590,6 +10742,7 @@ struct Checker {
   }
 
   ProofCheckOut run() {
+    popts.geometry = in.spec.geometry;
     // Declared functions: the problem's, and "f: RR -> RR" in the proof.
     for (auto& f : in.spec.functions) {
       popts.funcs.push_back(f);
@@ -11590,6 +11743,14 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
       return false;
     }
     s.max_terms = (int)t;
+  }
+  const JVal* geo = json_get(v, "geometry");
+  if (geo) {
+    if (geo->t != J_BOOL) {
+      err = "proof spec 'geometry' must be true or false";
+      return false;
+    }
+    s.geometry = geo->b;
   }
   return true;
 }

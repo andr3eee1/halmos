@@ -70,6 +70,8 @@ type proofSpec struct {
 	ForallWhere []string `json:"forall_where,omitempty"`
 	// Complex numbers (points, for the complex-number method).
 	Complex []string `json:"complex,omitempty"`
+	// Synthetic geometry: capital letters are points of the plane.
+	Geometry bool `json:"geometry,omitempty"`
 	// "Find all x such that ...": the unknowns; the proof's answer is the
 	// goal, so Goal stays empty.
 	Find []string `json:"find,omitempty"`

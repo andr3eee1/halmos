@@ -41,6 +41,7 @@ interface Form {
   hypotheses: string;
   goal: string;
   integers: boolean;
+  geometry: boolean;
   scoring: "milestones" | "strict";
   max_step: string;
   max_terms: string;
@@ -70,6 +71,7 @@ const EMPTY: Form = {
   hypotheses: "",
   goal: "",
   integers: false,
+  geometry: false,
   scoring: "milestones",
   max_step: "40",
   max_terms: "4",
@@ -100,6 +102,7 @@ function formOf(p: Problem): Form {
     hypotheses: (p.proof_spec?.hypotheses ?? []).join("\n"),
     goal: p.proof_spec?.goal ?? "",
     integers: p.proof_spec?.domain === "integer",
+    geometry: !!p.proof_spec?.geometry,
     scoring: p.proof_scoring ?? "milestones",
     max_step: String(p.proof_max_step ?? 40),
     max_terms: String(p.proof_spec?.max_terms ?? 4),
@@ -170,6 +173,7 @@ export function ProblemEditPage() {
                 hypotheses: list(f.hypotheses, /\n/),
                 goal: f.goal.trim(),
                 ...(f.integers ? { domain: "integer" } : {}),
+                ...(f.geometry ? { geometry: true } : {}),
                 ...(f.max_terms !== "4"
                   ? { max_terms: Number(f.max_terms) }
                   : {}),
@@ -565,6 +569,21 @@ function ProofSetup({
               <span className="text-muted-foreground block text-xs">
                 Number theory: congruences and divisibility, written $n ≡ 1 (mod
                 3)$ or $3 | n$, are checked on every residue class.
+              </span>
+            </span>
+          </label>
+          <label className="flex w-fit items-center gap-3 text-sm">
+            <Switch
+              checked={f.geometry}
+              onCheckedChange={(v) => set({ geometry: v })}
+              aria-label="Synthetic geometry"
+            />
+            <span>
+              <span className="font-medium">Synthetic geometry</span>
+              <span className="text-muted-foreground block text-xs">
+                Capital letters are points: $AB$ is a length, $angle ABC$ an
+                angle, $AB ⊥ CD$, midpoint(B, C), foot(A, B, C). Steps are
+                checked in configurations sampled from the hypotheses.
               </span>
             </span>
           </label>

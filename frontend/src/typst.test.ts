@@ -33,6 +33,9 @@ describe("typstMathToLatex", () => {
     ["1, 2, ..., n", "1 , 2 , \\dots , n"],
     ["plus.minus 1", "\\pm 1"],
     ["foo", "\\mathrm{foo}"],
+    ["angle ABC = 90", "\\angle ABC = 90"],
+    ["AB perp CD", "AB \\perp CD"],
+    ["triangle ABM ~ triangle ACM", "\\triangle ABM \\sim \\triangle ACM"],
   ];
   it.each(cases)("%s", (src, want) => {
     expect(typstMathToLatex(src)).toBe(want);

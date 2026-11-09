@@ -129,6 +129,11 @@ struct VarVal {
 struct ParseOpts {
   // Declared functions and sequences, as single letters: f(x), a_n.
   std::vector<std::string> funcs;
+  // A geometry problem: capitals are points, AB a length, angle ABC an
+  // angle, and the geometry functions of geometry.h are known.
+  bool geometry = false;
+  // The geometry functions are known (set on the rewritten text).
+  bool geometry_funcs = false;
 };
 
 struct EvalCtx {

@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "field.h"
+#include "geometry.h"
 
 namespace hm {
 
@@ -240,6 +241,12 @@ static bool lex(const std::string& s, std::vector<Tok>& out, ExprErr& err,
       if (!w.empty() && is_func_word(w) &&
           ((after < n && s[after] == '(') || w == "sqrt" || w == "pi" ||
            is_trig_word(w) || is_log_word(w) || is_conj_word(w))) {
+        out.push_back({T_FUNC, w, 0, pos});
+        i += w.size();
+        continue;
+      }
+      if (opts && (opts->geometry || opts->geometry_funcs) &&
+          geo_arity(w) > 0 && after < n && s[after] == '(') {
         out.push_back({T_FUNC, w, 0, pos});
         i += w.size();
         continue;
@@ -653,6 +660,16 @@ static int p_call(PS& p) {
       return -1;
     }
     args.push_back(a);
+  }
+  if (geo_arity(name) > 0) {
+    if ((int)args.size() != geo_arity(name)) {
+      if (p.i > 0 && is_op(p.t[p.i - 1], ')')) {
+        p.i--;
+      }
+      perr(p, name + " takes " + std::to_string(geo_arity(name)) + " points");
+      return -1;
+    }
+    return mk(p, N_CALL, name, args);
   }
   size_t want =
       name == "sqrt" || name == "abs" || name == "floor" || name == "ceil" ? 1
@@ -3339,6 +3356,21 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err,
   }
   if (function_decl(src, s)) {
     return true;
+  }
+  if (opts && opts->geometry) {
+    // AB, angle ABC, AB ⊥ CD: rewritten to geometry functions first.
+    std::vector<int> map;
+    std::string g = geo_rewrite(src, map);
+    if (g != src) {
+      ParseOpts plain = *opts;
+      plain.geometry = false;
+      plain.geometry_funcs = true;
+      bool ok = stmt_parse(g, s, err, &plain);
+      if (!ok && err.pos >= 0) {
+        err.pos = err.pos < (int)map.size() ? map[err.pos] : (int)src.size();
+      }
+      return ok;
+    }
   }
   std::vector<Tok> t;
   if (!lex(src, t, err, true, opts)) {
