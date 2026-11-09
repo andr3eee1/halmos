@@ -1,0 +1,12 @@
+# Test overlay: the stack the test suites run against (project halmos-test,
+# see scripts/verify.sh). Its database, Redis and uploads are its own volumes,
+# so test users and problems never land in the dev stack's database, and it
+# publishes no ports: the suites reach nginx over the Docker network.
+#
+#   docker compose -p halmos-test -f docker/docker-compose.yml \
+#     -f docker/docker-compose.test.yml up -d --build --wait
+#   docker compose -p halmos-test -f docker/docker-compose.yml \
+#     -f docker/docker-compose.test.yml down -v   # wipe it
+services:
+  nginx:
+    ports: !reset []

@@ -3,6 +3,7 @@
 #
 #   bash scripts/verify.sh             # everything
 #   bash scripts/verify.sh --no-stack  # skip the stack and its suites
+#   bash scripts/verify.sh --keep-stack  # leave the test stack up after
 #
 # Phase 1 runs at once: engine unit tests (ASan/UBSan, -Werror), clang-format,
 # backend gofmt/vet/tests, frontend types/format/tests, shellcheck, and the
@@ -10,12 +11,20 @@
 # Phase 2 starts when the stack is up: engine integration, API end-to-end and
 # browser tests, at once against the same stack (each uses its own run
 # suffix). Logs go to .verify/<job>.log; a summary ends the run.
+#
+# The stack is the test project (halmos-test, docker/docker-compose.test.yml),
+# never the dev stack: it starts from empty volumes and is removed at the end,
+# so test users and problems do not pile up in the dev database.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOGS="$ROOT/.verify"
 STACK=1
-[[ "${1:-}" == "--no-stack" ]] && STACK=0
+KEEP=0
+for arg in "$@"; do
+  [[ "$arg" == "--no-stack" ]] && STACK=0
+  [[ "$arg" == "--keep-stack" ]] && KEEP=1
+done
 mkdir -p "$LOGS"
 rm -f "$LOGS"/*.log "$LOGS"/*.end
 
@@ -23,11 +32,9 @@ rm -f "$LOGS"/*.log "$LOGS"/*.end
 native(){ (cd "$1" && (pwd -W 2>/dev/null || pwd)); }
 ENGINE="$(native "$ROOT/engine-cpp")"
 BACKEND="$(native "$ROOT/backend")"
-COMPOSE=(docker compose -f "$(native "$ROOT/docker")/docker-compose.yml")
-# Keep the dev overlay (nginx on 127.0.0.1:8443) when the running stack uses it.
-if docker port halmos-nginx-1 443/tcp 2>/dev/null | grep -q ':8443$'; then
-  COMPOSE+=(-f "$(native "$ROOT/docker")/docker-compose.dev.yml")
-fi
+export HALMOS_TEST_PROJECT="${HALMOS_TEST_PROJECT:-halmos-test}"
+COMPOSE=(docker compose -p "$HALMOS_TEST_PROJECT" -f "$(native "$ROOT/docker")/docker-compose.yml"
+  -f "$(native "$ROOT/docker")/docker-compose.test.yml")
 
 declare -A PID START
 ORDER=()
@@ -93,6 +100,8 @@ shellcheck_all(){
 
 stack_up(){
   [[ -f "$ROOT/docker/.env" ]] || bash "$ROOT/docker/scripts/gen-secrets.sh" halmos.test
+  # Fresh volumes every run: nothing left over from the last one.
+  "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1
   "${COMPOSE[@]}" up -d --build --wait
 }
 
@@ -136,6 +145,9 @@ for name in "${ORDER[@]}"; do
     tail -n 30 "$LOGS/$name.log"
   fi
 done
+if [[ $STACK == 1 && $KEEP == 0 ]]; then
+  "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1
+fi
 echo
 echo "total: ${SECONDS}s, $fails failed"
 exit $((fails > 0))
