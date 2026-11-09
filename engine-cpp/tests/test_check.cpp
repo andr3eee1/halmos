@@ -452,1777 +452,1754 @@ void test_geometry() {
   // Outside a geometry problem, AB is still A times B.
   CHECK_EQ(check("Then $A B = B A$.\n", {}, "A B = B A").o.verdict,
            std::string("halmos"));
-  // Every step checks, whatever the goal.
-  bool step_ok(const Run& r) {
-    return r.has("\"status\":\"ok\"") && !r.has("\"status\":\"wrong\"") &&
-           !r.has("\"status\":\"review\"");
-  }
+}
 
-  // Counting: binomials and factorials, and the pigeonhole principle.
-  void test_counting() {
-    std::vector<std::string> h = {"n >= 1", "n in NN"};
-    CHECK(step_ok(
-        check("Then $binom(5, 2) = 10$ and $5! = 120$.\n", h, "n >= 0")));
-    CHECK(
-        step_ok(check("Then $binom(n + 1, 2) = n (n + 1)/2$.\n", h, "n >= 0")));
-    Run rem = check(
-        "By the pigeonhole principle, $n + 1$ numbers have only $n$ possible "
-        "remainders, so two of them have the same remainder.\n",
-        h, "n >= 0");
-    CHECK(step_ok(rem));
-    CHECK(rem.has(
-        "the pigeonhole principle: n + 1 objects, n boxes, at least 2"));
-    CHECK(
-        step_ok(check("There are $10$ socks in $3$ colors, so by pigeonhole at "
-                      "least $4$ have the same color.\n",
-                      h, "n >= 0")));
-    Run five = check(
-        "There are $10$ socks in $3$ colors, so by pigeonhole at least $5$ "
-        "have the same color.\n",
-        h, "n >= 0");
-    CHECK_EQ(five.o.verdict, std::string("wrong_answer"));
-    CHECK(five.has("the pigeonhole principle does not give this"));
-    CHECK_EQ(
-        check("By pigeonhole, $n$ numbers in $n$ boxes: two share a box.\n", h,
-              "n >= 0")
-            .o.verdict,
-        std::string("wrong_answer"));
-    CHECK(
-        step_ok(check("Avem $n + 1$ numere si $n$ resturi posibile, deci din "
-                      "principiul cutiei doua au acelasi rest.\n",
-                      h, "n >= 0")));
-    // m from the facts: kn + 1 objects in n boxes give k + 1 in one box.
-    CHECK(step_ok(
-        check("By pigeonhole, $k n + 1$ balls in $n$ boxes put at least "
-              "$k + 1$ in one box.\n",
-              {"n >= 1", "k >= 1", "n in NN", "k in NN"}, "n >= 0")));
-  }
+// Every step checks, whatever the goal.
+bool step_ok(const Run& r) {
+  return r.has("\"status\":\"ok\"") && !r.has("\"status\":\"wrong\"") &&
+         !r.has("\"status\":\"review\"");
+}
 
-  // Polynomial divisibility over the rationals; strong induction with
-  // several base cases on one line.
-  void test_poly_strong() {
-    CHECK_EQ(check("Since $1^3 - 1 = 0$, $x - 1 | x^3 - 1$.\n", {},
-                   "x - 1 | x^3 - 1")
-                 .o.verdict,
-             std::string("halmos"));
-    CHECK_EQ(check("Then $2 x + 1 | 4 x^2 - 1$.\n", {}, "2 x + 1 | 4 x^2 - 1")
-                 .o.verdict,
-             std::string("halmos"));
-    CHECK_EQ(
-        check("Then $x - 2 | x^3 - 1$.\n", {}, "x - 2 | x^3 - 1").o.verdict,
-        std::string("wrong_answer"));
-    ProofSpec p = make_spec({"p(1) = 0"}, "x - 1 | p(x)");
-    p.functions = {"p"};
-    CHECK(spec_run("Since $p(1) = 0$, $x - 1 | p(x)$.\n", p)
-              .has("the factor theorem"));
-    // a_(k+2) from a_(k+1) and a_k: two base cases, shown on one line.
-    ProofSpec rec =
-        make_spec({"a_1 = 1", "a_2 = 3", "a_(m+2) = 3 a_(m+1) - 2 a_m",
-                   "n >= 1", "n in NN"},
-                  "a_n = 2^n - 1");
-    rec.functions = {"a"};
-    rec.forall = {"m"};
-    const char* step =
-        "Inductive step: assume $a_k = 2^k - 1$ and $a_(k+1) = 2^(k+1) - 1$.\n"
-        "Then $a_(k+2) = 3 a_(k+1) - 2 a_k = 3(2^(k+1) - 1) - 2(2^k - 1) = "
-        "2^(k+2) - 1$.\n";
-    CHECK_EQ(
-        spec_run(std::string("We prove $a_n = 2^n - 1$ by strong induction "
-                             "on $n$.\nBase cases: $a_1 = 1 = 2^1 - 1$ and "
-                             "$a_2 = 3 = 2^2 - 1$.\n") +
-                     step,
-                 rec)
-            .o.verdict,
-        std::string("halmos"));
-    Run one =
-        spec_run(std::string("We prove $a_n = 2^n - 1$ by strong induction "
-                             "on $n$.\nBase case: $a_1 = 1 = 2^1 - 1$.\n") +
-                     step,
-                 rec);
-    CHECK(one.has("needs the base case n = 2"));
-  }
+// Counting: binomials and factorials, and the pigeonhole principle.
+void test_counting() {
+  std::vector<std::string> h = {"n >= 1", "n in NN"};
+  CHECK(
+      step_ok(check("Then $binom(5, 2) = 10$ and $5! = 120$.\n", h, "n >= 0")));
+  CHECK(step_ok(check("Then $binom(n + 1, 2) = n (n + 1)/2$.\n", h, "n >= 0")));
+  Run rem = check(
+      "By the pigeonhole principle, $n + 1$ numbers have only $n$ possible "
+      "remainders, so two of them have the same remainder.\n",
+      h, "n >= 0");
+  CHECK(step_ok(rem));
+  CHECK(
+      rem.has("the pigeonhole principle: n + 1 objects, n boxes, at least 2"));
+  CHECK(
+      step_ok(check("There are $10$ socks in $3$ colors, so by pigeonhole at "
+                    "least $4$ have the same color.\n",
+                    h, "n >= 0")));
+  Run five = check(
+      "There are $10$ socks in $3$ colors, so by pigeonhole at least $5$ "
+      "have the same color.\n",
+      h, "n >= 0");
+  CHECK_EQ(five.o.verdict, std::string("wrong_answer"));
+  CHECK(five.has("the pigeonhole principle does not give this"));
+  CHECK_EQ(check("By pigeonhole, $n$ numbers in $n$ boxes: two share a box.\n",
+                 h, "n >= 0")
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK(
+      step_ok(check("Avem $n + 1$ numere si $n$ resturi posibile, deci din "
+                    "principiul cutiei doua au acelasi rest.\n",
+                    h, "n >= 0")));
+  // m from the facts: kn + 1 objects in n boxes give k + 1 in one box.
+  CHECK(
+      step_ok(check("By pigeonhole, $k n + 1$ balls in $n$ boxes put at least "
+                    "$k + 1$ in one box.\n",
+                    {"n >= 1", "k >= 1", "n in NN", "k in NN"}, "n >= 0")));
+}
 
-  // Not congruent, disjunctions of congruences, equations modulo a
-  // variable (4b, 4n).
-  void test_nt_more() {
-    auto nt = [](const char* text, std::vector<std::string> hyps,
-                 const char* goal) {
-      return spec_run(text, make_spec(std::move(hyps), goal, true));
-    };
-    CHECK_EQ(
-        nt("Then $n^2 ≢ 2 (mod 3)$.\n", {}, "n^2 nequiv 2 (mod 3)").o.verdict,
-        std::string("halmos"));
-    CHECK_EQ(
-        nt("Then $n^2 ≢ 1 (mod 3)$.\n", {}, "n^2 nequiv 1 (mod 3)").o.verdict,
-        std::string("wrong_answer"));
-    // Every residue satisfies one alternative.
-    CHECK(nt("Then $n^2 ≡ 0 (mod 4)$ or $n^2 ≡ 1 (mod 4)$.\n", {}, "n = n")
-              .has("\"tactic\":\"residues\""));
-    Run two = nt("Then $n^2 ≡ 0 (mod 4)$ or $n^2 ≡ 2 (mod 4)$.\n", {}, "n = n");
-    CHECK_EQ(two.o.verdict, std::string("wrong_answer"));
-    CHECK(two.has("\"n\":\"1\""));
-    // "$0$ or $1$" in words is not a disjunction of relations; the residue
-    // argument goes through.
-    CHECK_EQ(
-        nt("Squares are $0$ or $1$ modulo $4$, so $x^2 + y^2 ≢ 3 (mod 4)$, a "
-           "contradiction.\n",
-           {"x^2 + y^2 = 3"}, "0 = 1")
-            .o.verdict,
-        std::string("halmos"));
-    // Factor pairs: the divisors of 6, the ones a < b leaves.
-    ProofSpec pairs =
-        make_spec({"a b = 6", "a > 0", "b > 0", "a < b"}, "", true);
-    pairs.goal = "";
-    pairs.find = {"a", "b"};
-    Run fp = spec_run(
-        "Since $a b = 6$, $a | 6$, so $a = 1$ or $a = 2$.\n"
-        "Case 1: $a = 1$. Then $b = 6$.\n"
-        "Case 2: $a = 2$. Then $b = 3$.\n",
-        pairs);
-    CHECK_EQ(fp.o.verdict, std::string("halmos"));
-    CHECK(fp.has("\"answer\":\"a = 1, b = 6 or a = 2, b = 3\""));
-    CHECK_EQ(spec_run("Since $a b = 6$, $a | 6$, so $a = 1$.\nThen $b = 6$.\n",
-                      pairs)
-                 .o.verdict,
-             std::string("wrong_answer"));
-    // The goal through a definition: d = 1 with d = gcd(n, n + 1).
-    CHECK_EQ(nt("Let $d = gcd(n, n + 1)$. Then $d | n$ and $d | n + 1$, so "
-                "$d | 1$. Since $d >= 0$, $d = 1$.\n",
-                {"n >= 1"}, "gcd(n, n + 1) = 1")
-                 .o.verdict,
-             std::string("halmos"));
-    // An equation holds modulo anything: a b = 6 gives a | 6.
-    CHECK_EQ(nt("Since $a b = 6$, $a | 6$.\n", {"a b = 6"}, "a | 6").o.verdict,
-             std::string("halmos"));
-  }
+// Polynomial divisibility over the rationals; strong induction with
+// several base cases on one line.
+void test_poly_strong() {
+  CHECK_EQ(
+      check("Since $1^3 - 1 = 0$, $x - 1 | x^3 - 1$.\n", {}, "x - 1 | x^3 - 1")
+          .o.verdict,
+      std::string("halmos"));
+  CHECK_EQ(check("Then $2 x + 1 | 4 x^2 - 1$.\n", {}, "2 x + 1 | 4 x^2 - 1")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(check("Then $x - 2 | x^3 - 1$.\n", {}, "x - 2 | x^3 - 1").o.verdict,
+           std::string("wrong_answer"));
+  ProofSpec p = make_spec({"p(1) = 0"}, "x - 1 | p(x)");
+  p.functions = {"p"};
+  CHECK(spec_run("Since $p(1) = 0$, $x - 1 | p(x)$.\n", p)
+            .has("the factor theorem"));
+  // a_(k+2) from a_(k+1) and a_k: two base cases, shown on one line.
+  ProofSpec rec =
+      make_spec({"a_1 = 1", "a_2 = 3", "a_(m+2) = 3 a_(m+1) - 2 a_m", "n >= 1",
+                 "n in NN"},
+                "a_n = 2^n - 1");
+  rec.functions = {"a"};
+  rec.forall = {"m"};
+  const char* step =
+      "Inductive step: assume $a_k = 2^k - 1$ and $a_(k+1) = 2^(k+1) - 1$.\n"
+      "Then $a_(k+2) = 3 a_(k+1) - 2 a_k = 3(2^(k+1) - 1) - 2(2^k - 1) = "
+      "2^(k+2) - 1$.\n";
+  CHECK_EQ(spec_run(std::string("We prove $a_n = 2^n - 1$ by strong induction "
+                                "on $n$.\nBase cases: $a_1 = 1 = 2^1 - 1$ and "
+                                "$a_2 = 3 = 2^2 - 1$.\n") +
+                        step,
+                    rec)
+               .o.verdict,
+           std::string("halmos"));
+  Run one = spec_run(std::string("We prove $a_n = 2^n - 1$ by strong induction "
+                                 "on $n$.\nBase case: $a_1 = 1 = 2^1 - 1$.\n") +
+                         step,
+                     rec);
+  CHECK(one.has("needs the base case n = 2"));
+}
 
-  // The binomial theorem with a symbolic n (4t).
-  void test_binomial() {
-    struct Case {
-      std::vector<std::string> hyps;
-      const char* text;
-      const char* goal;
-    };
+// Not congruent, disjunctions of congruences, equations modulo a
+// variable (4b, 4n).
+void test_nt_more() {
+  auto nt = [](const char* text, std::vector<std::string> hyps,
+               const char* goal) {
+    return spec_run(text, make_spec(std::move(hyps), goal, true));
+  };
+  CHECK_EQ(
+      nt("Then $n^2 ≢ 2 (mod 3)$.\n", {}, "n^2 nequiv 2 (mod 3)").o.verdict,
+      std::string("halmos"));
+  CHECK_EQ(
+      nt("Then $n^2 ≢ 1 (mod 3)$.\n", {}, "n^2 nequiv 1 (mod 3)").o.verdict,
+      std::string("wrong_answer"));
+  // Every residue satisfies one alternative.
+  CHECK(nt("Then $n^2 ≡ 0 (mod 4)$ or $n^2 ≡ 1 (mod 4)$.\n", {}, "n = n")
+            .has("\"tactic\":\"residues\""));
+  Run two = nt("Then $n^2 ≡ 0 (mod 4)$ or $n^2 ≡ 2 (mod 4)$.\n", {}, "n = n");
+  CHECK_EQ(two.o.verdict, std::string("wrong_answer"));
+  CHECK(two.has("\"n\":\"1\""));
+  // "$0$ or $1$" in words is not a disjunction of relations; the residue
+  // argument goes through.
+  CHECK_EQ(
+      nt("Squares are $0$ or $1$ modulo $4$, so $x^2 + y^2 ≢ 3 (mod 4)$, a "
+         "contradiction.\n",
+         {"x^2 + y^2 = 3"}, "0 = 1")
+          .o.verdict,
+      std::string("halmos"));
+  // Factor pairs: the divisors of 6, the ones a < b leaves.
+  ProofSpec pairs = make_spec({"a b = 6", "a > 0", "b > 0", "a < b"}, "", true);
+  pairs.goal = "";
+  pairs.find = {"a", "b"};
+  Run fp = spec_run(
+      "Since $a b = 6$, $a | 6$, so $a = 1$ or $a = 2$.\n"
+      "Case 1: $a = 1$. Then $b = 6$.\n"
+      "Case 2: $a = 2$. Then $b = 3$.\n",
+      pairs);
+  CHECK_EQ(fp.o.verdict, std::string("halmos"));
+  CHECK(fp.has("\"answer\":\"a = 1, b = 6 or a = 2, b = 3\""));
+  CHECK_EQ(
+      spec_run("Since $a b = 6$, $a | 6$, so $a = 1$.\nThen $b = 6$.\n", pairs)
+          .o.verdict,
+      std::string("wrong_answer"));
+  // The goal through a definition: d = 1 with d = gcd(n, n + 1).
+  CHECK_EQ(nt("Let $d = gcd(n, n + 1)$. Then $d | n$ and $d | n + 1$, so "
+              "$d | 1$. Since $d >= 0$, $d = 1$.\n",
+              {"n >= 1"}, "gcd(n, n + 1) = 1")
+               .o.verdict,
+           std::string("halmos"));
+  // An equation holds modulo anything: a b = 6 gives a | 6.
+  CHECK_EQ(nt("Since $a b = 6$, $a | 6$.\n", {"a b = 6"}, "a | 6").o.verdict,
+           std::string("halmos"));
+}
 
-    const Case good[] = {
-        {{"n in NN"},
-         "sum_(k=0)^n binom(n, k) = (1 + 1)^n = 2^n",
-         "sum_(k=0)^n binom(n, k) = 2^n"},
-        {{"n in NN"},
-         "sum_(k=0)^n binom(n, k) 2^k = 3^n",
-         "sum_(k=0)^n binom(n, k) 2^k = 3^n"},
-        {{"n in NN"},
-         "sum_(k=0)^n binom(n, k) x^k y^(n-k) = (x + y)^n",
-         "sum_(k=0)^n binom(n, k) x^k y^(n-k) = (x + y)^n"},
-        {{"n >= 1"},
-         "sum_(k=0)^n (-1)^k binom(n, k) = (1 - 1)^n = 0",
-         "sum_(k=0)^n (-1)^k binom(n, k) = 0"},
-    };
-    for (const Case& c : good) {
-      Run r = check(std::string("By the binomial theorem, $") + c.text + "$.\n",
-                    c.hyps, c.goal);
-      if (r.o.verdict != "halmos") {
-        fprintf(stderr, "binomial sum not verified: %s\n", c.text);
-        CHECK(false);
-      }
+// The binomial theorem with a symbolic n (4t).
+void test_binomial() {
+  struct Case {
+    std::vector<std::string> hyps;
+    const char* text;
+    const char* goal;
+  };
+
+  const Case good[] = {
+      {{"n in NN"},
+       "sum_(k=0)^n binom(n, k) = (1 + 1)^n = 2^n",
+       "sum_(k=0)^n binom(n, k) = 2^n"},
+      {{"n in NN"},
+       "sum_(k=0)^n binom(n, k) 2^k = 3^n",
+       "sum_(k=0)^n binom(n, k) 2^k = 3^n"},
+      {{"n in NN"},
+       "sum_(k=0)^n binom(n, k) x^k y^(n-k) = (x + y)^n",
+       "sum_(k=0)^n binom(n, k) x^k y^(n-k) = (x + y)^n"},
+      {{"n >= 1"},
+       "sum_(k=0)^n (-1)^k binom(n, k) = (1 - 1)^n = 0",
+       "sum_(k=0)^n (-1)^k binom(n, k) = 0"},
+  };
+  for (const Case& c : good) {
+    Run r = check(std::string("By the binomial theorem, $") + c.text + "$.\n",
+                  c.hyps, c.goal);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "binomial sum not verified: %s\n", c.text);
+      CHECK(false);
     }
-    // 0^0 = 1: the alternating sum is 1 at n = 0.
-    Run zero = check("Then $sum_(k=0)^n (-1)^k binom(n, k) = 0$.\n",
-                     {"n in NN"}, "sum_(k=0)^n (-1)^k binom(n, k) = 0");
-    CHECK_EQ(zero.o.verdict, std::string("wrong_answer"));
-    CHECK(zero.has("\"n\":\"0\""));
-    CHECK_EQ(check("Then $sum_(k=0)^n binom(n, k) = 3^n$.\n", {"n in NN"},
-                   "sum_(k=0)^n binom(n, k) = 3^n")
-                 .o.verdict,
-             std::string("wrong_answer"));
   }
+  // 0^0 = 1: the alternating sum is 1 at n = 0.
+  Run zero = check("Then $sum_(k=0)^n (-1)^k binom(n, k) = 0$.\n", {"n in NN"},
+                   "sum_(k=0)^n (-1)^k binom(n, k) = 0");
+  CHECK_EQ(zero.o.verdict, std::string("wrong_answer"));
+  CHECK(zero.has("\"n\":\"0\""));
+  CHECK_EQ(check("Then $sum_(k=0)^n binom(n, k) = 3^n$.\n", {"n in NN"},
+                 "sum_(k=0)^n binom(n, k) = 3^n")
+               .o.verdict,
+           std::string("wrong_answer"));
+}
 
-  // gcd and lcm: divisibility facts, Euclid's algorithm (4s).
-  void test_gcd() {
-    auto nt = [](const char* text, const char* goal) {
-      return spec_run(text, make_spec({}, goal, true));
-    };
-    // The classic: a common divisor of n and n + 1 divides 1.
-    Run classic = spec_run(
-        "Let $d = gcd(n, n + 1)$. Then $d | n$ and $d | n + 1$, so $d | 1$.\n"
-        "Since $d >= 0$, $gcd(n, n + 1) = d = 1$.\n",
-        make_spec({"n >= 1"}, "gcd(n, n + 1) = 1", true));
-    CHECK_EQ(classic.o.verdict, std::string("halmos"));
-    const char* good[] = {
-        "gcd(a, b) = gcd(a - b, b)",
-        "gcd(n, n + 1) = 1",
-        "gcd(2 n + 1, n) = 1",
-        "gcd(n, n + 2) = gcd(n, 2)",
-    };
-    for (const char* g : good) {
-      Run r = nt((std::string("Then $") + g + "$.\n").c_str(), g);
-      if (r.o.verdict != "halmos") {
-        fprintf(stderr, "gcd identity not verified: %s\n", g);
-        CHECK(false);
-      }
+// gcd and lcm: divisibility facts, Euclid's algorithm (4s).
+void test_gcd() {
+  auto nt = [](const char* text, const char* goal) {
+    return spec_run(text, make_spec({}, goal, true));
+  };
+  // The classic: a common divisor of n and n + 1 divides 1.
+  Run classic = spec_run(
+      "Let $d = gcd(n, n + 1)$. Then $d | n$ and $d | n + 1$, so $d | 1$.\n"
+      "Since $d >= 0$, $gcd(n, n + 1) = d = 1$.\n",
+      make_spec({"n >= 1"}, "gcd(n, n + 1) = 1", true));
+  CHECK_EQ(classic.o.verdict, std::string("halmos"));
+  const char* good[] = {
+      "gcd(a, b) = gcd(a - b, b)",
+      "gcd(n, n + 1) = 1",
+      "gcd(2 n + 1, n) = 1",
+      "gcd(n, n + 2) = gcd(n, 2)",
+  };
+  for (const char* g : good) {
+    Run r = nt((std::string("Then $") + g + "$.\n").c_str(), g);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "gcd identity not verified: %s\n", g);
+      CHECK(false);
     }
-    CHECK_EQ(
-        nt("Then $a | lcm(a, b)$ and $lcm(a, b) >= 0$.\n", "lcm(a, b) >= 0")
-            .o.verdict,
-        std::string("halmos"));
-    // False: gcd(0, 2) = 2.
-    Run bad = nt("Then $gcd(n, n + 2) = 1$.\n", "gcd(n, n + 2) = 1");
-    CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
   }
+  CHECK_EQ(nt("Then $a | lcm(a, b)$ and $lcm(a, b) >= 0$.\n", "lcm(a, b) >= 0")
+               .o.verdict,
+           std::string("halmos"));
+  // False: gcd(0, 2) = 2.
+  Run bad = nt("Then $gcd(n, n + 2) = 1$.\n", "gcd(n, n + 2) = 1");
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+}
 
-  // Minimum and maximum: the bound and its point of equality (4r).
-  void test_extremum() {
-    ProofSpec m;
-    m.minimize = "x^2 - 2 x + 3";
-    Run full = spec_run(
-        "Then $x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2$, with equality for $x = 1$.\n",
-        m);
-    CHECK_EQ(full.o.verdict, std::string("halmos"));
-    CHECK(full.has("\"answer\":\"minimum 2\""));
-    CHECK(full.has("\"attained\":true"));
-    // The bound without its point: a rule takes 2 points.
-    Run bound = spec_run("Then $x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2$.\n", m);
-    CHECK_EQ(bound.o.verdict, std::string("partial"));
-    CHECK_EQ(bound.o.score, 5);
-    CHECK(bound.has("\"kind\":\"attainment\""));
-    // A point where the value is not reached, and a false bound.
-    CHECK_EQ(spec_run("Then $x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2$, with equality "
-                      "for $x = 2$.\n",
-                      m)
-                 .o.verdict,
-             std::string("wrong_answer"));
-    CHECK_EQ(
-        spec_run("Then $x^2 - 2x + 3 >= 3$, with equality for $x = 0$.\n", m)
-            .o.verdict,
-        std::string("wrong_answer"));
-    // A maximum under a condition; a minimum by AM-GM.
-    ProofSpec xy;
-    xy.maximize = "x y";
-    xy.hypotheses = {"x + y = 2"};
-    CHECK_EQ(spec_run("Then $x y <= ((x + y)/2)^2 = 1$, with equality when "
-                      "$x = y = 1$.\n",
-                      xy)
-                 .o.verdict,
-             std::string("halmos"));
-    ProofSpec ab;
-    ab.minimize = "a/b + b/a";
-    ab.hypotheses = {"a > 0", "b > 0"};
-    CHECK_EQ(spec_run("By AM-GM, $a/b + b/a >= 2$, with equality for "
-                      "$a = b = 1$.\n",
-                      ab)
-                 .o.verdict,
-             std::string("halmos"));
-    // A point outside the conditions.
-    CHECK_EQ(spec_run("By AM-GM, $a/b + b/a >= 2$, with equality for "
-                      "$a = b = -1$.\n",
-                      ab)
-                 .o.verdict,
-             std::string("wrong_answer"));
-    // Statements.
-    CHECK_EQ(
-        inferred_spec("Let $x, y$ be real numbers with $x + y = 2$. Find "
-                      "the maximum value of $x y$."),
-        std::string("{\"maximize\":\"x y\",\"goal\":\"\",\"hypotheses\":[\"x "
-                    "+ y = 2\"],\"domain\":\"real\"}"));
-    CHECK_EQ(
-        inferred_spec("Determinati valoarea minima a expresiei $x^2 + 4$."),
-        std::string("{\"minimize\":\"x^2 + 4\",\"goal\":\"\",\"hypotheses\":"
-                    "[],\"domain\":\"real\"}"));
-  }
+// Minimum and maximum: the bound and its point of equality (4r).
+void test_extremum() {
+  ProofSpec m;
+  m.minimize = "x^2 - 2 x + 3";
+  Run full = spec_run(
+      "Then $x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2$, with equality for $x = 1$.\n",
+      m);
+  CHECK_EQ(full.o.verdict, std::string("halmos"));
+  CHECK(full.has("\"answer\":\"minimum 2\""));
+  CHECK(full.has("\"attained\":true"));
+  // The bound without its point: a rule takes 2 points.
+  Run bound = spec_run("Then $x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2$.\n", m);
+  CHECK_EQ(bound.o.verdict, std::string("partial"));
+  CHECK_EQ(bound.o.score, 5);
+  CHECK(bound.has("\"kind\":\"attainment\""));
+  // A point where the value is not reached, and a false bound.
+  CHECK_EQ(spec_run("Then $x^2 - 2x + 3 = (x - 1)^2 + 2 >= 2$, with equality "
+                    "for $x = 2$.\n",
+                    m)
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK_EQ(spec_run("Then $x^2 - 2x + 3 >= 3$, with equality for $x = 0$.\n", m)
+               .o.verdict,
+           std::string("wrong_answer"));
+  // A maximum under a condition; a minimum by AM-GM.
+  ProofSpec xy;
+  xy.maximize = "x y";
+  xy.hypotheses = {"x + y = 2"};
+  CHECK_EQ(spec_run("Then $x y <= ((x + y)/2)^2 = 1$, with equality when "
+                    "$x = y = 1$.\n",
+                    xy)
+               .o.verdict,
+           std::string("halmos"));
+  ProofSpec ab;
+  ab.minimize = "a/b + b/a";
+  ab.hypotheses = {"a > 0", "b > 0"};
+  CHECK_EQ(spec_run("By AM-GM, $a/b + b/a >= 2$, with equality for "
+                    "$a = b = 1$.\n",
+                    ab)
+               .o.verdict,
+           std::string("halmos"));
+  // A point outside the conditions.
+  CHECK_EQ(spec_run("By AM-GM, $a/b + b/a >= 2$, with equality for "
+                    "$a = b = -1$.\n",
+                    ab)
+               .o.verdict,
+           std::string("wrong_answer"));
+  // Statements.
+  CHECK_EQ(
+      inferred_spec("Let $x, y$ be real numbers with $x + y = 2$. Find "
+                    "the maximum value of $x y$."),
+      std::string("{\"maximize\":\"x y\",\"goal\":\"\",\"hypotheses\":[\"x "
+                  "+ y = 2\"],\"domain\":\"real\"}"));
+  CHECK_EQ(inferred_spec("Determinati valoarea minima a expresiei $x^2 + 4$."),
+           std::string("{\"minimize\":\"x^2 + 4\",\"goal\":\"\",\"hypotheses\":"
+                       "[],\"domain\":\"real\"}"));
+}
 
-  // Divisors of a number; constant facts modulo a variable (4p).
-  void test_divisors() {
-    auto nt = [](const char* text, std::vector<std::string> hyps,
-                 const char* goal) {
-      ProofSpec s = make_spec(std::move(hyps), goal, true);
-      return spec_run(text, s);
-    };
-    CHECK_EQ(
-        nt("So $n + 1 = -2$ or $n + 1 = -1$ or $n + 1 = 1$ or $n + 1 = 2$.\n"
-           "Hence $n = -3$ or $n = -2$ or $n = 0$ or $n = 1$.\n",
-           {"n + 1 | 2"}, "n = -3 or n = -2 or n = 0 or n = 1")
-            .o.verdict,
+// Divisors of a number; constant facts modulo a variable (4p).
+void test_divisors() {
+  auto nt = [](const char* text, std::vector<std::string> hyps,
+               const char* goal) {
+    ProofSpec s = make_spec(std::move(hyps), goal, true);
+    return spec_run(text, s);
+  };
+  CHECK_EQ(nt("So $n + 1 = -2$ or $n + 1 = -1$ or $n + 1 = 1$ or $n + 1 = 2$.\n"
+              "Hence $n = -3$ or $n = -2$ or $n = 0$ or $n = 1$.\n",
+              {"n + 1 | 2"}, "n = -3 or n = -2 or n = 0 or n = 1")
+               .o.verdict,
+           std::string("halmos"));
+  Run half = nt("So $n + 1 = 1$ or $n + 1 = 2$.\n", {"n + 1 | 2"},
+                "n + 1 = 1 or n + 1 = 2");
+  CHECK_EQ(half.o.verdict, std::string("wrong_answer"));
+  CHECK(half.has("\"n\":\"-2\""));
+  CHECK_EQ(nt("So $n + 1 | 4$.\n", {"n + 1 | 2"}, "n + 1 | 4").o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(nt("So $n + 1 | 1$.\n", {"n + 1 | 2"}, "n + 1 | 1").o.verdict,
+           std::string("wrong_answer"));
+  CHECK_EQ(nt("So $n | 3$.\n", {"n | n^2 + 3"}, "n | 3").o.verdict,
+           std::string("halmos"));
+  // The whole "find all".
+  ProofSpec find;
+  find.find = {"n"};
+  find.hypotheses = {"(n + 1) | (n^2 + 1)"};
+  find.integers = true;
+  CHECK_EQ(spec_run("Since $n^2 + 1 = (n + 1)(n - 1) + 2$, $n + 1 | 2$.\n"
+                    "So $n + 1 = -2$ or $n + 1 = -1$ or $n + 1 = 1$ or "
+                    "$n + 1 = 2$.\n"
+                    "Hence $n = -3$ or $n = -2$ or $n = 0$ or $n = 1$.\n",
+                    find)
+               .o.verdict,
+           std::string("halmos"));
+}
+
+void test_find_all() {
+  auto find = [](std::vector<std::string> hyps) {
+    ProofSpec s;
+    s.find = {"x"};
+    s.hypotheses = std::move(hyps);
+    return s;
+  };
+  const char* both = "Then $(x - 2)(x - 3) = 0$, so $x = 2$ or $x = 3$.\n";
+  Run ok = spec_run(both, find({"x^2 - 5 x + 6 = 0"}));
+  CHECK_EQ(ok.o.verdict, std::string("halmos"));
+  CHECK(ok.has("\"answer\":\"x = 2 or x = 3\""));
+  CHECK(ok.has("\"answers_checked\":true"));
+  // A value that is not a solution.
+  Run extra = spec_run(
+      "Then $(x - 2)(x - 3) = 0$, so $x = 2$ or $x = 3$ or "
+      "$x = 4$.\n",
+      find({"x^2 - 5 x + 6 = 0"}));
+  CHECK_EQ(extra.o.verdict, std::string("wrong_answer"));
+  CHECK(extra.has("x = 4 does not satisfy"));
+  // A condition the values must meet.
+  CHECK_EQ(spec_run("Since $x^2 = 2$, $x = sqrt(2)$ or $x = -sqrt(2)$.\n",
+                    find({"x^2 = 2", "x > 0"}))
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK_EQ(
+      spec_run("Then $x = sqrt(2)$.\n", find({"x^2 = 2", "x > 0"})).o.verdict,
+      std::string("halmos"));
+  // A missing value: the answer does not follow.
+  CHECK(!spec_run("Then $(x - 2)(x - 3) = 0$, so $x = 2$.\n",
+                  find({"x^2 - 5 x + 6 = 0"}))
+             .has("\"verdict\":\"halmos\""));
+  // No answer stated.
+  CHECK(spec_run("The answer is 2 and 3.\n", find({"x^2 - 5 x + 6 = 0"}))
+            .o.review);
+  // Exponential equations.
+  CHECK_EQ(spec_run("Then $x = 3$.\n", find({"2^x = 8"})).o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("Then $x = 4$.\n", find({"2^x = 8"})).o.verdict,
+           std::string("wrong_answer"));
+  // Systems: one value per unknown, checked together.
+  ProofSpec sys;
+  sys.find = {"x", "y"};
+  sys.hypotheses = {"x + y = 2", "x - y = 0"};
+  Run solved =
+      spec_run("Adding, $2x = 2$, so $x = 1$. Then $y = 2 - x = 1$.\n", sys);
+  CHECK_EQ(solved.o.verdict, std::string("halmos"));
+  CHECK(solved.has("\"answer\":\"x = 1, y = 1\""));
+  CHECK_EQ(spec_run("Then $x = y = 1$.\n", sys).o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("Then $x = 1$ and $y = 2$.\n", sys).o.verdict,
+           std::string("wrong_answer"));
+  CHECK(spec_run("Then $x = 1$.\n", sys).o.review);
+  // Several solutions, one per case.
+  ProofSpec two;
+  two.find = {"x", "y"};
+  two.hypotheses = {"x + y = 5", "x y = 6"};
+  const char* derive =
+      "Then $y = 5 - x$, so $x(5 - x) = 6$, so $(x - 2)(x - 3) = 0$, so "
+      "$x = 2$ or $x = 3$.\n";
+  Run pairs = spec_run(std::string(derive) +
+                           "Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
+                           "Case 2: $x = 3$. Then $y = 5 - x = 2$.\n",
+                       two);
+  CHECK_EQ(pairs.o.verdict, std::string("halmos"));
+  CHECK(pairs.has("\"answer\":\"x = 2, y = 3 or x = 3, y = 2\""));
+  CHECK_EQ(
+      spec_run(std::string(derive) + "Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
+                                     "Case 2: $x = 3$. Then $y = 5 - x = 4$.\n",
+               two)
+          .o.verdict,
+      std::string("wrong_answer"));
+  // Cases that do not follow from anything do not settle the answer.
+  CHECK(!spec_run("Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
+                  "Case 2: $x = 3$. Then $y = 5 - x = 2$.\n",
+                  two)
+             .has("\"verdict\":\"halmos\""));
+  CHECK_EQ(spec_run("Case 1: $x >= 0$. Then $x = abs(x) = 2$.\n"
+                    "Case 2: $x < 0$. Then $x = -abs(x) = -2$.\n",
+                    find({"abs(x) = 2"}))
+               .o.verdict,
+           std::string("halmos"));
+  // Trigonometric equations on an interval: exactly the solutions there.
+  ProofSpec half = find({"sin x = 1/2", "0 <= x", "x < 2 pi"});
+  Run tr = spec_run(
+      "Since $sin x = 1/2$ and $0 <= x < 2 pi$, $x = pi/6$ or $x = 5 pi/6$.\n",
+      half);
+  CHECK_EQ(tr.o.verdict, std::string("halmos"));
+  CHECK(tr.has("\"answer\":\"x = pi/6 or x = 5*pi/6\""));
+  CHECK_EQ(spec_run("Since $sin x = 1/2$, $x = pi/6$ or $x = 5 pi/6$ or "
+                    "$x = 7 pi/6$.\n",
+                    half)
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK(spec_run("Since $sin x = 1/2$, $x = pi/6$.\n", half).o.review);
+  CHECK_EQ(spec_run("Then $x = pi/4$ or $x = 5 pi/4$.\n",
+                    find({"tan x = 1", "0 <= x", "x < 2 pi"}))
+               .o.verdict,
+           std::string("halmos"));
+  // All solutions: families x = c + p k with k a declared integer.
+  ProofSpec all_half = find({"sin x = 1/2"});
+  Run fam = spec_run(
+      "Then $x = pi/6 + 2 k pi$ or $x = 5 pi/6 + 2 k pi$, with $k in ZZ$.\n",
+      all_half);
+  CHECK_EQ(fam.o.verdict, std::string("halmos"));
+  CHECK(fam.has("\"answer\":\"x = pi/6 + 2*k*pi or x = 5*pi/6 + 2*k*pi\""));
+  CHECK(spec_run("Then $x = pi/6 + 2 k pi$, with $k in ZZ$.\n", all_half)
+            .o.review);
+  CHECK_EQ(
+      spec_run("Then $x = pi/6 + k pi$, with $k in ZZ$.\n", all_half).o.verdict,
+      std::string("wrong_answer"));
+  CHECK_EQ(spec_run("Then $x = pi/2 + k pi$ for some integer $k$.\n",
+                    find({"cos x = 0"}))
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("Then $x = pi/4 + k pi$, $k in ZZ$.\n", find({"tan x = 1"}))
+               .o.verdict,
+           std::string("halmos"));
+  // k never declared an integer: not a parameter.
+  CHECK(spec_run("Then $x = pi/4 + k pi$.\n", find({"tan x = 1"})).o.verdict !=
         std::string("halmos"));
-    Run half = nt("So $n + 1 = 1$ or $n + 1 = 2$.\n", {"n + 1 | 2"},
-                  "n + 1 = 1 or n + 1 = 2");
-    CHECK_EQ(half.o.verdict, std::string("wrong_answer"));
-    CHECK(half.has("\"n\":\"-2\""));
-    CHECK_EQ(nt("So $n + 1 | 4$.\n", {"n + 1 | 2"}, "n + 1 | 4").o.verdict,
-             std::string("halmos"));
-    CHECK_EQ(nt("So $n + 1 | 1$.\n", {"n + 1 | 2"}, "n + 1 | 1").o.verdict,
-             std::string("wrong_answer"));
-    CHECK_EQ(nt("So $n | 3$.\n", {"n | n^2 + 3"}, "n | 3").o.verdict,
-             std::string("halmos"));
-    // The whole "find all".
-    ProofSpec find;
-    find.find = {"n"};
-    find.hypotheses = {"(n + 1) | (n^2 + 1)"};
-    find.integers = true;
-    CHECK_EQ(spec_run("Since $n^2 + 1 = (n + 1)(n - 1) + 2$, $n + 1 | 2$.\n"
-                      "So $n + 1 = -2$ or $n + 1 = -1$ or $n + 1 = 1$ or "
-                      "$n + 1 = 2$.\n"
-                      "Hence $n = -3$ or $n = -2$ or $n = 0$ or $n = 1$.\n",
-                      find)
-                 .o.verdict,
-             std::string("halmos"));
-  }
+  // No solution: the proof makes the conditions contradictory.
+  CHECK_EQ(spec_run("Since $x^2 >= 0$, $x^2 + 1 >= 1 > 0$, a contradiction. So "
+                    "the equation has no real solution.\n",
+                    find({"x^2 + 1 = 0"}))
+               .o.verdict,
+           std::string("halmos"));
+  Run none =
+      spec_run("The equation has no real solution.\n", find({"x^2 - 1 = 0"}));
+  CHECK_EQ(none.o.verdict, std::string("wrong_answer"));
+  CHECK(none.has("\"x\":\"1\""));
+  CHECK_EQ(
+      spec_run("The equation has no real solution.\n", find({"x^2 + 1 = 0"}))
+          .o.verdict,
+      std::string("unproven_goal"));
+  // Statements.
+  CHECK_EQ(inferred_spec("Find all real numbers $x$ such that "
+                         "$x^2 - 5x + 6 = 0$."),
+           std::string("{\"find\":[\"x\"],\"goal\":\"\",\"hypotheses\":[\"x^2 "
+                       "- 5x + 6 = 0\"],\"domain\":\"real\"}"));
+  CHECK_EQ(inferred_spec("Rezolvati ecuatia $3^(x+1) = 27$."),
+           std::string("{\"find\":[\"x\"],\"goal\":\"\",\"hypotheses\":[\"3^("
+                       "x+1) = 27\"],\"domain\":\"real\"}"));
+  CHECK(inferred_spec("Find all functions $f: RR -> RR$ with $f(x) = x$.")
+            .rfind("no:", 0) == 0);
+}
 
-  void test_find_all() {
-    auto find = [](std::vector<std::string> hyps) {
-      ProofSpec s;
-      s.find = {"x"};
-      s.hypotheses = std::move(hyps);
-      return s;
-    };
-    const char* both = "Then $(x - 2)(x - 3) = 0$, so $x = 2$ or $x = 3$.\n";
-    Run ok = spec_run(both, find({"x^2 - 5 x + 6 = 0"}));
-    CHECK_EQ(ok.o.verdict, std::string("halmos"));
-    CHECK(ok.has("\"answer\":\"x = 2 or x = 3\""));
-    CHECK(ok.has("\"answers_checked\":true"));
-    // A value that is not a solution.
-    Run extra = spec_run(
-        "Then $(x - 2)(x - 3) = 0$, so $x = 2$ or $x = 3$ or "
-        "$x = 4$.\n",
-        find({"x^2 - 5 x + 6 = 0"}));
-    CHECK_EQ(extra.o.verdict, std::string("wrong_answer"));
-    CHECK(extra.has("x = 4 does not satisfy"));
-    // A condition the values must meet.
-    CHECK_EQ(spec_run("Since $x^2 = 2$, $x = sqrt(2)$ or $x = -sqrt(2)$.\n",
-                      find({"x^2 = 2", "x > 0"}))
-                 .o.verdict,
-             std::string("wrong_answer"));
-    CHECK_EQ(
-        spec_run("Then $x = sqrt(2)$.\n", find({"x^2 = 2", "x > 0"})).o.verdict,
-        std::string("halmos"));
-    // A missing value: the answer does not follow.
-    CHECK(!spec_run("Then $(x - 2)(x - 3) = 0$, so $x = 2$.\n",
-                    find({"x^2 - 5 x + 6 = 0"}))
-               .has("\"verdict\":\"halmos\""));
-    // No answer stated.
-    CHECK(spec_run("The answer is 2 and 3.\n", find({"x^2 - 5 x + 6 = 0"}))
-              .o.review);
-    // Exponential equations.
-    CHECK_EQ(spec_run("Then $x = 3$.\n", find({"2^x = 8"})).o.verdict,
-             std::string("halmos"));
-    CHECK_EQ(spec_run("Then $x = 4$.\n", find({"2^x = 8"})).o.verdict,
-             std::string("wrong_answer"));
-    // Systems: one value per unknown, checked together.
-    ProofSpec sys;
-    sys.find = {"x", "y"};
-    sys.hypotheses = {"x + y = 2", "x - y = 0"};
-    Run solved =
-        spec_run("Adding, $2x = 2$, so $x = 1$. Then $y = 2 - x = 1$.\n", sys);
-    CHECK_EQ(solved.o.verdict, std::string("halmos"));
-    CHECK(solved.has("\"answer\":\"x = 1, y = 1\""));
-    CHECK_EQ(spec_run("Then $x = y = 1$.\n", sys).o.verdict,
-             std::string("halmos"));
-    CHECK_EQ(spec_run("Then $x = 1$ and $y = 2$.\n", sys).o.verdict,
-             std::string("wrong_answer"));
-    CHECK(spec_run("Then $x = 1$.\n", sys).o.review);
-    // Several solutions, one per case.
-    ProofSpec two;
-    two.find = {"x", "y"};
-    two.hypotheses = {"x + y = 5", "x y = 6"};
-    const char* derive =
-        "Then $y = 5 - x$, so $x(5 - x) = 6$, so $(x - 2)(x - 3) = 0$, so "
-        "$x = 2$ or $x = 3$.\n";
-    Run pairs = spec_run(std::string(derive) +
-                             "Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
-                             "Case 2: $x = 3$. Then $y = 5 - x = 2$.\n",
-                         two);
-    CHECK_EQ(pairs.o.verdict, std::string("halmos"));
-    CHECK(pairs.has("\"answer\":\"x = 2, y = 3 or x = 3, y = 2\""));
-    CHECK_EQ(spec_run(std::string(derive) +
-                          "Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
-                          "Case 2: $x = 3$. Then $y = 5 - x = 4$.\n",
-                      two)
-                 .o.verdict,
-             std::string("wrong_answer"));
-    // Cases that do not follow from anything do not settle the answer.
-    CHECK(!spec_run("Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
-                    "Case 2: $x = 3$. Then $y = 5 - x = 2$.\n",
-                    two)
-               .has("\"verdict\":\"halmos\""));
-    CHECK_EQ(spec_run("Case 1: $x >= 0$. Then $x = abs(x) = 2$.\n"
-                      "Case 2: $x < 0$. Then $x = -abs(x) = -2$.\n",
-                      find({"abs(x) = 2"}))
-                 .o.verdict,
-             std::string("halmos"));
-    // Trigonometric equations on an interval: exactly the solutions there.
-    ProofSpec half = find({"sin x = 1/2", "0 <= x", "x < 2 pi"});
-    Run tr = spec_run(
-        "Since $sin x = 1/2$ and $0 <= x < 2 pi$, $x = pi/6$ or $x = 5 pi/6$.\n",
-        half);
-    CHECK_EQ(tr.o.verdict, std::string("halmos"));
-    CHECK(tr.has("\"answer\":\"x = pi/6 or x = 5*pi/6\""));
-    CHECK_EQ(spec_run("Since $sin x = 1/2$, $x = pi/6$ or $x = 5 pi/6$ or "
-                      "$x = 7 pi/6$.\n",
-                      half)
-                 .o.verdict,
-             std::string("wrong_answer"));
-    CHECK(spec_run("Since $sin x = 1/2$, $x = pi/6$.\n", half).o.review);
-    CHECK_EQ(spec_run("Then $x = pi/4$ or $x = 5 pi/4$.\n",
-                      find({"tan x = 1", "0 <= x", "x < 2 pi"}))
-                 .o.verdict,
-             std::string("halmos"));
-    // All solutions: families x = c + p k with k a declared integer.
-    ProofSpec all_half = find({"sin x = 1/2"});
-    Run fam = spec_run(
-        "Then $x = pi/6 + 2 k pi$ or $x = 5 pi/6 + 2 k pi$, with $k in ZZ$.\n",
-        all_half);
-    CHECK_EQ(fam.o.verdict, std::string("halmos"));
-    CHECK(fam.has("\"answer\":\"x = pi/6 + 2*k*pi or x = 5*pi/6 + 2*k*pi\""));
-    CHECK(spec_run("Then $x = pi/6 + 2 k pi$, with $k in ZZ$.\n", all_half)
-              .o.review);
-    CHECK_EQ(spec_run("Then $x = pi/6 + k pi$, with $k in ZZ$.\n", all_half)
-                 .o.verdict,
-             std::string("wrong_answer"));
-    CHECK_EQ(spec_run("Then $x = pi/2 + k pi$ for some integer $k$.\n",
-                      find({"cos x = 0"}))
-                 .o.verdict,
-             std::string("halmos"));
-    CHECK_EQ(
-        spec_run("Then $x = pi/4 + k pi$, $k in ZZ$.\n", find({"tan x = 1"}))
-            .o.verdict,
-        std::string("halmos"));
-    // k never declared an integer: not a parameter.
-    CHECK(
-        spec_run("Then $x = pi/4 + k pi$.\n", find({"tan x = 1"})).o.verdict !=
-        std::string("halmos"));
-    // No solution: the proof makes the conditions contradictory.
-    CHECK_EQ(
-        spec_run("Since $x^2 >= 0$, $x^2 + 1 >= 1 > 0$, a contradiction. So "
-                 "the equation has no real solution.\n",
-                 find({"x^2 + 1 = 0"}))
-            .o.verdict,
-        std::string("halmos"));
-    Run none =
-        spec_run("The equation has no real solution.\n", find({"x^2 - 1 = 0"}));
-    CHECK_EQ(none.o.verdict, std::string("wrong_answer"));
-    CHECK(none.has("\"x\":\"1\""));
-    CHECK_EQ(
-        spec_run("The equation has no real solution.\n", find({"x^2 + 1 = 0"}))
-            .o.verdict,
-        std::string("unproven_goal"));
-    // Statements.
-    CHECK_EQ(
-        inferred_spec("Find all real numbers $x$ such that "
-                      "$x^2 - 5x + 6 = 0$."),
-        std::string("{\"find\":[\"x\"],\"goal\":\"\",\"hypotheses\":[\"x^2 "
-                    "- 5x + 6 = 0\"],\"domain\":\"real\"}"));
-    CHECK_EQ(inferred_spec("Rezolvati ecuatia $3^(x+1) = 27$."),
-             std::string("{\"find\":[\"x\"],\"goal\":\"\",\"hypotheses\":[\"3^("
-                         "x+1) = 27\"],\"domain\":\"real\"}"));
-    CHECK(inferred_spec("Find all functions $f: RR -> RR$ with $f(x) = x$.")
-              .rfind("no:", 0) == 0);
-  }
+void test_symbolic_mod() {
+  const std::vector<std::string> z = {"a in ZZ", "b in ZZ", "m in ZZ",
+                                      "n in ZZ", "k in ZZ"};
+  auto with = [&](std::vector<std::string> more) {
+    std::vector<std::string> h = z;
+    h.insert(h.end(), more.begin(), more.end());
+    return h;
+  };
 
-  void test_symbolic_mod() {
-    const std::vector<std::string> z = {"a in ZZ", "b in ZZ", "m in ZZ",
-                                        "n in ZZ", "k in ZZ"};
-    auto with = [&](std::vector<std::string> more) {
-      std::vector<std::string> h = z;
-      h.insert(h.end(), more.begin(), more.end());
-      return h;
-    };
+  struct Case {
+    std::vector<std::string> hyps;
+    const char* claim;
+    const char* goal;
+  };
 
-    struct Case {
-      std::vector<std::string> hyps;
-      const char* claim;
-      const char* goal;
-    };
-
-    const Case good[] = {
-        {with({}), "(a + m)^2 ≡ a^2 (mod m)", "(a + m)^2 equiv a^2 (mod m)"},
-        {with({"a equiv b (mod m)"}), "a^2 ≡ b^2 (mod m)",
-         "a^2 equiv b^2 (mod m)"},
-        {with({"a equiv b (mod m)", "k >= 0"}), "a^k ≡ b^k (mod m)",
-         "a^k equiv b^k (mod m)"},
-        {with({"a equiv b (mod 2 m)"}), "a ≡ b (mod m)", "a equiv b (mod m)"},
-        {with({"m | a", "m | b"}), "m | a + b", "m | a + b"},
-        {with({}), "n + 1 | n^2 - 1", "n + 1 | n^2 - 1"},
-        {{"a in ZZ", "p in PP"}, "a^p ≡ a (mod p)", "a^p equiv a (mod p)"},
-        {{"a in ZZ", "p in PP", "p !| a"},
-         "a^(p-1) ≡ 1 (mod p)",
-         "a^(p-1) equiv 1 (mod p)"},
-        {{"p in PP", "p > 3"},
-         "2^(p-1) ≡ 1 (mod p)",
-         "2^(p-1) equiv 1 (mod p)"},
-        {{"p in PP"}, "(p-1)! ≡ -1 (mod p)", "(p-1)! equiv -1 (mod p)"},
-        {{"a in ZZ", "p in PP"},
-         "a^(p+1) ≡ a^2 (mod p)",
-         "a^(p+1) equiv a^2 (mod p)"},
-    };
-    for (const Case& c : good) {
-      Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.goal);
-      if (r.o.verdict != "halmos") {
-        fprintf(stderr, "congruence not verified: %s\n", c.claim);
-        CHECK(false);
-      }
+  const Case good[] = {
+      {with({}), "(a + m)^2 ≡ a^2 (mod m)", "(a + m)^2 equiv a^2 (mod m)"},
+      {with({"a equiv b (mod m)"}), "a^2 ≡ b^2 (mod m)",
+       "a^2 equiv b^2 (mod m)"},
+      {with({"a equiv b (mod m)", "k >= 0"}), "a^k ≡ b^k (mod m)",
+       "a^k equiv b^k (mod m)"},
+      {with({"a equiv b (mod 2 m)"}), "a ≡ b (mod m)", "a equiv b (mod m)"},
+      {with({"m | a", "m | b"}), "m | a + b", "m | a + b"},
+      {with({}), "n + 1 | n^2 - 1", "n + 1 | n^2 - 1"},
+      {{"a in ZZ", "p in PP"}, "a^p ≡ a (mod p)", "a^p equiv a (mod p)"},
+      {{"a in ZZ", "p in PP", "p !| a"},
+       "a^(p-1) ≡ 1 (mod p)",
+       "a^(p-1) equiv 1 (mod p)"},
+      {{"p in PP", "p > 3"}, "2^(p-1) ≡ 1 (mod p)", "2^(p-1) equiv 1 (mod p)"},
+      {{"p in PP"}, "(p-1)! ≡ -1 (mod p)", "(p-1)! equiv -1 (mod p)"},
+      {{"a in ZZ", "p in PP"},
+       "a^(p+1) ≡ a^2 (mod p)",
+       "a^(p+1) equiv a^2 (mod p)"},
+  };
+  for (const Case& c : good) {
+    Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.goal);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "congruence not verified: %s\n", c.claim);
+      CHECK(false);
     }
-    const Case wrong[] = {
-        {with({}), "(a + m)^2 ≡ a^2 + 1 (mod m)",
-         "(a + m)^2 equiv a^2 + 1 (mod m)"},
-        {with({"p | a b"}), "p | a", "p | a"},
-        {with({}), "n + 1 | n^2 + 1", "n + 1 | n^2 + 1"},
-        {{"a in ZZ", "p in PP"},
-         "a^p ≡ a + 1 (mod p)",
-         "a^p equiv a + 1 (mod p)"},
-    };
-    for (const Case& c : wrong) {
-      Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.goal);
-      if (r.o.verdict != "wrong_answer") {
-        fprintf(stderr, "false congruence not wrong: %s\n", c.claim);
-        CHECK(false);
-      }
-    }
-    // Not true in general: wrong, with a point.
-    CHECK_EQ(check("Then $a ≡ b (mod 2 m)$.\n", with({"a equiv b (mod m)"}),
-                   "a equiv b (mod 2 m)")
-                 .o.verdict,
-             std::string("wrong_answer"));
-    // Fermat needs p not to divide a: a = p breaks it.
-    CHECK_EQ(check("Then $a^(p-1) ≡ 1 (mod p)$.\n", {"a in ZZ", "p in PP"},
-                   "a^(p-1) equiv 1 (mod p)")
-                 .o.verdict,
-             std::string("wrong_answer"));
-    // The proof cannot make the problem's own variable prime (p = 4, a = 2).
-    CHECK_EQ(check("Let $p$ be a prime. Then $a^p ≡ a (mod p)$.\n",
-                   {"a in ZZ", "p in ZZ", "p >= 2"}, "a^p equiv a (mod p)")
-                 .o.verdict,
-             std::string("wrong_answer"));
-    // A declared prime counts as one; a number is tested.
-    Run fermat = check("By Fermat, $a^p ≡ a (mod p)$.\n",
-                       {"a in ZZ", "p in PP"}, "a^p equiv a (mod p)");
-    CHECK(fermat.has("Fermat's little theorem"));
-    CHECK_EQ(check("Then $7 in PP$.\n", {}, "7 in PP").o.verdict,
-             std::string("halmos"));
   }
-
-  void test_roots() {
-    std::vector<std::string> p2 = {"a > 0", "b > 0"};
-    std::vector<std::string> p3 = {"a > 0", "b > 0", "c > 0"};
-
-    struct Case {
-      std::vector<std::string> hyps;
-      const char* claim;
-    };
-
-    const Case good[] = {
-        {p2, "a + b >= 2 sqrt(a b)"},
-        {p2, "a + 2 b >= 2 sqrt(2 a b)"},
-        {p3, "a + b + c >= 3 root(3, a b c)"},
-        {{"a > 0", "b > 0", "c > 0", "d > 0"},
-         "a + b + c + d >= 4 root(4, a b c d)"},
-        {p2, "sqrt(a b) >= 2 a b/(a + b)"},
-        {{}, "sqrt((a^2 + b^2)/2) >= (a + b)/2"},
-        {p2, "sqrt(a) + sqrt(b) <= sqrt(2(a + b))"},
-        {p2, "sqrt(a) + sqrt(b) >= sqrt(a + b)"},
-        {{}, "sqrt(2) + sqrt(3) < sqrt(10)"},
-        {{"a > 0", "b > 0", "a b = 4"}, "sqrt(a b) = 2"},
-        {{"a > 0", "b > 0", "c > 0", "a b c = 1"}, "root(3, a b c) = 1"},
-    };
-    for (const Case& c : good) {
-      Run r =
-          check(std::string("By AM-GM, $") + c.claim + "$.\n", c.hyps, c.claim);
-      if (r.o.verdict != "halmos") {
-        fprintf(stderr, "root claim not verified: %s\n", c.claim);
-        CHECK(false);
-      }
+  const Case wrong[] = {
+      {with({}), "(a + m)^2 ≡ a^2 + 1 (mod m)",
+       "(a + m)^2 equiv a^2 + 1 (mod m)"},
+      {with({"p | a b"}), "p | a", "p | a"},
+      {with({}), "n + 1 | n^2 + 1", "n + 1 | n^2 + 1"},
+      {{"a in ZZ", "p in PP"},
+       "a^p ≡ a + 1 (mod p)",
+       "a^p equiv a + 1 (mod p)"},
+  };
+  for (const Case& c : wrong) {
+    Run r = check(std::string("Then $") + c.claim + "$.\n", c.hyps, c.goal);
+    if (r.o.verdict != "wrong_answer") {
+      fprintf(stderr, "false congruence not wrong: %s\n", c.claim);
+      CHECK(false);
     }
-    Run amgm = check("By AM-GM, $a + b >= 2 sqrt(a b)$.\n", p2,
-                     "a + b >= 2 sqrt(a b)");
-    CHECK(amgm.has("\"tactic\":\"roots\""));
-    CHECK(amgm.has("(a - b)^2"));
-    Run cube = check("By AM-GM, $a + b + c >= 3 root(3, a b c)$.\n", p3,
-                     "a + b + c >= 3 root(3, a b c)");
-    CHECK(cube.has("a = root(3, a)^3"));
-    // The usual chain: AM-GM, then the constraint.
-    CHECK_EQ(check("By AM-GM, $a + b + c >= 3 root(3, a b c) = 3$.\n",
-                   {"a > 0", "b > 0", "c > 0", "a b c = 1"}, "a + b + c >= 3")
-                 .o.verdict,
-             std::string("halmos"));
-    // False ones are wrong, with a point.
-    Run bad =
-        check("Then $a + b >= 3 sqrt(a b)$.\n", p2, "a + b >= 3 sqrt(a b)");
-    CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
-    CHECK_EQ(check("Then $a + b > 2 sqrt(a b)$.\n", p2, "a + b > 2 sqrt(a b)")
-                 .o.verdict,
-             std::string("wrong_answer"));
-    CHECK(!check("Then $sqrt(a b) = 3$.\n", {"a > 0", "b > 0", "a b = 4"},
-                 "sqrt(a b) = 3")
-               .has("\"status\":\"ok\""));
-    CHECK(!check("Then $sqrt(a b) = -2$.\n", {"a > 0", "b > 0", "a b = 4"},
-                 "sqrt(a b) = -2")
-               .has("\"status\":\"ok\""));
-    // Signs are needed: without a, b > 0 AM-GM is false (a = 0, b = -1).
-    CHECK_EQ(
-        check("Then $sqrt(a b) <= (a + b)/2$.\n", {}, "sqrt(a b) <= (a + b)/2")
-            .o.verdict,
-        std::string("wrong_answer"));
   }
+  // Not true in general: wrong, with a point.
+  CHECK_EQ(check("Then $a ≡ b (mod 2 m)$.\n", with({"a equiv b (mod m)"}),
+                 "a equiv b (mod 2 m)")
+               .o.verdict,
+           std::string("wrong_answer"));
+  // Fermat needs p not to divide a: a = p breaks it.
+  CHECK_EQ(check("Then $a^(p-1) ≡ 1 (mod p)$.\n", {"a in ZZ", "p in PP"},
+                 "a^(p-1) equiv 1 (mod p)")
+               .o.verdict,
+           std::string("wrong_answer"));
+  // The proof cannot make the problem's own variable prime (p = 4, a = 2).
+  CHECK_EQ(check("Let $p$ be a prime. Then $a^p ≡ a (mod p)$.\n",
+                 {"a in ZZ", "p in ZZ", "p >= 2"}, "a^p equiv a (mod p)")
+               .o.verdict,
+           std::string("wrong_answer"));
+  // A declared prime counts as one; a number is tested.
+  Run fermat = check("By Fermat, $a^p ≡ a (mod p)$.\n", {"a in ZZ", "p in PP"},
+                     "a^p equiv a (mod p)");
+  CHECK(fermat.has("Fermat's little theorem"));
+  CHECK_EQ(check("Then $7 in PP$.\n", {}, "7 in PP").o.verdict,
+           std::string("halmos"));
+}
 
-  // Inequalities with sin, cos and exp: the bounds every real number meets.
-  void test_elementary_bounds() {
-    const char* good[] = {"2 sin x cos x <= 1", "sin x + cos x <= 2",
-                          "sin^2 x <= 1", "exp(x) + 1 > 1",
-                          "sin x cos x <= 1/2"};
-    for (const char* g : good) {
-      Run r = check(std::string("Then $") + g + "$.\n", {}, g);
-      if (r.o.verdict != "halmos") {
-        fprintf(stderr, "bound not verified: %s\n", g);
-        CHECK(false);
-      }
-    }
-    Run r = check("Then $sin x + cos x <= 1$.\n", {}, "sin x + cos x <= 1");
-    CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
-    CHECK(r.has("arctan"));
-    CHECK_EQ(check("Then $sin x <= 1/2$.\n", {}, "sin x <= 1/2").o.verdict,
-             std::string("wrong_answer"));
-  }
+void test_roots() {
+  std::vector<std::string> p2 = {"a > 0", "b > 0"};
+  std::vector<std::string> p3 = {"a > 0", "b > 0", "c > 0"};
 
-  // Complex numbers for geometry (4l): z and conj(z) independent, |z| = 1
-  // puts z on the unit circle.
-  void test_complex() {
-    auto cspec = [](std::vector<std::string> cx, std::vector<std::string> hyps,
-                    const char* goal) {
-      ProofSpec s = make_spec(std::move(hyps), goal);
-      s.complex = std::move(cx);
-      return s;
-    };
-    const char* identities[] = {
-        "(a+b) conj(a+b) + (a-b) conj(a-b) = 2 a conj(a) + 2 b conj(b)",
-        "i^2 = -1",
-        "conj(i) = -i",
-        "(1 + i)(1 - i) = 2",
-        "abs(a)^2 = a conj(a)",
-        "conj(a b) = conj(a) conj(b)",
-    };
-    for (const char* id : identities) {
-      Run r = spec_run(std::string("Then $") + id + "$.\n",
-                       cspec({"a", "b"}, {}, id));
-      if (r.o.verdict != "halmos") {
-        fprintf(stderr, "complex identity not verified: %s\n", id);
-        CHECK(false);
-      }
-    }
-    CHECK(!spec_run("Then $conj(a) = a$.\n", cspec({"a"}, {}, "conj(a) = a"))
-               .has("\"status\":\"ok\""));
-    // The orthocenter of a triangle inscribed in the unit circle is
-    // h = a + b + c, and AH is perpendicular to BC.
-    const char* orth =
-        "Let $h = a + b + c$.\n"
-        "Then $(h - a)/(b - c) + conj((h - a)/(b - c)) = 0$.\n";
-    const char* perp =
-        "(a + b + c - a)/(b - c) + conj((a + b + c - a)/(b - c)) = 0";
+  struct Case {
+    std::vector<std::string> hyps;
+    const char* claim;
+  };
+
+  const Case good[] = {
+      {p2, "a + b >= 2 sqrt(a b)"},
+      {p2, "a + 2 b >= 2 sqrt(2 a b)"},
+      {p3, "a + b + c >= 3 root(3, a b c)"},
+      {{"a > 0", "b > 0", "c > 0", "d > 0"},
+       "a + b + c + d >= 4 root(4, a b c d)"},
+      {p2, "sqrt(a b) >= 2 a b/(a + b)"},
+      {{}, "sqrt((a^2 + b^2)/2) >= (a + b)/2"},
+      {p2, "sqrt(a) + sqrt(b) <= sqrt(2(a + b))"},
+      {p2, "sqrt(a) + sqrt(b) >= sqrt(a + b)"},
+      {{}, "sqrt(2) + sqrt(3) < sqrt(10)"},
+      {{"a > 0", "b > 0", "a b = 4"}, "sqrt(a b) = 2"},
+      {{"a > 0", "b > 0", "c > 0", "a b c = 1"}, "root(3, a b c) = 1"},
+  };
+  for (const Case& c : good) {
     Run r =
-        spec_run(orth, cspec({"a", "b", "c"},
-                             {"abs(a) = 1", "abs(b) = 1", "abs(c) = 1"}, perp));
-    CHECK(
-        r.has("\"math\":\"(h - a)/(b - c) + conj((h - a)/(b - c)) = 0\","
-              "\"status\":\"ok\""));
-    // Off the circle it is false, and not proved.
-    r = spec_run(orth, cspec({"a", "b", "c"}, {}, perp));
-    CHECK(
-        !r.has("\"math\":\"(h - a)/(b - c) + conj((h - a)/(b - c)) = 0\","
-               "\"status\":\"ok\""));
-  }
-
-  // False trigonometric and logarithmic steps are wrong, with exact
-  // counterexamples: angles 2 arctan t, logs of rational powers.
-  void test_exact_counterexamples() {
-    Run r = check("Then $sin 2x = 2 sin x$.\n", {}, "sin 2x = 2 sin x");
-    CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
-    CHECK(r.has("\"witness\":{\"x\":\"pi/2\"}"));
-    r = check("Then $sin(x + y) = sin x + sin y$.\n", {},
-              "sin(x + y) = sin x + sin y");
-    CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
-    r = check("Then $tan(2x) = 2 tan x$.\n", {}, "tan(2x) = 2 tan x");
-    CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
-    CHECK(r.has("arctan"));
-    CHECK_EQ(check("Then $log_2 8 = 4$.\n", {}, "log_2 8 = 4").o.verdict,
-             std::string("wrong_answer"));
-    CHECK_EQ(check("Then $lg 1000 = 2$.\n", {}, "lg 1000 = 2").o.verdict,
-             std::string("wrong_answer"));
-    // An angle that is also a number is not a free angle: no counterexample
-    // is claimed for it, the step goes to review.
-    r = check("Then $sin x = x$.\n", {}, "sin x = x");
-    CHECK(r.o.review);
-    // True identities stay verified.
-    CHECK_EQ(
-        check("Then $sin 2x = 2 sin x cos x$.\n", {}, "sin 2x = 2 sin x cos x")
-            .o.verdict,
-        std::string("halmos"));
-  }
-
-  // Closed forms of sums and products, checked by telescoping (4k).
-  void test_sums() {
-    struct Case {
-      const char* claim;
-    };
-
-    const char* known[] = {
-        "sum_(i=1)^n i^2 = n(n+1)(2n+1)/6",
-        "sum_(i=1)^n i^3 = (n(n+1)/2)^2",
-        "sum_(i=0)^(n-1) 2^i = 2^n - 1",
-        "sum_(i=1)^n 1/(i(i+1)) = 1 - 1/(n+1)",
-        "prod_(i=1)^n (1 + 1/i) = n + 1",
-        "1 + 3 + ... + (2n - 1) = n^2",
-    };
-    for (const char* k : known) {
-      ProofSpec s = make_spec({"n >= 1"}, "n >= 0", true);
-      Run r = spec_run(std::string("Then $") + k + "$.\n", s);
-      if (!r.has("\"tactic\":\"telescoping\"")) {
-        fprintf(stderr, "closed form not verified: %s\n", k);
-        CHECK(false);
-      }
+        check(std::string("By AM-GM, $") + c.claim + "$.\n", c.hyps, c.claim);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "root claim not verified: %s\n", c.claim);
+      CHECK(false);
     }
-    // A false closed form is wrong, with a counterexample.
+  }
+  Run amgm =
+      check("By AM-GM, $a + b >= 2 sqrt(a b)$.\n", p2, "a + b >= 2 sqrt(a b)");
+  CHECK(amgm.has("\"tactic\":\"roots\""));
+  CHECK(amgm.has("(a - b)^2"));
+  Run cube = check("By AM-GM, $a + b + c >= 3 root(3, a b c)$.\n", p3,
+                   "a + b + c >= 3 root(3, a b c)");
+  CHECK(cube.has("a = root(3, a)^3"));
+  // The usual chain: AM-GM, then the constraint.
+  CHECK_EQ(check("By AM-GM, $a + b + c >= 3 root(3, a b c) = 3$.\n",
+                 {"a > 0", "b > 0", "c > 0", "a b c = 1"}, "a + b + c >= 3")
+               .o.verdict,
+           std::string("halmos"));
+  // False ones are wrong, with a point.
+  Run bad = check("Then $a + b >= 3 sqrt(a b)$.\n", p2, "a + b >= 3 sqrt(a b)");
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+  CHECK_EQ(check("Then $a + b > 2 sqrt(a b)$.\n", p2, "a + b > 2 sqrt(a b)")
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK(!check("Then $sqrt(a b) = 3$.\n", {"a > 0", "b > 0", "a b = 4"},
+               "sqrt(a b) = 3")
+             .has("\"status\":\"ok\""));
+  CHECK(!check("Then $sqrt(a b) = -2$.\n", {"a > 0", "b > 0", "a b = 4"},
+               "sqrt(a b) = -2")
+             .has("\"status\":\"ok\""));
+  // Signs are needed: without a, b > 0 AM-GM is false (a = 0, b = -1).
+  CHECK_EQ(
+      check("Then $sqrt(a b) <= (a + b)/2$.\n", {}, "sqrt(a b) <= (a + b)/2")
+          .o.verdict,
+      std::string("wrong_answer"));
+}
+
+// Inequalities with sin, cos and exp: the bounds every real number meets.
+void test_elementary_bounds() {
+  const char* good[] = {"2 sin x cos x <= 1", "sin x + cos x <= 2",
+                        "sin^2 x <= 1", "exp(x) + 1 > 1", "sin x cos x <= 1/2"};
+  for (const char* g : good) {
+    Run r = check(std::string("Then $") + g + "$.\n", {}, g);
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "bound not verified: %s\n", g);
+      CHECK(false);
+    }
+  }
+  Run r = check("Then $sin x + cos x <= 1$.\n", {}, "sin x + cos x <= 1");
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  CHECK(r.has("arctan"));
+  CHECK_EQ(check("Then $sin x <= 1/2$.\n", {}, "sin x <= 1/2").o.verdict,
+           std::string("wrong_answer"));
+}
+
+// Complex numbers for geometry (4l): z and conj(z) independent, |z| = 1
+// puts z on the unit circle.
+void test_complex() {
+  auto cspec = [](std::vector<std::string> cx, std::vector<std::string> hyps,
+                  const char* goal) {
+    ProofSpec s = make_spec(std::move(hyps), goal);
+    s.complex = std::move(cx);
+    return s;
+  };
+  const char* identities[] = {
+      "(a+b) conj(a+b) + (a-b) conj(a-b) = 2 a conj(a) + 2 b conj(b)",
+      "i^2 = -1",
+      "conj(i) = -i",
+      "(1 + i)(1 - i) = 2",
+      "abs(a)^2 = a conj(a)",
+      "conj(a b) = conj(a) conj(b)",
+  };
+  for (const char* id : identities) {
+    Run r = spec_run(std::string("Then $") + id + "$.\n",
+                     cspec({"a", "b"}, {}, id));
+    if (r.o.verdict != "halmos") {
+      fprintf(stderr, "complex identity not verified: %s\n", id);
+      CHECK(false);
+    }
+  }
+  CHECK(!spec_run("Then $conj(a) = a$.\n", cspec({"a"}, {}, "conj(a) = a"))
+             .has("\"status\":\"ok\""));
+  // The orthocenter of a triangle inscribed in the unit circle is
+  // h = a + b + c, and AH is perpendicular to BC.
+  const char* orth =
+      "Let $h = a + b + c$.\n"
+      "Then $(h - a)/(b - c) + conj((h - a)/(b - c)) = 0$.\n";
+  const char* perp =
+      "(a + b + c - a)/(b - c) + conj((a + b + c - a)/(b - c)) = 0";
+  Run r = spec_run(
+      orth,
+      cspec({"a", "b", "c"}, {"abs(a) = 1", "abs(b) = 1", "abs(c) = 1"}, perp));
+  CHECK(
+      r.has("\"math\":\"(h - a)/(b - c) + conj((h - a)/(b - c)) = 0\","
+            "\"status\":\"ok\""));
+  // Off the circle it is false, and not proved.
+  r = spec_run(orth, cspec({"a", "b", "c"}, {}, perp));
+  CHECK(
+      !r.has("\"math\":\"(h - a)/(b - c) + conj((h - a)/(b - c)) = 0\","
+             "\"status\":\"ok\""));
+}
+
+// False trigonometric and logarithmic steps are wrong, with exact
+// counterexamples: angles 2 arctan t, logs of rational powers.
+void test_exact_counterexamples() {
+  Run r = check("Then $sin 2x = 2 sin x$.\n", {}, "sin 2x = 2 sin x");
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  CHECK(r.has("\"witness\":{\"x\":\"pi/2\"}"));
+  r = check("Then $sin(x + y) = sin x + sin y$.\n", {},
+            "sin(x + y) = sin x + sin y");
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  r = check("Then $tan(2x) = 2 tan x$.\n", {}, "tan(2x) = 2 tan x");
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  CHECK(r.has("arctan"));
+  CHECK_EQ(check("Then $log_2 8 = 4$.\n", {}, "log_2 8 = 4").o.verdict,
+           std::string("wrong_answer"));
+  CHECK_EQ(check("Then $lg 1000 = 2$.\n", {}, "lg 1000 = 2").o.verdict,
+           std::string("wrong_answer"));
+  // An angle that is also a number is not a free angle: no counterexample
+  // is claimed for it, the step goes to review.
+  r = check("Then $sin x = x$.\n", {}, "sin x = x");
+  CHECK(r.o.review);
+  // True identities stay verified.
+  CHECK_EQ(
+      check("Then $sin 2x = 2 sin x cos x$.\n", {}, "sin 2x = 2 sin x cos x")
+          .o.verdict,
+      std::string("halmos"));
+}
+
+// Closed forms of sums and products, checked by telescoping (4k).
+void test_sums() {
+  struct Case {
+    const char* claim;
+  };
+
+  const char* known[] = {
+      "sum_(i=1)^n i^2 = n(n+1)(2n+1)/6",
+      "sum_(i=1)^n i^3 = (n(n+1)/2)^2",
+      "sum_(i=0)^(n-1) 2^i = 2^n - 1",
+      "sum_(i=1)^n 1/(i(i+1)) = 1 - 1/(n+1)",
+      "prod_(i=1)^n (1 + 1/i) = n + 1",
+      "1 + 3 + ... + (2n - 1) = n^2",
+  };
+  for (const char* k : known) {
     ProofSpec s = make_spec({"n >= 1"}, "n >= 0", true);
-    CHECK_EQ(spec_run("Then $sum_(i=1)^n i^2 = n^3/3$.\n", s).o.verdict,
-             std::string("wrong_answer"));
-    // The goal itself, stated as a known formula, is not a proof.
-    Run g = spec_run("Then $1 + 2 + ... + n = n(n+1)/2$.\n",
-                     make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2", true));
-    CHECK(g.o.review);
-    // Known closed forms combine by rewriting: Nicomachus' theorem.
-    Run nic = spec_run(
-        "We know $1 + 2 + ... + n = n(n+1)/2$.\n"
-        "Also $1^3 + 2^3 + ... + n^3 = (n(n+1)/2)^2$.\n"
-        "Hence $1^3 + 2^3 + ... + n^3 = (1 + 2 + ... + n)^2$.\n",
-        make_spec({"n >= 1"}, "1^3 + 2^3 + ... + n^3 = (1 + 2 + ... + n)^2",
-                  true));
-    CHECK_EQ(nic.o.verdict, std::string("halmos"));
-    CHECK(nic.has("\"tactic\":\"rewrite\",\"from\":[1,2]"));
+    Run r = spec_run(std::string("Then $") + k + "$.\n", s);
+    if (!r.has("\"tactic\":\"telescoping\"")) {
+      fprintf(stderr, "closed form not verified: %s\n", k);
+      CHECK(false);
+    }
+  }
+  // A false closed form is wrong, with a counterexample.
+  ProofSpec s = make_spec({"n >= 1"}, "n >= 0", true);
+  CHECK_EQ(spec_run("Then $sum_(i=1)^n i^2 = n^3/3$.\n", s).o.verdict,
+           std::string("wrong_answer"));
+  // The goal itself, stated as a known formula, is not a proof.
+  Run g = spec_run("Then $1 + 2 + ... + n = n(n+1)/2$.\n",
+                   make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2", true));
+  CHECK(g.o.review);
+  // Known closed forms combine by rewriting: Nicomachus' theorem.
+  Run nic = spec_run(
+      "We know $1 + 2 + ... + n = n(n+1)/2$.\n"
+      "Also $1^3 + 2^3 + ... + n^3 = (n(n+1)/2)^2$.\n"
+      "Hence $1^3 + 2^3 + ... + n^3 = (1 + 2 + ... + n)^2$.\n",
+      make_spec({"n >= 1"}, "1^3 + 2^3 + ... + n^3 = (1 + 2 + ... + n)^2",
+                true));
+  CHECK_EQ(nic.o.verdict, std::string("halmos"));
+  CHECK(nic.has("\"tactic\":\"rewrite\",\"from\":[1,2]"));
+}
+
+// Existence claims: the proof names witnesses of the right kind and states
+// the property.
+void test_existence() {
+  const char* goal = "exists a, b in ZZ: a^2 + b^2 = 5";
+  Run r = check("Take $a = 1$ and $b = 2$.\nThen $a^2 + b^2 = 5$.\n", {}, goal);
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"goal\":{\"reached\":true,\"witnesses\":\"a = 1, b = 2\"}"));
+  // Wrong witnesses: the property is wrong for them.
+  r = check("Take $a = 1$ and $b = 3$.\nThen $a^2 + b^2 = 5$.\n", {}, goal);
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  // A witness of the wrong kind does not reach the goal.
+  r = check("Take $a = 1/2$ and $b = 2$.\nThen $a^2 + b^2 = 17/4$.\n", {},
+            "exists a, b in ZZ: a^2 + b^2 = 17/4");
+  CHECK_EQ(r.o.verdict, std::string("unproven_goal"));
+  CHECK(r.has("a = 1/2 is not shown to be in ZZ"));
+  // The witnesses must be named: the property alone is not a proof.
+  r = check("Then $a^2 + b^2 = 5$.\n", {}, goal);
+  CHECK(r.o.verdict != "halmos");
+  // Positive integers, and a witness given by the problem's own variable.
+  r = spec_run("Take $m = n + 1$.\nThen $m > n$.\n",
+               make_spec({"n >= 0"}, "exists m in NN*: m > n", true));
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  // With n real, n + 1 is not known to be a positive integer.
+  r = check("Take $m = n + 1$.\nThen $m > n$.\n", {"n >= 0"},
+            "exists m in NN*: m > n");
+  CHECK(r.has("m = n + 1 is not shown to be in NN*"));
+  CHECK_EQ(
+      check("Take $x = sqrt(2)$.\nThen $x^2 = 2$.\n", {}, "exists x: x^2 = 2")
+          .o.verdict,
+      std::string("halmos"));
+  // Malformed existence goals are setup errors.
+  CHECK_EQ(check("Then $1 = 1$.\n", {}, "exists a b: a = b").o.verdict,
+           std::string("judge_error"));
+
+  // Read from the statement.
+  JudgeIn in;
+  in.kind = SUB_PROOF;
+  in.statement =
+      "Prove that there exist integers $a, b$ such that $a^2 + b^2 = 5$.";
+  in.payload = "Take $a = 1$ and $b = 2$.\nThen $a^2 + b^2 = 5$.\n";
+  JudgeOut o = judge_run(in);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  CHECK(o.details.find("\"goal\":\"exists a, b in ZZ: a^2 + b^2 = 5\"") !=
+        std::string::npos);
+}
+
+// The built-in grading rules (rules.h), one by one.
+void test_rules() {
+  // The catalog: unique ids, every deduction capped, valid JSON.
+  std::set<std::string> ids;
+  for (const Rule& r : rules_all()) {
+    CHECK(ids.insert(r.id).second);
+    CHECK(r.action != RA_DEDUCT || (r.points > 0 && r.cap >= r.points));
+  }
+  CHECK(rules_json().find("\"id\":\"lemma_gap\"") != std::string::npos);
+  CHECK_EQ(rule("slip").points, 1);
+
+  // A step is a gap only when the judge proves its statement true. A false
+  // one is wrong, and what rests on it fails with it, including a
+  // conclusion drawn from it that another route could have reached.
+  {
+    ProofSpec s = make_spec({"3 | n^2"}, "3 | n", true);
+    Run f = spec_run(
+        "Since $3 | n^2$, we get $9 | n$.\n"
+        "So $9 | n + 9$.\n"
+        "Hence $3 | n$.\n",
+        s);
+    CHECK(f.has("\"math\":\"9 | n\",\"status\":\"wrong\""));
+    CHECK(f.has("\"witness\":{\"n\":\"3\"}"));
+    CHECK(f.has("\"math\":\"9 | n + 9\",\"status\":\"invalid\""));
+    CHECK(f.has("\"math\":\"3 | n\",\"status\":\"invalid\""));
+    CHECK(f.has("\"goal\":{\"reached\":false}"));
+    CHECK_EQ(f.o.verdict, std::string("wrong_answer"));
+    Run t = spec_run(
+        "Since $3 | n^2$, we get $3 | n$.\n"
+        "So $3 | n + 3$.\n"
+        "Hence $3 | n$.\n",
+        s);
+    CHECK(t.has("\"math\":\"3 | n\",\"status\":\"gap\""));
+    CHECK(t.has("\"math\":\"3 | n + 3\",\"status\":\"ok\""));
+    CHECK_EQ(t.o.score, 5);
   }
 
-  // Existence claims: the proof names witnesses of the right kind and states
-  // the property.
-  void test_existence() {
-    const char* goal = "exists a, b in ZZ: a^2 + b^2 = 5";
-    Run r =
-        check("Take $a = 1$ and $b = 2$.\nThen $a^2 + b^2 = 5$.\n", {}, goal);
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    CHECK(r.has("\"goal\":{\"reached\":true,\"witnesses\":\"a = 1, b = 2\"}"));
-    // Wrong witnesses: the property is wrong for them.
-    r = check("Take $a = 1$ and $b = 3$.\nThen $a^2 + b^2 = 5$.\n", {}, goal);
-    CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
-    // A witness of the wrong kind does not reach the goal.
-    r = check("Take $a = 1/2$ and $b = 2$.\nThen $a^2 + b^2 = 17/4$.\n", {},
-              "exists a, b in ZZ: a^2 + b^2 = 17/4");
-    CHECK_EQ(r.o.verdict, std::string("unproven_goal"));
-    CHECK(r.has("a = 1/2 is not shown to be in ZZ"));
-    // The witnesses must be named: the property alone is not a proof.
-    r = check("Then $a^2 + b^2 = 5$.\n", {}, goal);
-    CHECK(r.o.verdict != "halmos");
-    // Positive integers, and a witness given by the problem's own variable.
-    r = spec_run("Take $m = n + 1$.\nThen $m > n$.\n",
-                 make_spec({"n >= 0"}, "exists m in NN*: m > n", true));
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    // With n real, n + 1 is not known to be a positive integer.
-    r = check("Take $m = n + 1$.\nThen $m > n$.\n", {"n >= 0"},
-              "exists m in NN*: m > n");
-    CHECK(r.has("m = n + 1 is not shown to be in NN*"));
-    CHECK_EQ(
-        check("Take $x = sqrt(2)$.\nThen $x^2 = 2$.\n", {}, "exists x: x^2 = 2")
-            .o.verdict,
-        std::string("halmos"));
-    // Malformed existence goals are setup errors.
-    CHECK_EQ(check("Then $1 = 1$.\n", {}, "exists a b: a = b").o.verdict,
-             std::string("judge_error"));
+  // Slips: 1 point each, at most 2 in all.
+  const char* slips =
+      "Fie $x$ cu $x^2 - 5x + 6 = 0$.\n"
+      "Atunci $x^2 = 5x + 7$.\n"
+      "Atunci $x^2 = 5x + 8$.\n"
+      "Atunci $x^2 = 5x + 9$.\n"
+      "Atunci $(x - 2)(x - 3) = 0$, deci $x = 2$ sau $x = 3$.\n";
+  Run r = check(slips, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
+  CHECK_EQ(r.o.score, 5);
+  CHECK(r.has("\"line\":3,\"kind\":\"slip\""));
+  CHECK(!r.has("\"line\":4,\"kind\":\"slip\""));
 
-    // Read from the statement.
-    JudgeIn in;
-    in.kind = SUB_PROOF;
-    in.statement =
-        "Prove that there exist integers $a, b$ such that $a^2 + b^2 = 5$.";
-    in.payload = "Take $a = 1$ and $b = 2$.\nThen $a^2 + b^2 = 5$.\n";
-    JudgeOut o = judge_run(in);
-    CHECK_EQ(o.verdict, std::string("halmos"));
-    CHECK(o.details.find("\"goal\":\"exists a, b in ZZ: a^2 + b^2 = 5\"") !=
-          std::string::npos);
-  }
+  // Without loss of generality: allowed when the problem is symmetric.
+  const char* wlog =
+      "Without loss of generality, $a >= b$.\n"
+      "Then $a^2 + b^2 - 2ab = (a - b)^2 >= 0$, so $a^2 + b^2 >= 2ab$.\n";
+  r = check(wlog, {}, "a^2 + b^2 >= 2ab");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("without loss of generality: the problem is symmetric in a, b"));
+  r = check(wlog, {"a >= 0"}, "a^2 + b^2 >= 2ab");
+  CHECK(r.o.review);
+  CHECK(r.has("assumes something the problem does not give"));
 
-  // The built-in grading rules (rules.h), one by one.
-  void test_rules() {
-    // The catalog: unique ids, every deduction capped, valid JSON.
-    std::set<std::string> ids;
-    for (const Rule& r : rules_all()) {
-      CHECK(ids.insert(r.id).second);
-      CHECK(r.action != RA_DEDUCT || (r.points > 0 && r.cap >= r.points));
-    }
-    CHECK(rules_json().find("\"id\":\"lemma_gap\"") != std::string::npos);
-    CHECK_EQ(rule("slip").points, 1);
+  // Circular: assuming the goal. Assuming something that follows anyway is
+  // fine; assuming the goal itself, the steps that need it do not count.
+  r = check(
+      "Assume $a^2 + b^2 >= 2ab$.\n"
+      "Then $a^2 + b^2 - 2ab = (a - b)^2 >= 0$, so $a^2 + b^2 >= 2ab$.\n",
+      {}, "a^2 + b^2 >= 2ab");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  r = check(
+      "Assume $a^3 + b^3 + c^3 >= 3abc$.\n"
+      "So $a^3 + b^3 + c^3 + 3 >= 3abc + 3$.\n"
+      "Hence $a^3 + b^3 + c^3 >= 3abc$.\n",
+      {"a >= 0", "b >= 0", "c >= 0"}, "a^3 + b^3 + c^3 >= 3abc");
+  CHECK(r.has("\"status\":\"circular\""));
+  CHECK(r.has("\"status\":\"invalid\",\"needs\":1"));
+  CHECK(r.o.verdict != "halmos");
 
-    // A step is a gap only when the judge proves its statement true. A false
-    // one is wrong, and what rests on it fails with it, including a
-    // conclusion drawn from it that another route could have reached.
-    {
-      ProofSpec s = make_spec({"3 | n^2"}, "3 | n", true);
-      Run f = spec_run(
-          "Since $3 | n^2$, we get $9 | n$.\n"
-          "So $9 | n + 9$.\n"
-          "Hence $3 | n$.\n",
-          s);
-      CHECK(f.has("\"math\":\"9 | n\",\"status\":\"wrong\""));
-      CHECK(f.has("\"witness\":{\"n\":\"3\"}"));
-      CHECK(f.has("\"math\":\"9 | n + 9\",\"status\":\"invalid\""));
-      CHECK(f.has("\"math\":\"3 | n\",\"status\":\"invalid\""));
-      CHECK(f.has("\"goal\":{\"reached\":false}"));
-      CHECK_EQ(f.o.verdict, std::string("wrong_answer"));
-      Run t = spec_run(
-          "Since $3 | n^2$, we get $3 | n$.\n"
-          "So $3 | n + 3$.\n"
-          "Hence $3 | n$.\n",
-          s);
-      CHECK(t.has("\"math\":\"3 | n\",\"status\":\"gap\""));
-      CHECK(t.has("\"math\":\"3 | n + 3\",\"status\":\"ok\""));
-      CHECK_EQ(t.o.score, 5);
-    }
-
-    // Slips: 1 point each, at most 2 in all.
-    const char* slips =
-        "Fie $x$ cu $x^2 - 5x + 6 = 0$.\n"
-        "Atunci $x^2 = 5x + 7$.\n"
-        "Atunci $x^2 = 5x + 8$.\n"
-        "Atunci $x^2 = 5x + 9$.\n"
-        "Atunci $(x - 2)(x - 3) = 0$, deci $x = 2$ sau $x = 3$.\n";
-    Run r = check(slips, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
-    CHECK_EQ(r.o.score, 5);
-    CHECK(r.has("\"line\":3,\"kind\":\"slip\""));
-    CHECK(!r.has("\"line\":4,\"kind\":\"slip\""));
-
-    // Without loss of generality: allowed when the problem is symmetric.
-    const char* wlog =
-        "Without loss of generality, $a >= b$.\n"
-        "Then $a^2 + b^2 - 2ab = (a - b)^2 >= 0$, so $a^2 + b^2 >= 2ab$.\n";
-    r = check(wlog, {}, "a^2 + b^2 >= 2ab");
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    CHECK(
-        r.has("without loss of generality: the problem is symmetric in a, b"));
-    r = check(wlog, {"a >= 0"}, "a^2 + b^2 >= 2ab");
-    CHECK(r.o.review);
-    CHECK(r.has("assumes something the problem does not give"));
-
-    // Circular: assuming the goal. Assuming something that follows anyway is
-    // fine; assuming the goal itself, the steps that need it do not count.
-    r = check(
-        "Assume $a^2 + b^2 >= 2ab$.\n"
-        "Then $a^2 + b^2 - 2ab = (a - b)^2 >= 0$, so $a^2 + b^2 >= 2ab$.\n",
-        {}, "a^2 + b^2 >= 2ab");
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    r = check(
-        "Assume $a^3 + b^3 + c^3 >= 3abc$.\n"
-        "So $a^3 + b^3 + c^3 + 3 >= 3abc + 3$.\n"
-        "Hence $a^3 + b^3 + c^3 >= 3abc$.\n",
-        {"a >= 0", "b >= 0", "c >= 0"}, "a^3 + b^3 + c^3 >= 3abc");
-    CHECK(r.has("\"status\":\"circular\""));
-    CHECK(r.has("\"status\":\"invalid\",\"needs\":1"));
-    CHECK(r.o.verdict != "halmos");
-
-    // Induction without a base case: the base case is true, one point off.
-    r = check(
+  // Induction without a base case: the base case is true, one point off.
+  r = check(
+      "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$ for some "
+      "$k >= 1$.\n"
+      "Then $1 + 2 + ... + k + (k+1) = k(k+1)/2 + (k+1) = (k+1)(k+2)/2$.\n"
+      "By induction, $1 + 2 + ... + n = n(n+1)/2$ for all $n >= 1$.\n",
+      {"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2");
+  CHECK_EQ(r.o.score, 0);  // real domain: k is not an integer here
+  {
+    ProofSpec s = make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2", true);
+    Run ind = spec_run(
         "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$ for some "
         "$k >= 1$.\n"
         "Then $1 + 2 + ... + k + (k+1) = k(k+1)/2 + (k+1) = (k+1)(k+2)/2$.\n"
         "By induction, $1 + 2 + ... + n = n(n+1)/2$ for all $n >= 1$.\n",
-        {"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2");
-    CHECK_EQ(r.o.score, 0);  // real domain: k is not an integer here
-    {
-      ProofSpec s = make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2", true);
-      Run ind = spec_run(
-          "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$ for some "
-          "$k >= 1$.\n"
-          "Then $1 + 2 + ... + k + (k+1) = k(k+1)/2 + (k+1) = (k+1)(k+2)/2$.\n"
-          "By induction, $1 + 2 + ... + n = n(n+1)/2$ for all $n >= 1$.\n",
-          s);
-      CHECK_EQ(ind.o.score, 6);
-      CHECK(ind.has("\"kind\":\"missing_base_case\""));
-      CHECK(
-          ind.has("the base case n = 1 is true but the proof never checks it"));
-    }
-
-    // A large inequality step with no reason: one point off; named, none;
-    // the goal itself in one step is not a proof.
-    const char* ineq =
-        "Then $a^3 + b^3 + c^3 >= 3abc$.\n"
-        "So $a^3 + b^3 + c^3 + a + b + c >= 3abc$.\n";
-    std::vector<std::string> pos = {"a >= 0", "b >= 0", "c >= 0"};
-    r = check(ineq, pos, "a^3 + b^3 + c^3 + a + b + c >= 3abc");
-    CHECK_EQ(r.o.score, 6);
-    CHECK(r.has("\"kind\":\"unexplained_inequality\""));
-    std::string named = ineq;
-    named.replace(0, 4, "By AM-GM,");
-    r = check(named, pos, "a^3 + b^3 + c^3 + a + b + c >= 3abc");
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    r = check("Then $a^3 + b^3 + c^3 >= 3abc$.\n", pos,
-              "a^3 + b^3 + c^3 >= 3abc");
-    CHECK(r.o.review);
+        s);
+    CHECK_EQ(ind.o.score, 6);
+    CHECK(ind.has("\"kind\":\"missing_base_case\""));
+    CHECK(ind.has("the base case n = 1 is true but the proof never checks it"));
   }
 
-  void test_cascade() {
-    // A wrong step taints what needs it; the rest keeps its credit.
-    const char* slip =
-        "Fie $x$ cu $x^2 - 5x + 6 = 0$.\n"
-        "Atunci $(x - 2)(x - 3) = 0$.\n"
-        "Atunci $x^2 = 5x + 7$.\n"
-        "Deci $x^3 = 5x^2 + 7x$.\n"
-        "Cazul 1: $x - 2 = 0$, deci $x = 2$.\n"
-        "Cazul 2: $x - 3 = 0$, deci $x = 3$.\n"
-        "În ambele cazuri $x = 2$ sau $x = 3$.\n";
-    Run r = check(slip, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
-    CHECK(
-        r.has("\"line\":3,\"col\":9,\"math\":\"x^2 = 5x + 7\",\"status\":"
-              "\"wrong\""));
-    CHECK(r.has(
-        "\"math\":\"x^3 = 5x^2 + 7x\",\"status\":\"invalid\",\"needs\":3"));
-    CHECK(r.has("\"math\":\"x = 3\",\"status\":\"ok\""));
-    CHECK_EQ(r.o.score, 6);
+  // A large inequality step with no reason: one point off; named, none;
+  // the goal itself in one step is not a proof.
+  const char* ineq =
+      "Then $a^3 + b^3 + c^3 >= 3abc$.\n"
+      "So $a^3 + b^3 + c^3 + a + b + c >= 3abc$.\n";
+  std::vector<std::string> pos = {"a >= 0", "b >= 0", "c >= 0"};
+  r = check(ineq, pos, "a^3 + b^3 + c^3 + a + b + c >= 3abc");
+  CHECK_EQ(r.o.score, 6);
+  CHECK(r.has("\"kind\":\"unexplained_inequality\""));
+  std::string named = ineq;
+  named.replace(0, 4, "By AM-GM,");
+  r = check(named, pos, "a^3 + b^3 + c^3 + a + b + c >= 3abc");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  r = check("Then $a^3 + b^3 + c^3 >= 3abc$.\n", pos,
+            "a^3 + b^3 + c^3 >= 3abc");
+  CHECK(r.o.review);
+}
 
-    // When the goal needs the wrong step, the proof fails, and a milestone
-    // stated only through it earns nothing.
-    const char* chain =
-        "Atunci $x^2 = 5x - 7$.\n"
-        "Deci $x^3 = 5x^2 - 7x = 18x - 35$.\n"
-        "Deci $x^3 - 18x + 35 = 0$.\n";
-    std::vector<ProofMilestone> m = {{1, "x^3 = 5x^2 - 7x", 2},
-                                     {2, "x^2 = 5x - 7", 2}};
-    r = check(chain, {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30", m);
-    CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
-    CHECK_EQ(r.o.score, 0);
-    CHECK(r.has("\"status\":\"invalid\",\"needs\":1"));
-    CHECK(!r.has("\"status\":\"unchecked\""));
-    CHECK(r.has("\"milestones\":[]"));
+void test_cascade() {
+  // A wrong step taints what needs it; the rest keeps its credit.
+  const char* slip =
+      "Fie $x$ cu $x^2 - 5x + 6 = 0$.\n"
+      "Atunci $(x - 2)(x - 3) = 0$.\n"
+      "Atunci $x^2 = 5x + 7$.\n"
+      "Deci $x^3 = 5x^2 + 7x$.\n"
+      "Cazul 1: $x - 2 = 0$, deci $x = 2$.\n"
+      "Cazul 2: $x - 3 = 0$, deci $x = 3$.\n"
+      "În ambele cazuri $x = 2$ sau $x = 3$.\n";
+  Run r = check(slip, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
+  CHECK(
+      r.has("\"line\":3,\"col\":9,\"math\":\"x^2 = 5x + 7\",\"status\":"
+            "\"wrong\""));
+  CHECK(
+      r.has("\"math\":\"x^3 = 5x^2 + 7x\",\"status\":\"invalid\",\"needs\":3"));
+  CHECK(r.has("\"math\":\"x = 3\",\"status\":\"ok\""));
+  CHECK_EQ(r.o.score, 6);
 
-    // A contradiction reached through a wrong step proves nothing.
-    const char* contra =
-        "Suppose, for contradiction, that $x != 2$.\n"
-        "Then $x = 3$.\n"
-        "So $x^2 = 10$, a contradiction.\n"
-        "Hence $x = 2$.\n";
-    r = check(contra, {"x^2 - 5x + 6 = 0"}, "x = 2");
-    CHECK(r.o.review || r.o.verdict != "halmos");
-    CHECK(!r.has("\"tactic\":\"contradiction\",\"from\""));
-  }
+  // When the goal needs the wrong step, the proof fails, and a milestone
+  // stated only through it earns nothing.
+  const char* chain =
+      "Atunci $x^2 = 5x - 7$.\n"
+      "Deci $x^3 = 5x^2 - 7x = 18x - 35$.\n"
+      "Deci $x^3 - 18x + 35 = 0$.\n";
+  std::vector<ProofMilestone> m = {{1, "x^3 = 5x^2 - 7x", 2},
+                                   {2, "x^2 = 5x - 7", 2}};
+  r = check(chain, {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30", m);
+  CHECK_EQ(r.o.verdict, std::string("wrong_answer"));
+  CHECK_EQ(r.o.score, 0);
+  CHECK(r.has("\"status\":\"invalid\",\"needs\":1"));
+  CHECK(!r.has("\"status\":\"unchecked\""));
+  CHECK(r.has("\"milestones\":[]"));
 
-  void test_identities() {
-    const char* goal = "(a+b)^2 - (a-b)^2 = 4ab";
-    Run r = check(
-        "$(a+b)^2 - (a-b)^2 = (a^2 + 2ab + b^2) - (a^2 - 2ab + b^2) = 4ab$\n",
-        {}, goal);
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    CHECK(r.has("\"tactic\":\"identity\""));
+  // A contradiction reached through a wrong step proves nothing.
+  const char* contra =
+      "Suppose, for contradiction, that $x != 2$.\n"
+      "Then $x = 3$.\n"
+      "So $x^2 = 10$, a contradiction.\n"
+      "Hence $x = 2$.\n";
+  r = check(contra, {"x^2 - 5x + 6 = 0"}, "x = 2");
+  CHECK(r.o.review || r.o.verdict != "halmos");
+  CHECK(!r.has("\"tactic\":\"contradiction\",\"from\""));
+}
 
-    // A false link: (a+b)^2 is not a^2 + b^2; a = b = 1 shows it.
-    Run w = check("$(a+b)^2 = a^2 + b^2$.\n", {}, "(a+b)^2 = a^2 + 2ab + b^2");
-    CHECK_EQ(w.o.verdict, std::string("wrong_answer"));
-    CHECK(
-        w.has("\"witness\":{\"a\":\"1\",\"b\":\"1\"},\"lhs\":\"4\","
-              "\"rhs\":\"2\""));
+void test_identities() {
+  const char* goal = "(a+b)^2 - (a-b)^2 = 4ab";
+  Run r = check(
+      "$(a+b)^2 - (a-b)^2 = (a^2 + 2ab + b^2) - (a^2 - 2ab + b^2) = 4ab$\n", {},
+      goal);
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"identity\""));
 
-    // A chain names the link that fails.
-    Run l = check("$(a+b)^2 = a^2 + 2ab + b^2 = a^2 + b^2$.\n", {},
-                  "(a+b)^2 = a^2 + 2ab + b^2");
-    CHECK(
-        l.has("\"link\":\"(+ (* 2 a b) (^ a 2) (^ b 2)) = (+ (^ a 2) (^ b "
-              "2))\""));
+  // A false link: (a+b)^2 is not a^2 + b^2; a = b = 1 shows it.
+  Run w = check("$(a+b)^2 = a^2 + b^2$.\n", {}, "(a+b)^2 = a^2 + 2ab + b^2");
+  CHECK_EQ(w.o.verdict, std::string("wrong_answer"));
+  CHECK(
+      w.has("\"witness\":{\"a\":\"1\",\"b\":\"1\"},\"lhs\":\"4\","
+            "\"rhs\":\"2\""));
 
-    // Crafted to vanish modulo 1e9+7 only: the second prime rejects it.
-    Run c = check("$1000000007 x = 0$.\n", {}, "x = x");
-    CHECK_EQ(c.o.verdict, std::string("wrong_answer"));
+  // A chain names the link that fails.
+  Run l = check("$(a+b)^2 = a^2 + 2ab + b^2 = a^2 + b^2$.\n", {},
+                "(a+b)^2 = a^2 + 2ab + b^2");
+  CHECK(
+      l.has("\"link\":\"(+ (* 2 a b) (^ a 2) (^ b 2)) = (+ (^ a 2) (^ b "
+            "2))\""));
 
-    // A correct but huge jump goes to review when the limit is small.
-    Run big = check("$(a+b)^3 = a^3 + 3a^2 b + 3a b^2 + b^3$.\n", {},
-                    "(a+b)^3 = a^3 + 3a^2 b + 3a b^2 + b^3", {}, false, 3);
-    CHECK(big.o.review);
-    CHECK(big.has("step too large"));
-  }
+  // Crafted to vanish modulo 1e9+7 only: the second prime rejects it.
+  Run c = check("$1000000007 x = 0$.\n", {}, "x = x");
+  CHECK_EQ(c.o.verdict, std::string("wrong_answer"));
 
-  void test_substitution() {
-    // x + 1/x = 3 gives x^2 + 1/x^2 = 7.
-    Run r = check(
-        "Let $t = x + 1/x$. Then $t = 3$.\n"
-        "So $t^2 = 9$.\n"
-        "But $t^2 = x^2 + 2 + 1/x^2$.\n"
-        "Hence $x^2 + 1/x^2 = 7$.\n",
-        {"x + 1/x = 3"}, "x^2 + 1/x^2 = 7");
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    CHECK(r.has("\"reason\":\"definition of t\""));
-    CHECK(r.has("\"tactic\":\"multiply\""));
+  // A correct but huge jump goes to review when the limit is small.
+  Run big = check("$(a+b)^3 = a^3 + 3a^2 b + 3a b^2 + b^3$.\n", {},
+                  "(a+b)^3 = a^3 + 3a^2 b + 3a b^2 + b^3", {}, false, 3);
+  CHECK(big.o.review);
+  CHECK(big.has("step too large"));
+}
 
-    // Adding two equations.
-    Run c = check("Adding them, $2x = 8$, so $x = 4$ and $y = 1$.\n",
-                  {"x + y = 5", "x - y = 3"}, "x = 4");
-    CHECK_EQ(c.o.verdict, std::string("halmos"));
-    CHECK(c.has("\"tactic\":\"combination\""));
-  }
+void test_substitution() {
+  // x + 1/x = 3 gives x^2 + 1/x^2 = 7.
+  Run r = check(
+      "Let $t = x + 1/x$. Then $t = 3$.\n"
+      "So $t^2 = 9$.\n"
+      "But $t^2 = x^2 + 2 + 1/x^2$.\n"
+      "Hence $x^2 + 1/x^2 = 7$.\n",
+      {"x + 1/x = 3"}, "x^2 + 1/x^2 = 7");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"reason\":\"definition of t\""));
+  CHECK(r.has("\"tactic\":\"multiply\""));
 
-  void test_division() {
-    const char* proof = "Since $x != 0$, dividing gives $y = z$.\n";
-    Run r = check(proof, {"x y = x z", "x != 0"}, "y = z");
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    CHECK(r.has("\"tactic\":\"divide\""));
+  // Adding two equations.
+  Run c = check("Adding them, $2x = 8$, so $x = 4$ and $y = 1$.\n",
+                {"x + y = 5", "x - y = 3"}, "x = 4");
+  CHECK_EQ(c.o.verdict, std::string("halmos"));
+  CHECK(c.has("\"tactic\":\"combination\""));
+}
 
-    // Without x != 0 the division is a domain error, with x = 0 as evidence.
-    Run d = check("Dividing by $x$ gives $y = z$.\n", {"x y = x z"}, "y = z");
-    CHECK_EQ(d.o.verdict, std::string("domain_error"));
-    CHECK(d.has("\"status\":\"domain\""));
-    CHECK(d.has("\"witness\":{\"x\":\"0\""));
+void test_division() {
+  const char* proof = "Since $x != 0$, dividing gives $y = z$.\n";
+  Run r = check(proof, {"x y = x z", "x != 0"}, "y = z");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"divide\""));
 
-    // Case split on x = 0 / otherwise makes the division legal.
-    Run c = check(
-        "If $x = 0$ we are done.\n"
-        "Otherwise $x != 0$, so dividing $x^2 = x$ by $x$ gives $x = 1$.\n"
-        "In both cases $x = 0$ or $x = 1$.\n",
-        {"x^2 = x"}, "x = 0 or x = 1");
-    CHECK_EQ(c.o.verdict, std::string("halmos"));
-  }
+  // Without x != 0 the division is a domain error, with x = 0 as evidence.
+  Run d = check("Dividing by $x$ gives $y = z$.\n", {"x y = x z"}, "y = z");
+  CHECK_EQ(d.o.verdict, std::string("domain_error"));
+  CHECK(d.has("\"status\":\"domain\""));
+  CHECK(d.has("\"witness\":{\"x\":\"0\""));
 
-  void test_cases() {
-    // x^3 = 19x - 30 holds for x in {2, 3} but is not a constant combination
-    // of the hypothesis: only the case split proves it.
-    Run r = check(
-        "Then $(x - 2)(x - 3) = 0$.\n"
-        "Case 1: $x = 2$. Then $x^3 = 8 = 19x - 30$.\n"
-        "Case 2: $x = 3$. Then $x^3 = 27 = 19x - 30$.\n"
-        "In both cases $x^3 = 19x - 30$.\n",
-        {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30");
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    CHECK(r.has("\"tactic\":\"cases\""));
+  // Case split on x = 0 / otherwise makes the division legal.
+  Run c = check(
+      "If $x = 0$ we are done.\n"
+      "Otherwise $x != 0$, so dividing $x^2 = x$ by $x$ gives $x = 1$.\n"
+      "In both cases $x = 0$ or $x = 1$.\n",
+      {"x^2 = x"}, "x = 0 or x = 1");
+  CHECK_EQ(c.o.verdict, std::string("halmos"));
+}
 
-    // One case is not a split. A false conclusion still has a counterexample
-    // (x = 3); a true one goes to review.
-    Run one = check(
-        "Case 1: $x = 2$. Then $x^3 = 8$.\n"
-        "In all cases $x^3 = 8$.\n",
-        {"x^2 - 5x + 6 = 0"}, "x^3 = 8");
-    CHECK_EQ(one.o.verdict, std::string("wrong_answer"));
-    CHECK(one.has("\"witness\":{\"x\":\"3\"}"));
-    Run half = check(
-        "Case 1: $x = 2$. Then $x^3 = 8 = 19x - 30$.\n"
-        "In all cases $x^3 = 19x - 30$.\n",
-        {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30");
-    CHECK(half.o.review);
-    CHECK(half.has("do not visibly cover every possibility"));
+void test_cases() {
+  // x^3 = 19x - 30 holds for x in {2, 3} but is not a constant combination
+  // of the hypothesis: only the case split proves it.
+  Run r = check(
+      "Then $(x - 2)(x - 3) = 0$.\n"
+      "Case 1: $x = 2$. Then $x^3 = 8 = 19x - 30$.\n"
+      "Case 2: $x = 3$. Then $x^3 = 27 = 19x - 30$.\n"
+      "In both cases $x^3 = 19x - 30$.\n",
+      {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"cases\""));
 
-    // An impossible case closes itself: x = 4 contradicts the hypothesis.
-    Run imp = check(
-        "Case 1: $x = 4$. Then $x = 7$.\n"
-        "Case 2: $x != 4$.\n",
-        {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
-    CHECK(imp.has("\"tactic\":\"contradiction\""));
-  }
+  // One case is not a split. A false conclusion still has a counterexample
+  // (x = 3); a true one goes to review.
+  Run one = check(
+      "Case 1: $x = 2$. Then $x^3 = 8$.\n"
+      "In all cases $x^3 = 8$.\n",
+      {"x^2 - 5x + 6 = 0"}, "x^3 = 8");
+  CHECK_EQ(one.o.verdict, std::string("wrong_answer"));
+  CHECK(one.has("\"witness\":{\"x\":\"3\"}"));
+  Run half = check(
+      "Case 1: $x = 2$. Then $x^3 = 8 = 19x - 30$.\n"
+      "In all cases $x^3 = 19x - 30$.\n",
+      {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30");
+  CHECK(half.o.review);
+  CHECK(half.has("do not visibly cover every possibility"));
 
-  void test_outcomes() {
-    // All steps right, goal not reached: milestone points or unproven_goal.
-    // The engine could derive the goal from line 1, but the proof never says
-    // it. Restating a hypothesis earns no milestone, deriving it does.
-    std::vector<ProofMilestone> m = {{1, "(x-2)(x-3) = 0", 2}};
-    Run p = check("Then $(x - 2)(x - 3) = 0$.\n", {"x^2 - 5x + 6 = 0"},
-                  "x = 2 or x = 3", m);
-    CHECK_EQ(p.o.verdict, std::string("partial"));
-    CHECK_EQ(p.o.score, 2);
-    Run u = check("Then $(x - 2)(x - 3) = 0$.\n", {"x^2 - 5x + 6 = 0"},
-                  "x = 2 or x = 3");
-    CHECK_EQ(u.o.verdict, std::string("unproven_goal"));
-    CHECK_EQ(u.o.score, 0);
+  // An impossible case closes itself: x = 4 contradicts the hypothesis.
+  Run imp = check(
+      "Case 1: $x = 4$. Then $x = 7$.\n"
+      "Case 2: $x != 4$.\n",
+      {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3");
+  CHECK(imp.has("\"tactic\":\"contradiction\""));
+}
 
-    // A != B is wrong at a point where A = B.
-    Run ne = check("Then $x != 1$.\n", {}, "x = x");
-    CHECK_EQ(ne.o.verdict, std::string("wrong_answer"));
-    CHECK(ne.has("\"witness\":{\"x\":\"1\"}"));
-    // A disjunction of inequalities is checked: one alternative, the others
-    // negated.
-    Run dis = check("Then $x < 1$ or $x > 0$.\n", {}, "x = x");
-    CHECK(dis.has("the other alternatives assumed false"));
+void test_outcomes() {
+  // All steps right, goal not reached: milestone points or unproven_goal.
+  // The engine could derive the goal from line 1, but the proof never says
+  // it. Restating a hypothesis earns no milestone, deriving it does.
+  std::vector<ProofMilestone> m = {{1, "(x-2)(x-3) = 0", 2}};
+  Run p = check("Then $(x - 2)(x - 3) = 0$.\n", {"x^2 - 5x + 6 = 0"},
+                "x = 2 or x = 3", m);
+  CHECK_EQ(p.o.verdict, std::string("partial"));
+  CHECK_EQ(p.o.score, 2);
+  Run u = check("Then $(x - 2)(x - 3) = 0$.\n", {"x^2 - 5x + 6 = 0"},
+                "x = 2 or x = 3");
+  CHECK_EQ(u.o.verdict, std::string("unproven_goal"));
+  CHECK_EQ(u.o.score, 0);
 
-    // An assumption the problem does not give.
-    Run as = check("Presupunem că $x = 5$.\n", {"x^2 = 4"}, "x = 2 or x = -2");
-    CHECK(as.o.review);
-    CHECK(as.has("assumes something the problem does not give"));
+  // A != B is wrong at a point where A = B.
+  Run ne = check("Then $x != 1$.\n", {}, "x = x");
+  CHECK_EQ(ne.o.verdict, std::string("wrong_answer"));
+  CHECK(ne.has("\"witness\":{\"x\":\"1\"}"));
+  // A disjunction of inequalities is checked: one alternative, the others
+  // negated.
+  Run dis = check("Then $x < 1$ or $x > 0$.\n", {}, "x = x");
+  CHECK(dis.has("the other alternatives assumed false"));
 
-    // Unknown variables and malformed math are parse errors.
-    Run unk = check("Then $y = 2$.\n", {"x = 2"}, "x = 2");
-    CHECK_EQ(unk.o.verdict, std::string("parse_error"));
-    CHECK(unk.has("unknown variable 'y'"));
-    Run bad = check("Then $x = = 2$.\n", {"x = 2"}, "x = 2");
-    CHECK_EQ(bad.o.verdict, std::string("parse_error"));
-    CHECK(bad.has("\"first_issue\":{\"line\":1,\"kind\":\"parse\""));
+  // An assumption the problem does not give.
+  Run as = check("Presupunem că $x = 5$.\n", {"x^2 = 4"}, "x = 2 or x = -2");
+  CHECK(as.o.review);
+  CHECK(as.has("assumes something the problem does not give"));
 
-    // A review does not hide a later error from the reviewer.
-    // (Facts the search cannot evaluate, such as sin x <= 1, do not stop the
-    // search for a counterexample.)
-    Run later = check("Then $sin(x)^2 < x^2/4$.\nSo $x = 3$.\n", {"x^2 = 4"},
-                      "x = 2 or x = -2");
-    CHECK(later.o.review);
-    CHECK(later.has("\"status\":\"wrong\""));
+  // Unknown variables and malformed math are parse errors.
+  Run unk = check("Then $y = 2$.\n", {"x = 2"}, "x = 2");
+  CHECK_EQ(unk.o.verdict, std::string("parse_error"));
+  CHECK(unk.has("unknown variable 'y'"));
+  Run bad = check("Then $x = = 2$.\n", {"x = 2"}, "x = 2");
+  CHECK_EQ(bad.o.verdict, std::string("parse_error"));
+  CHECK(bad.has("\"first_issue\":{\"line\":1,\"kind\":\"parse\""));
 
-    // Out of budget: review, never a verdict about the proof.
-    Run cheap = check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3", {},
-                      false, 40, 200);
-    CHECK(cheap.o.review);
-    CHECK(cheap.has("\"budget_exhausted\":true"));
+  // A review does not hide a later error from the reviewer.
+  // (Facts the search cannot evaluate, such as sin x <= 1, do not stop the
+  // search for a counterexample.)
+  Run later = check("Then $sin(x)^2 < x^2/4$.\nSo $x = 3$.\n", {"x^2 = 4"},
+                    "x = 2 or x = -2");
+  CHECK(later.o.review);
+  CHECK(later.has("\"status\":\"wrong\""));
 
-    // Misconfigured problems are judge errors.
-    CHECK_EQ(check("$x = 1$\n", {"x ="}, "x = 1").o.verdict,
-             std::string("judge_error"));
-    CHECK_EQ(check("$x = 1$\n", {}, "x + 1").o.verdict,
-             std::string("judge_error"));
+  // Out of budget: review, never a verdict about the proof.
+  Run cheap = check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3", {},
+                    false, 40, 200);
+  CHECK(cheap.o.review);
+  CHECK(cheap.has("\"budget_exhausted\":true"));
 
-    // Determinism: same input, same report.
-    CHECK_EQ(check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3").report,
-             check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3").report);
-  }
+  // Misconfigured problems are judge errors.
+  CHECK_EQ(check("$x = 1$\n", {"x ="}, "x = 1").o.verdict,
+           std::string("judge_error"));
+  CHECK_EQ(check("$x = 1$\n", {}, "x + 1").o.verdict,
+           std::string("judge_error"));
 
-  void test_judge_proofs() {
-    JudgeIn in;
-    in.kind = SUB_PROOF;
-    in.payload = kQuadratic;
-    // No spec: a person grades it.
-    JudgeOut o = judge_run(in);
-    CHECK(o.review);
-    CHECK(o.details.find("no automatic proof checking") != std::string::npos);
-    in.proof_spec_json =
-        "{\"variables\":[\"x\"],\"hypotheses\":[\"x^2 - 5x + 6 = 0\"],"
-        "\"goal\":\"x = 2 or x = 3\"}";
-    o = judge_run(in);
-    CHECK(!o.review);
-    CHECK_EQ(o.verdict, std::string("halmos"));
-    // Photos only: nothing typed to check.
-    in.payload = "[2 photos attached]";
-    CHECK(judge_run(in).review);
-    // Instance parameters are constants in the spec and the proof.
-    in.proof_spec_json =
-        "{\"hypotheses\":[\"x + a = 10\"],\"goal\":\"x = 10 - a\"}";
-    in.params_json = "{\"a\":3}";
-    in.payload = "So $x = 7$.\n";
-    o = judge_run(in);
-    CHECK_EQ(o.verdict, std::string("halmos"));
-    in.proof_spec_json = "{\"goal\":5}";
-    CHECK_EQ(judge_run(in).verdict, std::string("judge_error"));
-  }
+  // Determinism: same input, same report.
+  CHECK_EQ(check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3").report,
+           check(kQuadratic, {"x^2 - 5x + 6 = 0"}, "x = 2 or x = 3").report);
+}
 
-  void test_reviews() {
-    // A step the engine cannot check (sin x as an angle and a number at
-    // once) blocks the verdict until a reviewer accepts its line; then the
-    // rest is judged as usual.
-    ProofCheckIn in;
-    in.text = "Then $sin(x)^2 <= x^2$.\nDeci $x = 2$ sau $x = 3$.\n";
-    in.spec.hypotheses = {"x^2 - 5x + 6 = 0"};
-    in.spec.goal = "x = 2 or x = 3";
-    in.seed = 7;
-    CHECK(proof_check(in).review);
-    in.accepted_lines = {1};
-    ProofCheckOut o = proof_check(in);
-    CHECK(!o.review);
-    CHECK_EQ(o.verdict, std::string("halmos"));
-    CHECK(o.report.find("\"tactic\":\"accepted\"") != std::string::npos);
-    CHECK(o.report.find("accepted by a reviewer") != std::string::npos);
-    // Accepting a line does not hide a definite error elsewhere.
-    in.text = "Then $x < 1$ or $x > 0$.\nDeci $x = 4$.\n";
-    CHECK_EQ(proof_check(in).verdict, std::string("wrong_answer"));
+void test_judge_proofs() {
+  JudgeIn in;
+  in.kind = SUB_PROOF;
+  in.payload = kQuadratic;
+  // No spec: a person grades it.
+  JudgeOut o = judge_run(in);
+  CHECK(o.review);
+  CHECK(o.details.find("no automatic proof checking") != std::string::npos);
+  in.proof_spec_json =
+      "{\"variables\":[\"x\"],\"hypotheses\":[\"x^2 - 5x + 6 = 0\"],"
+      "\"goal\":\"x = 2 or x = 3\"}";
+  o = judge_run(in);
+  CHECK(!o.review);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  // Photos only: nothing typed to check.
+  in.payload = "[2 photos attached]";
+  CHECK(judge_run(in).review);
+  // Instance parameters are constants in the spec and the proof.
+  in.proof_spec_json =
+      "{\"hypotheses\":[\"x + a = 10\"],\"goal\":\"x = 10 - a\"}";
+  in.params_json = "{\"a\":3}";
+  in.payload = "So $x = 7$.\n";
+  o = judge_run(in);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  in.proof_spec_json = "{\"goal\":5}";
+  CHECK_EQ(judge_run(in).verdict, std::string("judge_error"));
+}
 
-    // A reviewer's grade replaces the verdict but keeps the engine's report.
-    JudgeIn j;
-    j.kind = SUB_PROOF;
-    j.payload = "[2 photos attached]";
-    j.review_verdict = "partial";
-    j.review_score = 4;
-    j.review_note = "Good idea, gap in case 2.";
-    j.reviewer = "alice";
-    JudgeOut g = judge_run(j);
-    CHECK(!g.review);
-    CHECK_EQ(g.verdict, std::string("partial"));
-    CHECK_EQ(g.score, 4);
-    CHECK(
-        g.details.find("\"review\":{\"by\":\"alice\",\"verdict\":\"partial\","
+void test_reviews() {
+  // A step the engine cannot check (sin x as an angle and a number at
+  // once) blocks the verdict until a reviewer accepts its line; then the
+  // rest is judged as usual.
+  ProofCheckIn in;
+  in.text = "Then $sin(x)^2 <= x^2$.\nDeci $x = 2$ sau $x = 3$.\n";
+  in.spec.hypotheses = {"x^2 - 5x + 6 = 0"};
+  in.spec.goal = "x = 2 or x = 3";
+  in.seed = 7;
+  CHECK(proof_check(in).review);
+  in.accepted_lines = {1};
+  ProofCheckOut o = proof_check(in);
+  CHECK(!o.review);
+  CHECK_EQ(o.verdict, std::string("halmos"));
+  CHECK(o.report.find("\"tactic\":\"accepted\"") != std::string::npos);
+  CHECK(o.report.find("accepted by a reviewer") != std::string::npos);
+  // Accepting a line does not hide a definite error elsewhere.
+  in.text = "Then $x < 1$ or $x > 0$.\nDeci $x = 4$.\n";
+  CHECK_EQ(proof_check(in).verdict, std::string("wrong_answer"));
+
+  // A reviewer's grade replaces the verdict but keeps the engine's report.
+  JudgeIn j;
+  j.kind = SUB_PROOF;
+  j.payload = "[2 photos attached]";
+  j.review_verdict = "partial";
+  j.review_score = 4;
+  j.review_note = "Good idea, gap in case 2.";
+  j.reviewer = "alice";
+  JudgeOut g = judge_run(j);
+  CHECK(!g.review);
+  CHECK_EQ(g.verdict, std::string("partial"));
+  CHECK_EQ(g.score, 4);
+  CHECK(g.details.find("\"review\":{\"by\":\"alice\",\"verdict\":\"partial\","
                        "\"score\":4,\"note\":\"Good idea, gap in case 2.\"}") !=
         std::string::npos);
-    j.payload = kQuadratic;
-    j.proof_spec_json =
-        "{\"hypotheses\":[\"x^2 - 5x + 6 = 0\"],\"goal\":\"x = 2 or x = 3\"}";
-    j.review_verdict = "wrong_answer";
-    j.review_score = 0;
-    g = judge_run(j);
-    CHECK_EQ(g.verdict, std::string("wrong_answer"));
-    CHECK(g.details.find("\"steps\":[") != std::string::npos);
-    CHECK(g.details.find("\"review\":{") != std::string::npos);
-  }
+  j.payload = kQuadratic;
+  j.proof_spec_json =
+      "{\"hypotheses\":[\"x^2 - 5x + 6 = 0\"],\"goal\":\"x = 2 or x = 3\"}";
+  j.review_verdict = "wrong_answer";
+  j.review_score = 0;
+  g = judge_run(j);
+  CHECK_EQ(g.verdict, std::string("wrong_answer"));
+  CHECK(g.details.find("\"steps\":[") != std::string::npos);
+  CHECK(g.details.find("\"review\":{") != std::string::npos);
+}
 
-  Run nt(const std::string& text, std::vector<std::string> hyps,
-         const std::string& goal, bool integers = true,
-         std::vector<ProofMilestone> miles = {}) {
-    ProofCheckIn in;
-    in.text = text;
-    in.spec.hypotheses = std::move(hyps);
-    in.spec.goal = goal;
-    in.spec.integers = integers;
-    in.milestones = std::move(miles);
-    in.seed = 11;
-    Run r;
-    r.o = proof_check(in);
-    r.report = r.o.report;
-    return r;
-  }
+Run nt(const std::string& text, std::vector<std::string> hyps,
+       const std::string& goal, bool integers = true,
+       std::vector<ProofMilestone> miles = {}) {
+  ProofCheckIn in;
+  in.text = text;
+  in.spec.hypotheses = std::move(hyps);
+  in.spec.goal = goal;
+  in.spec.integers = integers;
+  in.milestones = std::move(miles);
+  in.seed = 11;
+  Run r;
+  r.o = proof_check(in);
+  r.report = r.o.report;
+  return r;
+}
 
-  void test_number_theory() {
-    // Congruences are decided on every residue class.
-    Run r = nt("$n^3 - n = (n - 1) n (n + 1)$.\nSo $6 | n^3 - n$.\n", {},
-               "6 | n^3 - n");
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    CHECK(r.has("\"tactic\":\"residues\",\"mod\":6"));
+void test_number_theory() {
+  // Congruences are decided on every residue class.
+  Run r = nt("$n^3 - n = (n - 1) n (n + 1)$.\nSo $6 | n^3 - n$.\n", {},
+             "6 | n^3 - n");
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"residues\",\"mod\":6"));
 
-    // A residue case split covers every residue mod 3; the goal is stated in
-    // each case, so it is reached without a closing line.
-    const char* cases =
-        "Case 1: $n ≡ 0 (mod 3)$. Then $n^3 - n ≡ 0 (mod 3)$.\n"
-        "Case 2: $n ≡ 1 (mod 3)$. Then $n^3 - n ≡ 0 (mod 3)$.\n"
-        "Case 3: $n ≡ 2 (mod 3)$. Then $n^3 - n ≡ 0 (mod 3)$.\n";
-    CHECK_EQ(nt(cases, {}, "3 | n^3 - n").o.verdict, std::string("halmos"));
-    std::string two = cases;
-    two.erase(two.find("Case 3"));
-    CHECK_EQ(nt(two, {}, "3 | n^3 - n").o.verdict,
-             std::string("unproven_goal"));
+  // A residue case split covers every residue mod 3; the goal is stated in
+  // each case, so it is reached without a closing line.
+  const char* cases =
+      "Case 1: $n ≡ 0 (mod 3)$. Then $n^3 - n ≡ 0 (mod 3)$.\n"
+      "Case 2: $n ≡ 1 (mod 3)$. Then $n^3 - n ≡ 0 (mod 3)$.\n"
+      "Case 3: $n ≡ 2 (mod 3)$. Then $n^3 - n ≡ 0 (mod 3)$.\n";
+  CHECK_EQ(nt(cases, {}, "3 | n^3 - n").o.verdict, std::string("halmos"));
+  std::string two = cases;
+  two.erase(two.find("Case 3"));
+  CHECK_EQ(nt(two, {}, "3 | n^3 - n").o.verdict, std::string("unproven_goal"));
 
-    // "Let n = 3k + 1" is justified by the case condition.
-    Run w = nt(
-        "Case 1: $n ≡ 1 (mod 3)$. Let $n = 3k + 1$. Then $n^2 = 9k^2 + 6k + 1$. "
-        "So $n^2 ≡ 1 (mod 3)$.\n",
-        {}, "n^2 equiv 1 (mod 3)");
-    CHECK(w.has("\"tactic\":\"write_as\""));
-    CHECK(w.has("writes n with a new integer k"));
-    CHECK(!w.has("\"status\":\"review\""));
-    Run unjust = nt("Let $n = 3k + 1$.\n", {}, "n equiv 1 (mod 3)");
-    CHECK(unjust.o.review);
-    CHECK(unjust.has("but n ≡ 1 (mod 3) is not shown"));
+  // "Let n = 3k + 1" is justified by the case condition.
+  Run w = nt(
+      "Case 1: $n ≡ 1 (mod 3)$. Let $n = 3k + 1$. Then $n^2 = 9k^2 + 6k + 1$. "
+      "So $n^2 ≡ 1 (mod 3)$.\n",
+      {}, "n^2 equiv 1 (mod 3)");
+  CHECK(w.has("\"tactic\":\"write_as\""));
+  CHECK(w.has("writes n with a new integer k"));
+  CHECK(!w.has("\"status\":\"review\""));
+  Run unjust = nt("Let $n = 3k + 1$.\n", {}, "n equiv 1 (mod 3)");
+  CHECK(unjust.o.review);
+  CHECK(unjust.has("but n ≡ 1 (mod 3) is not shown"));
 
-    // A false congruence has an integer counterexample.
-    Run bad = nt("Then $n^2 ≡ 2 (mod 3)$.\n", {}, "n equiv n (mod 3)");
-    CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
-    CHECK(bad.has("\"witness\":{\"n\":\"0\"},\"lhs\":\"1\",\"rhs\":\"0\""));
+  // A false congruence has an integer counterexample.
+  Run bad = nt("Then $n^2 ≡ 2 (mod 3)$.\n", {}, "n equiv n (mod 3)");
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+  CHECK(bad.has("\"witness\":{\"n\":\"0\"},\"lhs\":\"1\",\"rhs\":\"0\""));
 
-    // Known congruences constrain the residues (working modulus 8).
-    CHECK_EQ(nt("So $n^2 ≡ 1 (mod 8)$.\n", {"n equiv 1 (mod 4)"},
-                "n^2 equiv 1 (mod 8)")
-                 .o.verdict,
-             std::string("halmos"));
-    CHECK_EQ(nt("So $n^2 ≡ 1 (mod 8)$.\n", {}, "n^2 equiv 1 (mod 8)").o.verdict,
-             std::string("wrong_answer"));
+  // Known congruences constrain the residues (working modulus 8).
+  CHECK_EQ(nt("So $n^2 ≡ 1 (mod 8)$.\n", {"n equiv 1 (mod 4)"},
+              "n^2 equiv 1 (mod 8)")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(nt("So $n^2 ≡ 1 (mod 8)$.\n", {}, "n^2 equiv 1 (mod 8)").o.verdict,
+           std::string("wrong_answer"));
 
-    // Non-divisibility.
-    Run nd = nt("Then $3 ∤ 3n + 1$.\n", {}, "n equiv n (mod 3)");
-    CHECK_EQ(nd.o.verdict, std::string("unproven_goal"));
-    CHECK(nd.has("\"status\":\"ok\",\"tactic\":\"residues\""));
+  // Non-divisibility.
+  Run nd = nt("Then $3 ∤ 3n + 1$.\n", {}, "n equiv n (mod 3)");
+  CHECK_EQ(nd.o.verdict, std::string("unproven_goal"));
+  CHECK(nd.has("\"status\":\"ok\",\"tactic\":\"residues\""));
 
-    // Integers only: real variables go to review until declared.
-    Run real = nt("Then $x^2 ≡ x (mod 2)$.\n", {}, "x equiv x (mod 2)", false);
-    CHECK(real.o.review);
-    CHECK(real.has("is not known to be an integer"));
-    CHECK_EQ(nt("Fie $x in ZZ$.\nThen $x^2 ≡ x (mod 2)$.\n", {},
-                "x^2 equiv x (mod 2)", false)
-                 .o.verdict,
-             std::string("halmos"));
-    // A modulus that is not a number is decided by algebra (4n).
-    Run sym = nt("Then $n ≡ n + m (mod m)$.\n", {}, "n equiv m (mod 2)");
-    CHECK(sym.has("\"tactic\":\"modulo\""));
+  // Integers only: real variables go to review until declared.
+  Run real = nt("Then $x^2 ≡ x (mod 2)$.\n", {}, "x equiv x (mod 2)", false);
+  CHECK(real.o.review);
+  CHECK(real.has("is not known to be an integer"));
+  CHECK_EQ(nt("Fie $x in ZZ$.\nThen $x^2 ≡ x (mod 2)$.\n", {},
+              "x^2 equiv x (mod 2)", false)
+               .o.verdict,
+           std::string("halmos"));
+  // A modulus that is not a number is decided by algebra (4n).
+  Run sym = nt("Then $n ≡ n + m (mod m)$.\n", {}, "n equiv m (mod 2)");
+  CHECK(sym.has("\"tactic\":\"modulo\""));
 
-    // Congruence milestones.
-    std::vector<ProofMilestone> m = {{1, "n^3 equiv n (mod 2)", 2}};
-    Run mi = nt("Then $n^3 ≡ n (mod 2)$.\n", {}, "6 | n^3 - n", true, m);
-    CHECK_EQ(mi.o.verdict, std::string("partial"));
-    CHECK_EQ(mi.o.score, 2);
-  }
+  // Congruence milestones.
+  std::vector<ProofMilestone> m = {{1, "n^3 equiv n (mod 2)", 2}};
+  Run mi = nt("Then $n^3 ≡ n (mod 2)$.\n", {}, "6 | n^3 - n", true, m);
+  CHECK_EQ(mi.o.verdict, std::string("partial"));
+  CHECK_EQ(mi.o.score, 2);
+}
 
-  void test_poly_lp() {
-    // Rational functions from expressions, with exact coefficients.
-    PolyVars v;
-    Expr e;
-    ExprErr pe;
-    CHECK(expr_parse("(a - b)^2 + 1/2", e, pe));
-    RatFun f;
-    CHECK(ratfun_of(e, v, {}, f));
-    CHECK(f.den.empty());
-    CHECK_EQ(poly_text(f.num, v), std::string("a^2 - 2ab + b^2 + 1/2"));
-    CHECK(expr_parse("1/a + 1/b", e, pe));
-    CHECK(ratfun_of(e, v, {}, f));
-    CHECK_EQ(f.den.size(), (size_t)2);
-    CHECK_EQ(poly_text(f.num, v), std::string("a + b"));
-    CHECK(expr_parse("x^n", e, pe));
-    CHECK(ratfun_of(e, v, {}, f));  // x^n is an atom
-    CHECK_EQ(poly_text(f.num, v), std::string("(x)^(n)"));
+void test_poly_lp() {
+  // Rational functions from expressions, with exact coefficients.
+  PolyVars v;
+  Expr e;
+  ExprErr pe;
+  CHECK(expr_parse("(a - b)^2 + 1/2", e, pe));
+  RatFun f;
+  CHECK(ratfun_of(e, v, {}, f));
+  CHECK(f.den.empty());
+  CHECK_EQ(poly_text(f.num, v), std::string("a^2 - 2ab + b^2 + 1/2"));
+  CHECK(expr_parse("1/a + 1/b", e, pe));
+  CHECK(ratfun_of(e, v, {}, f));
+  CHECK_EQ(f.den.size(), (size_t)2);
+  CHECK_EQ(poly_text(f.num, v), std::string("a + b"));
+  CHECK(expr_parse("x^n", e, pe));
+  CHECK(ratfun_of(e, v, {}, f));  // x^n is an atom
+  CHECK_EQ(poly_text(f.num, v), std::string("(x)^(n)"));
 
-    // x + y = 3, x - y = 1, x, y >= 0: x = 2, y = 1. Maximizing x alone.
-    std::vector<std::vector<Rat>> a = {{{1, 1}, {1, 1}}, {{1, 1}, {-1, 1}}};
-    std::vector<Rat> b = {{3, 1}, {1, 1}};
-    LpOut o;
-    int64_t work = 0;
-    CHECK_EQ(lp_solve(a, b, {}, o, work, 1000000), 1);
-    CHECK_EQ(rat_text(o.x[0]), std::string("2"));
-    CHECK_EQ(rat_text(o.x[1]), std::string("1"));
-    // x + y = -1 has no nonnegative solution.
-    CHECK_EQ(lp_solve({{{1, 1}, {1, 1}}}, {{-1, 1}}, {}, o, work, 1000000), 0);
-    // x + y = 2 maximizing y.
-    CHECK_EQ(lp_solve({{{1, 1}, {1, 1}}}, {{2, 1}}, {{0, 1}, {1, 1}}, o, work,
-                      1000000),
-             1);
-    CHECK_EQ(rat_text(o.obj), std::string("2"));
-  }
+  // x + y = 3, x - y = 1, x, y >= 0: x = 2, y = 1. Maximizing x alone.
+  std::vector<std::vector<Rat>> a = {{{1, 1}, {1, 1}}, {{1, 1}, {-1, 1}}};
+  std::vector<Rat> b = {{3, 1}, {1, 1}};
+  LpOut o;
+  int64_t work = 0;
+  CHECK_EQ(lp_solve(a, b, {}, o, work, 1000000), 1);
+  CHECK_EQ(rat_text(o.x[0]), std::string("2"));
+  CHECK_EQ(rat_text(o.x[1]), std::string("1"));
+  // x + y = -1 has no nonnegative solution.
+  CHECK_EQ(lp_solve({{{1, 1}, {1, 1}}}, {{-1, 1}}, {}, o, work, 1000000), 0);
+  // x + y = 2 maximizing y.
+  CHECK_EQ(lp_solve({{{1, 1}, {1, 1}}}, {{2, 1}}, {{0, 1}, {1, 1}}, o, work,
+                    1000000),
+           1);
+  CHECK_EQ(rat_text(o.obj), std::string("2"));
+}
 
-  Run ord(const std::string& text, std::vector<std::string> hyps,
-          const std::string& goal, std::vector<ProofMilestone> miles = {},
-          int max_terms = 4, bool integers = false) {
-    ProofCheckIn in;
-    in.text = text;
-    in.spec.hypotheses = std::move(hyps);
-    in.spec.goal = goal;
-    in.spec.max_terms = max_terms;
-    in.spec.integers = integers;
-    in.milestones = std::move(miles);
-    in.seed = 5;
-    Run r;
-    r.o = proof_check(in);
-    r.report = r.o.report;
-    return r;
-  }
+Run ord(const std::string& text, std::vector<std::string> hyps,
+        const std::string& goal, std::vector<ProofMilestone> miles = {},
+        int max_terms = 4, bool integers = false) {
+  ProofCheckIn in;
+  in.text = text;
+  in.spec.hypotheses = std::move(hyps);
+  in.spec.goal = goal;
+  in.spec.max_terms = max_terms;
+  in.spec.integers = integers;
+  in.milestones = std::move(miles);
+  in.seed = 5;
+  Run r;
+  r.o = proof_check(in);
+  r.report = r.o.report;
+  return r;
+}
 
-  void test_inequalities() {
-    // AM-GM for two numbers, the classic way; the certificate is shown.
-    Run am = ord("Since $(a - b)^2 >= 0$, we get $a^2 + b^2 >= 2ab$.\n", {},
-                 "a^2 + b^2 >= 2ab");
-    CHECK_EQ(am.o.verdict, std::string("halmos"));
-    CHECK(am.has("\"tactic\":\"squares\""));
-    CHECK(am.has("\"cert\":\"a^2 - 2ab + b^2 = (a - b)^2\""));
-    CHECK(am.has("\"tactic\":\"sum\",\"from\":[1]"));
+void test_inequalities() {
+  // AM-GM for two numbers, the classic way; the certificate is shown.
+  Run am = ord("Since $(a - b)^2 >= 0$, we get $a^2 + b^2 >= 2ab$.\n", {},
+               "a^2 + b^2 >= 2ab");
+  CHECK_EQ(am.o.verdict, std::string("halmos"));
+  CHECK(am.has("\"tactic\":\"squares\""));
+  CHECK(am.has("\"cert\":\"a^2 - 2ab + b^2 = (a - b)^2\""));
+  CHECK(am.has("\"tactic\":\"sum\",\"from\":[1]"));
 
-    // Three squares in one step, within the default limit of 4.
-    Run three = ord("So $a^2 + b^2 + c^2 >= ab + bc + ca$.\n", {},
-                    "a^2 + b^2 + c^2 >= ab + bc + ca");
-    CHECK_EQ(three.o.verdict, std::string("halmos"));
-    CHECK(three.has("\"terms\":3"));
+  // Three squares in one step, within the default limit of 4.
+  Run three = ord("So $a^2 + b^2 + c^2 >= ab + bc + ca$.\n", {},
+                  "a^2 + b^2 + c^2 >= ab + bc + ca");
+  CHECK_EQ(three.o.verdict, std::string("halmos"));
+  CHECK(three.has("\"terms\":3"));
 
-    // Denominators of known sign are cleared.
-    Run rec = ord("Then $1/a + 1/b >= 4/(a + b)$.\n", {"a > 0", "b > 0"},
-                  "1/a + 1/b >= 4/(a + b)");
-    CHECK_EQ(rec.o.verdict, std::string("halmos"));
-    CHECK_EQ(
-        ord("Then $1/b < 1/a$.\n", {"a > 0", "b > a"}, "1/b < 1/a").o.verdict,
-        std::string("halmos"));
+  // Denominators of known sign are cleared.
+  Run rec = ord("Then $1/a + 1/b >= 4/(a + b)$.\n", {"a > 0", "b > 0"},
+                "1/a + 1/b >= 4/(a + b)");
+  CHECK_EQ(rec.o.verdict, std::string("halmos"));
+  CHECK_EQ(
+      ord("Then $1/b < 1/a$.\n", {"a > 0", "b > a"}, "1/b < 1/a").o.verdict,
+      std::string("halmos"));
 
-    // Chains combine: x^2 >= x >= 1 gives the goal x^2 >= 1.
-    Run ch = ord("Then $x^2 >= x >= 1$.\n", {"x >= 1"}, "x^2 >= 1");
-    CHECK_EQ(ch.o.verdict, std::string("halmos"));
-    CHECK(ch.has("\"tactic\":\"product\"") || ch.has("\"tactic\":\"squares\""));
+  // Chains combine: x^2 >= x >= 1 gives the goal x^2 >= 1.
+  Run ch = ord("Then $x^2 >= x >= 1$.\n", {"x >= 1"}, "x^2 >= 1");
+  CHECK_EQ(ch.o.verdict, std::string("halmos"));
+  CHECK(ch.has("\"tactic\":\"product\"") || ch.has("\"tactic\":\"squares\""));
 
-    // Equations are substituted: a + b = 2 makes ab <= 1 a square.
-    Run eq = ord("So $ab <= 1$.\n", {"a + b = 2"}, "ab <= 1");
-    CHECK_EQ(eq.o.verdict, std::string("halmos"));
-    CHECK(eq.has("(b - 1)^2"));
+  // Equations are substituted: a + b = 2 makes ab <= 1 a square.
+  Run eq = ord("So $ab <= 1$.\n", {"a + b = 2"}, "ab <= 1");
+  CHECK_EQ(eq.o.verdict, std::string("halmos"));
+  CHECK(eq.has("(b - 1)^2"));
 
-    // Cauchy-Schwarz for two terms: one square of a binomial.
-    Run cs = ord("Then $(a^2 + b^2)(c^2 + d^2) >= (ac + bd)^2$.\n", {},
-                 "(a^2 + b^2)(c^2 + d^2) >= (ac + bd)^2");
-    CHECK_EQ(cs.o.verdict, std::string("halmos"));
-    CHECK(cs.has("\"terms\":1"));
-    Run cs3 = ord("Then $(a^2+b^2+c^2)(x^2+y^2+z^2) >= (ax+by+cz)^2$.\n", {},
-                  "(a^2+b^2+c^2)(x^2+y^2+z^2) >= (ax+by+cz)^2");
-    CHECK_EQ(cs3.o.verdict, std::string("halmos"));
-    CHECK(cs3.has("= (ay - bx)^2 + (az - cx)^2 + (bz - cy)^2\""));
+  // Cauchy-Schwarz for two terms: one square of a binomial.
+  Run cs = ord("Then $(a^2 + b^2)(c^2 + d^2) >= (ac + bd)^2$.\n", {},
+               "(a^2 + b^2)(c^2 + d^2) >= (ac + bd)^2");
+  CHECK_EQ(cs.o.verdict, std::string("halmos"));
+  CHECK(cs.has("\"terms\":1"));
+  Run cs3 = ord("Then $(a^2+b^2+c^2)(x^2+y^2+z^2) >= (ax+by+cz)^2$.\n", {},
+                "(a^2+b^2+c^2)(x^2+y^2+z^2) >= (ax+by+cz)^2");
+  CHECK_EQ(cs3.o.verdict, std::string("halmos"));
+  CHECK(cs3.has("= (ay - bx)^2 + (az - cx)^2 + (bz - cy)^2\""));
 
-    // Squares of binomials over a half-degree monomial basis.
-    Run ds = ord("Then $a^4 + b^4 >= a^3 b + a b^3$.\n", {},
-                 "a^4 + b^4 >= a^3 b + a b^3");
-    CHECK_EQ(ds.o.verdict, std::string("halmos"));
-    CHECK(ds.has("(a^2 - ab)^2"));
-    CHECK(ds.has("(ab - b^2)^2"));
-    CHECK_EQ(
-        ord("Then $x^4 - 4x + 3 >= 0$.\n", {}, "x^4 - 4x + 3 >= 0").o.verdict,
-        std::string("halmos"));
-    Run rx = ord("Then $x + 1/x >= 2$.\n", {"x > 0"}, "x + 1/x >= 2");
-    CHECK_EQ(rx.o.verdict, std::string("halmos"));
-    CHECK(rx.has("\"cert\":\"x^2 - 2x + 1 = (x - 1)^2\""));
+  // Squares of binomials over a half-degree monomial basis.
+  Run ds = ord("Then $a^4 + b^4 >= a^3 b + a b^3$.\n", {},
+               "a^4 + b^4 >= a^3 b + a b^3");
+  CHECK_EQ(ds.o.verdict, std::string("halmos"));
+  CHECK(ds.has("(a^2 - ab)^2"));
+  CHECK(ds.has("(ab - b^2)^2"));
+  CHECK_EQ(
+      ord("Then $x^4 - 4x + 3 >= 0$.\n", {}, "x^4 - 4x + 3 >= 0").o.verdict,
+      std::string("halmos"));
+  Run rx = ord("Then $x + 1/x >= 2$.\n", {"x > 0"}, "x + 1/x >= 2");
+  CHECK_EQ(rx.o.verdict, std::string("halmos"));
+  CHECK(rx.has("\"cert\":\"x^2 - 2x + 1 = (x - 1)^2\""));
 
-    // Strict claims need something strictly positive.
-    CHECK_EQ(ord("Then $x^2 + 1 > 0$.\n", {}, "x^2 + 1 > 0").o.verdict,
-             std::string("halmos"));
-    Run strict0 = ord("Then $x^2 > 0$.\n", {}, "x^2 > 0");
-    CHECK_EQ(strict0.o.verdict, std::string("wrong_answer"));
-    CHECK(strict0.has("\"witness\":{\"x\":\"0\"}"));
-    CHECK_EQ(ord("Then $x^2 > 0$.\n", {"x != 0"}, "x^2 > 0").o.verdict,
-             std::string("halmos"));
+  // Strict claims need something strictly positive.
+  CHECK_EQ(ord("Then $x^2 + 1 > 0$.\n", {}, "x^2 + 1 > 0").o.verdict,
+           std::string("halmos"));
+  Run strict0 = ord("Then $x^2 > 0$.\n", {}, "x^2 > 0");
+  CHECK_EQ(strict0.o.verdict, std::string("wrong_answer"));
+  CHECK(strict0.has("\"witness\":{\"x\":\"0\"}"));
+  CHECK_EQ(ord("Then $x^2 > 0$.\n", {"x != 0"}, "x^2 > 0").o.verdict,
+           std::string("halmos"));
 
-    // A false step has a counterexample, fractions included.
-    Run bad = ord("Then $a^2 >= a$.\n", {}, "a^2 >= a");
-    CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
-    CHECK(
-        bad.has("\"witness\":{\"a\":\"1/2\"},\"lhs\":\"1/4\",\"rhs\":\"1/2\""));
+  // A false step has a counterexample, fractions included.
+  Run bad = ord("Then $a^2 >= a$.\n", {}, "a^2 >= a");
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+  CHECK(bad.has("\"witness\":{\"a\":\"1/2\"},\"lhs\":\"1/4\",\"rhs\":\"1/2\""));
 
-    // AM-GM for three numbers needs facts times squares: too large for one
-    // step by default, fine with a citation or a larger limit.
-    std::vector<std::string> pos = {"a >= 0", "b >= 0", "c >= 0"};
-    const char* amgm3 = "So $a^3 + b^3 + c^3 >= 3abc$.\n";
-    Run big = ord(amgm3, pos, "a^3 + b^3 + c^3 >= 3abc", {}, 2);
-    CHECK(big.o.review);
-    CHECK(big.has("step too large: the certificate needs"));
-    CHECK_EQ(ord(amgm3, pos, "a^3 + b^3 + c^3 >= 3abc", {}, 0).o.verdict,
-             std::string("halmos"));
-    Run cited = ord("By AM-GM, $a^3 + b^3 + c^3 >= 3abc$.\n", pos,
-                    "a^3 + b^3 + c^3 >= 3abc");
-    CHECK_EQ(cited.o.verdict, std::string("halmos"));
-    CHECK(cited.has("a(b - c)^2"));
+  // AM-GM for three numbers needs facts times squares: too large for one
+  // step by default, fine with a citation or a larger limit.
+  std::vector<std::string> pos = {"a >= 0", "b >= 0", "c >= 0"};
+  const char* amgm3 = "So $a^3 + b^3 + c^3 >= 3abc$.\n";
+  Run big = ord(amgm3, pos, "a^3 + b^3 + c^3 >= 3abc", {}, 2);
+  CHECK(big.o.review);
+  CHECK(big.has("step too large: the certificate needs"));
+  CHECK_EQ(ord(amgm3, pos, "a^3 + b^3 + c^3 >= 3abc", {}, 0).o.verdict,
+           std::string("halmos"));
+  Run cited = ord("By AM-GM, $a^3 + b^3 + c^3 >= 3abc$.\n", pos,
+                  "a^3 + b^3 + c^3 >= 3abc");
+  CHECK_EQ(cited.o.verdict, std::string("halmos"));
+  CHECK(cited.has("a(b - c)^2"));
 
-    // Sign case splits are exhaustive when they cover <, = and >.
-    const char* split =
-        "Case 1: $x >= 0$. Then $x^3 >= 0$, so $x^4 >= 0$.\n"
-        "Case 2: $x < 0$. Then $x^3 < 0$, so $x^4 >= 0$.\n";
-    Run sp = ord(split, {}, "x^4 >= 0");
-    CHECK_EQ(sp.o.verdict, std::string("halmos"));
-    std::string gap = split;
-    gap.replace(gap.find("$x >= 0$"), 8, "$x > 0$");
-    CHECK_EQ(ord(gap, {}, "x^4 >= 0").o.verdict, std::string("unproven_goal"));
+  // Sign case splits are exhaustive when they cover <, = and >.
+  const char* split =
+      "Case 1: $x >= 0$. Then $x^3 >= 0$, so $x^4 >= 0$.\n"
+      "Case 2: $x < 0$. Then $x^3 < 0$, so $x^4 >= 0$.\n";
+  Run sp = ord(split, {}, "x^4 >= 0");
+  CHECK_EQ(sp.o.verdict, std::string("halmos"));
+  std::string gap = split;
+  gap.replace(gap.find("$x >= 0$"), 8, "$x > 0$");
+  CHECK_EQ(ord(gap, {}, "x^4 >= 0").o.verdict, std::string("unproven_goal"));
 
-    // Facts that cannot hold together make a case vacuous.
-    Run vac = ord("Case 1: $x < 0$. Then $x = 5$.\nCase 2: $x >= 0$.\n",
-                  {"x > 1"}, "x >= 0");
-    CHECK(vac.has("\"tactic\":\"contradiction\""));
+  // Facts that cannot hold together make a case vacuous.
+  Run vac = ord("Case 1: $x < 0$. Then $x = 5$.\nCase 2: $x >= 0$.\n",
+                {"x > 1"}, "x >= 0");
+  CHECK(vac.has("\"tactic\":\"contradiction\""));
 
-    // Over the integers, n > 0 means n >= 1.
-    CHECK_EQ(ord("So $n >= 1$.\n", {"n > 0"}, "n >= 1", {}, 4, true).o.verdict,
-             std::string("halmos"));
-    CHECK_EQ(ord("So $n >= 1$.\n", {"n > 0"}, "n >= 1").o.verdict,
-             std::string("wrong_answer"));
+  // Over the integers, n > 0 means n >= 1.
+  CHECK_EQ(ord("So $n >= 1$.\n", {"n > 0"}, "n >= 1", {}, 4, true).o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(ord("So $n >= 1$.\n", {"n > 0"}, "n >= 1").o.verdict,
+           std::string("wrong_answer"));
 
-    // Inequality milestones, matched up to rearranging: (a - b)^2 >= 0 states
-    // a^2 + b^2 >= 2ab.
-    std::vector<ProofMilestone> m = {{1, "a^2 + b^2 >= 2ab", 2}};
-    Run mi = ord("Then $(a - b)^2 >= 0$.\n", {},
-                 "a^2 + b^2 + c^2 >= ab + bc + ca", m);
-    CHECK_EQ(mi.o.verdict, std::string("partial"));
-    CHECK_EQ(mi.o.score, 2);
+  // Inequality milestones, matched up to rearranging: (a - b)^2 >= 0 states
+  // a^2 + b^2 >= 2ab.
+  std::vector<ProofMilestone> m = {{1, "a^2 + b^2 >= 2ab", 2}};
+  Run mi =
+      ord("Then $(a - b)^2 >= 0$.\n", {}, "a^2 + b^2 + c^2 >= ab + bc + ca", m);
+  CHECK_EQ(mi.o.verdict, std::string("partial"));
+  CHECK_EQ(mi.o.score, 2);
 
-    // The goal must be stated: a stronger fact elsewhere is not enough, and a
-    // strict goal needs a strict statement.
-    CHECK_EQ(ord("Then $x^2 + 1 >= 1$.\n", {}, "x^2 + 1 > 0").o.verdict,
-             std::string("unproven_goal"));
+  // The goal must be stated: a stronger fact elsewhere is not enough, and a
+  // strict goal needs a strict statement.
+  CHECK_EQ(ord("Then $x^2 + 1 >= 1$.\n", {}, "x^2 + 1 > 0").o.verdict,
+           std::string("unproven_goal"));
 
-    // Disjunctions of inequalities: one alternative, the others negated.
-    Run dis = ord("Then $x > 0$ or $x <= 0$.\n", {}, "x^2 >= 0");
-    CHECK(dis.has("the other alternatives assumed false"));
-    CHECK_EQ(ord("Since $x^2 >= 1$, $x <= -1$ or $x >= 1$.\n", {"x^2 >= 1"},
-                 "x^2 >= 1")
-                 .o.verdict,
-             std::string("halmos"));
-    CHECK(!ord("Since $x^2 >= 1$, $x <= -1$ or $x >= 2$.\n", {"x^2 >= 1"},
+  // Disjunctions of inequalities: one alternative, the others negated.
+  Run dis = ord("Then $x > 0$ or $x <= 0$.\n", {}, "x^2 >= 0");
+  CHECK(dis.has("the other alternatives assumed false"));
+  CHECK_EQ(ord("Since $x^2 >= 1$, $x <= -1$ or $x >= 1$.\n", {"x^2 >= 1"},
                "x^2 >= 1")
-               .has("\"verdict\":\"halmos\""));
-    // Dividing by a positive fact: x > 0 and x^2 >= x give x >= 1.
-    CHECK_EQ(ord("Since $x > 0$ and $x^2 >= x$, $x >= 1$.\n",
-                 {"x > 0", "x^2 >= x"}, "x >= 1")
-                 .o.verdict,
-             std::string("halmos"));
-    CHECK(ord("Since $x > 0$ and $x^2 >= x$, $x >= 1$.\n",
-              {"x > 0", "x^2 >= x"}, "x >= 1")
-              .has("multiplying by"));
+               .o.verdict,
+           std::string("halmos"));
+  CHECK(!ord("Since $x^2 >= 1$, $x <= -1$ or $x >= 2$.\n", {"x^2 >= 1"},
+             "x^2 >= 1")
+             .has("\"verdict\":\"halmos\""));
+  // Dividing by a positive fact: x > 0 and x^2 >= x give x >= 1.
+  CHECK_EQ(ord("Since $x > 0$ and $x^2 >= x$, $x >= 1$.\n",
+               {"x > 0", "x^2 >= x"}, "x >= 1")
+               .o.verdict,
+           std::string("halmos"));
+  CHECK(ord("Since $x > 0$ and $x^2 >= x$, $x >= 1$.\n", {"x > 0", "x^2 >= x"},
+            "x >= 1")
+            .has("multiplying by"));
 
-    // max_terms comes from the proof spec.
-    ProofSpec s;
-    std::string err;
-    CHECK(
-        proof_spec_from_json("{\"goal\":\"x >= 0\",\"max_terms\":7}", s, err));
-    CHECK_EQ(s.max_terms, 7);
-    CHECK(!proof_spec_from_json("{\"goal\":\"x >= 0\",\"max_terms\":-1}", s,
-                                err));
-  }
+  // max_terms comes from the proof spec.
+  ProofSpec s;
+  std::string err;
+  CHECK(proof_spec_from_json("{\"goal\":\"x >= 0\",\"max_terms\":7}", s, err));
+  CHECK_EQ(s.max_terms, 7);
+  CHECK(
+      !proof_spec_from_json("{\"goal\":\"x >= 0\",\"max_terms\":-1}", s, err));
+}
 
-  void test_irrational() {
-    // The classic: sqrt(2) is irrational, by contradiction and parity.
-    const char* sqrt2 =
-        "Suppose, for contradiction, that $sqrt(2)$ is rational.\n"
-        "Then $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and $gcd(p, q) = 1$.\n"
-        "Squaring, $2 = p^2/q^2$, so $p^2 = 2q^2$.\n"
-        "Hence $2 | p^2$, so $2 | p$, since $2$ is prime.\n"
-        "Let $p = 2k$. Then $4k^2 = 2q^2$, so $q^2 = 2k^2$.\n"
-        "Hence $2 | q^2$, so $2 | q$.\n"
-        "This contradicts $gcd(p, q) = 1$.\n"
-        "Therefore $sqrt(2)$ is irrational.\n";
-    Run r = spec_run(sqrt2, make_spec({}, "sqrt(2) notin QQ"));
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    CHECK(r.has("\"tactic\":\"rational\""));
-    CHECK(
-        r.has("\"math\":\"sqrt(2) notin QQ\",\"status\":\"ok\","
-              "\"tactic\":\"contradiction\""));
-    CHECK(r.has("assumed for contradiction"));
-    CHECK(r.has("\"goal\":{\"reached\":true}"));
+void test_irrational() {
+  // The classic: sqrt(2) is irrational, by contradiction and parity.
+  const char* sqrt2 =
+      "Suppose, for contradiction, that $sqrt(2)$ is rational.\n"
+      "Then $sqrt(2) = p/q$ with $p, q in ZZ$, $q > 0$ and $gcd(p, q) = 1$.\n"
+      "Squaring, $2 = p^2/q^2$, so $p^2 = 2q^2$.\n"
+      "Hence $2 | p^2$, so $2 | p$, since $2$ is prime.\n"
+      "Let $p = 2k$. Then $4k^2 = 2q^2$, so $q^2 = 2k^2$.\n"
+      "Hence $2 | q^2$, so $2 | q$.\n"
+      "This contradicts $gcd(p, q) = 1$.\n"
+      "Therefore $sqrt(2)$ is irrational.\n";
+  Run r = spec_run(sqrt2, make_spec({}, "sqrt(2) notin QQ"));
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("\"tactic\":\"rational\""));
+  CHECK(
+      r.has("\"math\":\"sqrt(2) notin QQ\",\"status\":\"ok\","
+            "\"tactic\":\"contradiction\""));
+  CHECK(r.has("assumed for contradiction"));
+  CHECK(r.has("\"goal\":{\"reached\":true}"));
 
-    // The same in Romanian, with the fraction in lowest terms in prose.
-    const char* ro =
-        "Presupunem prin absurd că $sqrt(2)$ este rațional.\n"
-        "Atunci $sqrt(2) = p/q$, cu $p, q$ numere întregi prime între ele.\n"
-        "Rezultă $p^2 = 2 q^2$, deci $2 | p$, deoarece $2$ este prim.\n"
-        "Fie $p = 2k$. Atunci $q^2 = 2k^2$, deci $2 | q$, contradicție.\n"
-        "Deci $sqrt(2)$ este irațional.\n";
-    Run ro_run = spec_run(ro, make_spec({}, "sqrt(2) notin QQ"));
-    CHECK_EQ(ro_run.o.verdict, std::string("halmos"));
+  // The same in Romanian, with the fraction in lowest terms in prose.
+  const char* ro =
+      "Presupunem prin absurd că $sqrt(2)$ este rațional.\n"
+      "Atunci $sqrt(2) = p/q$, cu $p, q$ numere întregi prime între ele.\n"
+      "Rezultă $p^2 = 2 q^2$, deci $2 | p$, deoarece $2$ este prim.\n"
+      "Fie $p = 2k$. Atunci $q^2 = 2k^2$, deci $2 | q$, contradicție.\n"
+      "Deci $sqrt(2)$ este irațional.\n";
+  Run ro_run = spec_run(ro, make_spec({}, "sqrt(2) notin QQ"));
+  CHECK_EQ(ro_run.o.verdict, std::string("halmos"));
 
-    // The goal itself is not taken as known: that is circular.
-    Run lazy = spec_run("Then $sqrt(2)$ is irrational.\n",
-                        make_spec({}, "sqrt(2) notin QQ"));
-    CHECK_EQ(lazy.o.verdict, std::string("unproven_goal"));
-    CHECK(lazy.has("\"status\":\"circular\""));
+  // The goal itself is not taken as known: that is circular.
+  Run lazy = spec_run("Then $sqrt(2)$ is irrational.\n",
+                      make_spec({}, "sqrt(2) notin QQ"));
+  CHECK_EQ(lazy.o.verdict, std::string("unproven_goal"));
+  CHECK(lazy.has("\"status\":\"circular\""));
 
-    // A block whose facts do not conflict proves nothing yet.
-    const char* weak =
-        "Suppose, for contradiction, that $sqrt(2)$ is rational.\n"
-        "Then $sqrt(2) = p/q$ with $p, q in ZZ$ and $q > 0$.\n"
-        "So $p^2 = 2q^2$, a contradiction.\n"
-        "Therefore $sqrt(2)$ is irrational.\n";
-    Run w = spec_run(weak, make_spec({}, "sqrt(2) notin QQ"));
-    CHECK(w.o.review);
-    CHECK(w.has("the contradiction is not shown"));
+  // A block whose facts do not conflict proves nothing yet.
+  const char* weak =
+      "Suppose, for contradiction, that $sqrt(2)$ is rational.\n"
+      "Then $sqrt(2) = p/q$ with $p, q in ZZ$ and $q > 0$.\n"
+      "So $p^2 = 2q^2$, a contradiction.\n"
+      "Therefore $sqrt(2)$ is irrational.\n";
+  Run w = spec_run(weak, make_spec({}, "sqrt(2) notin QQ"));
+  CHECK(w.o.review);
+  CHECK(w.has("the contradiction is not shown"));
 
-    // sqrt(2) + sqrt(3), from the irrationality of sqrt(6), which is known.
-    const char* sum23 =
-        "Suppose, for contradiction, that $sqrt(2) + sqrt(3)$ is rational.\n"
-        "Let $r = sqrt(2) + sqrt(3)$.\n"
-        "Then $r^2 = 5 + 2 sqrt(6)$, so $sqrt(6) = (r^2 - 5)/2$.\n"
-        "Since $r$ is rational, $(r^2 - 5)/2$ is rational, so $sqrt(6)$ is "
-        "rational.\n"
-        "But $sqrt(6)$ is irrational, a contradiction.\n"
-        "Hence $sqrt(2) + sqrt(3)$ is irrational.\n";
-    Run s = spec_run(sum23, make_spec({}, "sqrt(2) + sqrt(3) notin QQ"));
-    CHECK_EQ(s.o.verdict, std::string("halmos"));
-    CHECK(s.has("\"tactic\":\"known\""));
-    CHECK(s.has("\"tactic\":\"closure\""));
+  // sqrt(2) + sqrt(3), from the irrationality of sqrt(6), which is known.
+  const char* sum23 =
+      "Suppose, for contradiction, that $sqrt(2) + sqrt(3)$ is rational.\n"
+      "Let $r = sqrt(2) + sqrt(3)$.\n"
+      "Then $r^2 = 5 + 2 sqrt(6)$, so $sqrt(6) = (r^2 - 5)/2$.\n"
+      "Since $r$ is rational, $(r^2 - 5)/2$ is rational, so $sqrt(6)$ is "
+      "rational.\n"
+      "But $sqrt(6)$ is irrational, a contradiction.\n"
+      "Hence $sqrt(2) + sqrt(3)$ is irrational.\n";
+  Run s = spec_run(sum23, make_spec({}, "sqrt(2) + sqrt(3) notin QQ"));
+  CHECK_EQ(s.o.verdict, std::string("halmos"));
+  CHECK(s.has("\"tactic\":\"known\""));
+  CHECK(s.has("\"tactic\":\"closure\""));
 
-    // Roots behave: sqrt(8) = 2 sqrt(2), and a false root identity is wrong
-    // only with evidence (none exists for sqrt(2)), so it goes to review.
-    Run eight = spec_run("Then $sqrt(8) = 2 sqrt(2)$.\n",
-                         make_spec({}, "sqrt(8) = 2 sqrt(2)"));
-    CHECK_EQ(eight.o.verdict, std::string("halmos"));
-    Run bad = spec_run("Then $sqrt(8) = 3 sqrt(2)$.\n",
+  // Roots behave: sqrt(8) = 2 sqrt(2), and a false root identity is wrong
+  // only with evidence (none exists for sqrt(2)), so it goes to review.
+  Run eight = spec_run("Then $sqrt(8) = 2 sqrt(2)$.\n",
                        make_spec({}, "sqrt(8) = 2 sqrt(2)"));
-    CHECK(bad.o.review);
-    // sqrt(x^2) is not x: the sign of the root is sampled.
-    Run sq = spec_run("Then $sqrt(x^2) = x$.\n", make_spec({}, "x = x"));
-    CHECK(!sq.has("\"status\":\"ok\""));
-  }
+  CHECK_EQ(eight.o.verdict, std::string("halmos"));
+  Run bad = spec_run("Then $sqrt(8) = 3 sqrt(2)$.\n",
+                     make_spec({}, "sqrt(8) = 2 sqrt(2)"));
+  CHECK(bad.o.review);
+  // sqrt(x^2) is not x: the sign of the root is sampled.
+  Run sq = spec_run("Then $sqrt(x^2) = x$.\n", make_spec({}, "x = x"));
+  CHECK(!sq.has("\"status\":\"ok\""));
+}
 
-  void test_not_equal() {
-    // != by a strict inequality, by residues, and by contradiction.
-    Run pos = spec_run("Then $x^2 + 1 > 0$, so $x^2 + 1 != 0$.\n",
-                       make_spec({}, "x^2 + 1 != 0"));
-    CHECK_EQ(pos.o.verdict, std::string("halmos"));
-    Run res = spec_run("Then $x^2 != 4 y + 3$.\n",
-                       make_spec({}, "x^2 != 4y + 3", true));
-    CHECK_EQ(res.o.verdict, std::string("halmos"));
-    CHECK(res.has("\"tactic\":\"residues\",\"mod\":4"));
-    const char* contra =
-        "Suppose, for contradiction, that $x^2 + 1 = 0$.\n"
-        "Then $x^2 = -1$, which is impossible since $x^2 >= 0$.\n";
-    Run c = spec_run(contra, make_spec({}, "x^2 + 1 != 0"));
-    CHECK_EQ(c.o.verdict, std::string("halmos"));
-    // "Assume the contrary" assumes the negation of the goal.
-    const char* contrary =
-        "Assume the contrary.\n"
-        "Then $x^2 = -1 < 0 <= x^2$, a contradiction.\n";
-    Run cc = spec_run(contrary, make_spec({}, "x^2 + 1 != 0"));
-    CHECK_EQ(cc.o.verdict, std::string("halmos"));
-  }
+void test_not_equal() {
+  // != by a strict inequality, by residues, and by contradiction.
+  Run pos = spec_run("Then $x^2 + 1 > 0$, so $x^2 + 1 != 0$.\n",
+                     make_spec({}, "x^2 + 1 != 0"));
+  CHECK_EQ(pos.o.verdict, std::string("halmos"));
+  Run res = spec_run("Then $x^2 != 4 y + 3$.\n",
+                     make_spec({}, "x^2 != 4y + 3", true));
+  CHECK_EQ(res.o.verdict, std::string("halmos"));
+  CHECK(res.has("\"tactic\":\"residues\",\"mod\":4"));
+  const char* contra =
+      "Suppose, for contradiction, that $x^2 + 1 = 0$.\n"
+      "Then $x^2 = -1$, which is impossible since $x^2 >= 0$.\n";
+  Run c = spec_run(contra, make_spec({}, "x^2 + 1 != 0"));
+  CHECK_EQ(c.o.verdict, std::string("halmos"));
+  // "Assume the contrary" assumes the negation of the goal.
+  const char* contrary =
+      "Assume the contrary.\n"
+      "Then $x^2 = -1 < 0 <= x^2$, a contradiction.\n";
+  Run cc = spec_run(contrary, make_spec({}, "x^2 + 1 != 0"));
+  CHECK_EQ(cc.o.verdict, std::string("halmos"));
+}
 
-  void test_induction() {
-    // Gauss's sum, with an ellipsis.
-    const char* gauss =
-        "We prove the statement by induction on $n$.\n"
-        "Base case: $n = 1$: $1 = 1 dot 2 / 2$.\n"
-        "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$ for some "
-        "$k >= 1$.\n"
-        "Then $1 + 2 + ... + k + (k+1) = k(k+1)/2 + (k+1) = (k+1)(k+2)/2$.\n"
-        "By induction, $1 + 2 + ... + n = n(n+1)/2$ for all $n >= 1$.\n";
-    ProofSpec gs = make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2", true);
-    Run g = spec_run(gauss, gs);
-    CHECK_EQ(g.o.verdict, std::string("halmos"));
-    CHECK(g.has("\"tactic\":\"induction\""));
-    CHECK(g.has("base case n = 1; step from k to k + 1"));
-    CHECK(g.has("induction hypothesis"));
+void test_induction() {
+  // Gauss's sum, with an ellipsis.
+  const char* gauss =
+      "We prove the statement by induction on $n$.\n"
+      "Base case: $n = 1$: $1 = 1 dot 2 / 2$.\n"
+      "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$ for some "
+      "$k >= 1$.\n"
+      "Then $1 + 2 + ... + k + (k+1) = k(k+1)/2 + (k+1) = (k+1)(k+2)/2$.\n"
+      "By induction, $1 + 2 + ... + n = n(n+1)/2$ for all $n >= 1$.\n";
+  ProofSpec gs = make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2", true);
+  Run g = spec_run(gauss, gs);
+  CHECK_EQ(g.o.verdict, std::string("halmos"));
+  CHECK(g.has("\"tactic\":\"induction\""));
+  CHECK(g.has("base case n = 1; step from k to k + 1"));
+  CHECK(g.has("induction hypothesis"));
 
-    // The step must reach P(k + 1) in a line of its own.
-    const char* short_step =
-        "Base case: $n = 1$: $1 = 1$.\n"
-        "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$.\n";
-    Run sh = spec_run(short_step, gs);
-    CHECK(sh.o.review);
-    CHECK(sh.has("the inductive step does not reach the statement"));
+  // The step must reach P(k + 1) in a line of its own.
+  const char* short_step =
+      "Base case: $n = 1$: $1 = 1$.\n"
+      "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2$.\n";
+  Run sh = spec_run(short_step, gs);
+  CHECK(sh.o.review);
+  CHECK(sh.has("the inductive step does not reach the statement"));
 
-    // A base case that does not hold is not verified.
-    Run wb = spec_run(
-        "Base case: $n = 1$.\n"
-        "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2 + 1$.\n"
-        "Then $1 + 2 + ... + (k+1) = (k+1)(k+2)/2 + 1$.\n",
-        make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2 + 1", true));
-    CHECK(wb.o.review);
-    CHECK(wb.has("the base case n = 1 is not verified"));
+  // A base case that does not hold is not verified.
+  Run wb = spec_run(
+      "Base case: $n = 1$.\n"
+      "Inductive step: assume $1 + 2 + ... + k = k(k+1)/2 + 1$.\n"
+      "Then $1 + 2 + ... + (k+1) = (k+1)(k+2)/2 + 1$.\n",
+      make_spec({"n >= 1"}, "1 + 2 + ... + n = n(n+1)/2 + 1", true));
+  CHECK(wb.o.review);
+  CHECK(wb.has("the base case n = 1 is not verified"));
 
-    // Sum notation and odd numbers.
-    const char* odd =
-        "Induction on $n$.\n"
-        "Base case: $n = 1$.\n"
-        "Inductive step: suppose $sum_(i=1)^k (2i - 1) = k^2$.\n"
-        "Then $sum_(i=1)^(k+1) (2i - 1) = k^2 + 2k + 1 = (k+1)^2$.\n";
-    Run od =
-        spec_run(odd, make_spec({"n >= 1"}, "sum_(i=1)^n (2i-1) = n^2", true));
-    CHECK_EQ(od.o.verdict, std::string("halmos"));
+  // Sum notation and odd numbers.
+  const char* odd =
+      "Induction on $n$.\n"
+      "Base case: $n = 1$.\n"
+      "Inductive step: suppose $sum_(i=1)^k (2i - 1) = k^2$.\n"
+      "Then $sum_(i=1)^(k+1) (2i - 1) = k^2 + 2k + 1 = (k+1)^2$.\n";
+  Run od =
+      spec_run(odd, make_spec({"n >= 1"}, "sum_(i=1)^n (2i-1) = n^2", true));
+  CHECK_EQ(od.o.verdict, std::string("halmos"));
 
-    // Divisibility with powers, from n = 0.
-    const char* pow4 =
-        "We use induction on $n$.\n"
-        "Base case: $n = 0$: $4^0 - 1 = 0$.\n"
-        "Inductive step: suppose $3 | 4^k - 1$.\n"
-        "Then $4^(k+1) - 1 = 4(4^k - 1) + 3$, so $3 | 4^(k+1) - 1$.\n";
-    Run p4 = spec_run(pow4, make_spec({"n >= 0"}, "3 | 4^n - 1", true));
-    CHECK_EQ(p4.o.verdict, std::string("halmos"));
-    // Starting at n = 1 leaves n = 0 out.
-    std::string from1 = pow4;
-    from1.replace(from1.find("$n = 0$: $4^0 - 1 = 0$"), 22,
-                  "$n = 1$: $4^1 - 1 = 3$");
-    Run f1 = spec_run(from1, make_spec({"n >= 0"}, "3 | 4^n - 1", true));
-    CHECK(f1.o.review);
-    CHECK(f1.has("does not exclude smaller values"));
+  // Divisibility with powers, from n = 0.
+  const char* pow4 =
+      "We use induction on $n$.\n"
+      "Base case: $n = 0$: $4^0 - 1 = 0$.\n"
+      "Inductive step: suppose $3 | 4^k - 1$.\n"
+      "Then $4^(k+1) - 1 = 4(4^k - 1) + 3$, so $3 | 4^(k+1) - 1$.\n";
+  Run p4 = spec_run(pow4, make_spec({"n >= 0"}, "3 | 4^n - 1", true));
+  CHECK_EQ(p4.o.verdict, std::string("halmos"));
+  // Starting at n = 1 leaves n = 0 out.
+  std::string from1 = pow4;
+  from1.replace(from1.find("$n = 0$: $4^0 - 1 = 0$"), 22,
+                "$n = 1$: $4^1 - 1 = 3$");
+  Run f1 = spec_run(from1, make_spec({"n >= 0"}, "3 | 4^n - 1", true));
+  CHECK(f1.o.review);
+  CHECK(f1.has("does not exclude smaller values"));
 
-    // A recurrence: a_(m+1) = 2 a_m + 1 for all m, a_1 = 1.
-    ProofSpec rs = make_spec({"a_1 = 1", "a_(m+1) = 2 a_m + 1", "n >= 1"},
-                             "a_n = 2^n - 1", true);
-    rs.functions = {"a"};
-    rs.forall = {"m"};
-    const char* rec =
-        "We prove $a_n = 2^n - 1$ by induction on $n$.\n"
-        "Base case: $n = 1$: $a_1 = 1 = 2^1 - 1$.\n"
-        "Inductive step: assume $a_k = 2^k - 1$.\n"
-        "Then $a_(k+1) = 2 a_k + 1 = 2(2^k - 1) + 1 = 2^(k+1) - 1$.\n";
-    Run rr = spec_run(rec, rs);
-    CHECK_EQ(rr.o.verdict, std::string("halmos"));
-    CHECK(rr.has("uses the hypothesis with m = k"));
+  // A recurrence: a_(m+1) = 2 a_m + 1 for all m, a_1 = 1.
+  ProofSpec rs = make_spec({"a_1 = 1", "a_(m+1) = 2 a_m + 1", "n >= 1"},
+                           "a_n = 2^n - 1", true);
+  rs.functions = {"a"};
+  rs.forall = {"m"};
+  const char* rec =
+      "We prove $a_n = 2^n - 1$ by induction on $n$.\n"
+      "Base case: $n = 1$: $a_1 = 1 = 2^1 - 1$.\n"
+      "Inductive step: assume $a_k = 2^k - 1$.\n"
+      "Then $a_(k+1) = 2 a_k + 1 = 2(2^k - 1) + 1 = 2^(k+1) - 1$.\n";
+  Run rr = spec_run(rec, rs);
+  CHECK_EQ(rr.o.verdict, std::string("halmos"));
+  CHECK(rr.has("uses the hypothesis with m = k"));
 
-    // Inequalities by induction: powers with a symbolic exponent are atoms,
-    // 2^(k+1) = 2 * 2^k, and 2^k > 0.
-    const char* pow2 =
-        "We use induction on $n$.\n"
-        "Base case: $n = 0$: $2^0 = 1 >= 1$.\n"
-        "Inductive step: assume $2^k >= k + 1$ for some $k >= 0$.\n"
-        "Then $2^(k+1) = 2 dot 2^k >= 2(k + 1) >= k + 2$.\n";
-    Run p2 = spec_run(pow2, make_spec({"n >= 0"}, "2^n >= n + 1", true));
-    CHECK_EQ(p2.o.verdict, std::string("halmos"));
-    // Bernoulli: (1 + x)^n >= 1 + n x for x >= -1.
-    const char* bern =
-        "We use induction on $n$.\n"
-        "Base case: $n = 0$: $(1 + x)^0 = 1 >= 1$.\n"
-        "Inductive step: assume $(1 + x)^k >= 1 + k x$ for some $k >= 0$.\n"
-        "Then $(1 + x)^(k+1) = (1 + x)(1 + x)^k >= (1 + x)(1 + k x)$.\n"
-        "So $(1 + x)^(k+1) >= 1 + (k + 1)x + k x^2 >= 1 + (k + 1) x$.\n";
-    Run bn = spec_run(
-        bern, make_spec({"x >= -1", "n in NN"}, "(1 + x)^n >= 1 + n x"));
-    CHECK_EQ(bn.o.verdict, std::string("halmos"));
-    // A sum bounded by induction: 1 + 1/4 + ... + 1/n^2 <= 2 - 1/n.
-    const char* basel =
-        "We use induction on $n$.\n"
-        "Base case: $n = 1$: $1 <= 2 - 1$.\n"
-        "Inductive step: assume $sum_(i=1)^k 1/i^2 <= 2 - 1/k$ for some "
-        "$k >= 1$.\n"
-        "Then $sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/k + 1/(k+1)^2$.\n"
-        "And $2 - 1/k + 1/(k+1)^2 <= 2 - 1/(k+1)$, since "
-        "$1/k - 1/(k+1) - 1/(k+1)^2 = 1/(k (k+1)^2) > 0$.\n"
-        "So $sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/(k+1)$.\n";
-    Run bs = spec_run(
-        basel, make_spec({"n >= 1"}, "sum_(i=1)^n 1/i^2 <= 2 - 1/n", true));
-    // The peeled step is verified from the hypothesis, and chaining two
-    // bounds with different denominators is their sum.
-    CHECK(
-        bs.has("\"math\":\"sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/k + 1/(k+1)^2\","
-               "\"status\":\"ok\""));
-    CHECK(bs.has("\"cert\":\"the claim is 1 * (line 4) + 1 * (line 5)\""));
-    CHECK_EQ(bs.o.verdict, std::string("halmos"));
-    // A combination needs nonnegative weights: "S <= A" and "B <= A" give
-    // nothing about S and B.
-    Run neg = check(
-        "So $s <= a$.\n"
-        "So $b <= a$.\n"
-        "Hence $s <= b$.\n",
-        {"s <= a", "b <= a"}, "s <= b");
-    CHECK(!neg.has("\"math\":\"s <= b\",\"status\":\"ok\""));
-    // A strict claim needs a strict fact behind it.
-    Run strict = check("Hence $s < b$.\n", {"s <= a", "a <= b"}, "s < b");
-    CHECK(!strict.has("\"status\":\"ok\""));
-    Run st2 =
-        check("Hence $s < b$.\n", {"s <= 1/a", "1/a < b", "a > 0"}, "s < b");
-    CHECK_EQ(st2.o.verdict, std::string("halmos"));
+  // Inequalities by induction: powers with a symbolic exponent are atoms,
+  // 2^(k+1) = 2 * 2^k, and 2^k > 0.
+  const char* pow2 =
+      "We use induction on $n$.\n"
+      "Base case: $n = 0$: $2^0 = 1 >= 1$.\n"
+      "Inductive step: assume $2^k >= k + 1$ for some $k >= 0$.\n"
+      "Then $2^(k+1) = 2 dot 2^k >= 2(k + 1) >= k + 2$.\n";
+  Run p2 = spec_run(pow2, make_spec({"n >= 0"}, "2^n >= n + 1", true));
+  CHECK_EQ(p2.o.verdict, std::string("halmos"));
+  // Bernoulli: (1 + x)^n >= 1 + n x for x >= -1.
+  const char* bern =
+      "We use induction on $n$.\n"
+      "Base case: $n = 0$: $(1 + x)^0 = 1 >= 1$.\n"
+      "Inductive step: assume $(1 + x)^k >= 1 + k x$ for some $k >= 0$.\n"
+      "Then $(1 + x)^(k+1) = (1 + x)(1 + x)^k >= (1 + x)(1 + k x)$.\n"
+      "So $(1 + x)^(k+1) >= 1 + (k + 1)x + k x^2 >= 1 + (k + 1) x$.\n";
+  Run bn =
+      spec_run(bern, make_spec({"x >= -1", "n in NN"}, "(1 + x)^n >= 1 + n x"));
+  CHECK_EQ(bn.o.verdict, std::string("halmos"));
+  // A sum bounded by induction: 1 + 1/4 + ... + 1/n^2 <= 2 - 1/n.
+  const char* basel =
+      "We use induction on $n$.\n"
+      "Base case: $n = 1$: $1 <= 2 - 1$.\n"
+      "Inductive step: assume $sum_(i=1)^k 1/i^2 <= 2 - 1/k$ for some "
+      "$k >= 1$.\n"
+      "Then $sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/k + 1/(k+1)^2$.\n"
+      "And $2 - 1/k + 1/(k+1)^2 <= 2 - 1/(k+1)$, since "
+      "$1/k - 1/(k+1) - 1/(k+1)^2 = 1/(k (k+1)^2) > 0$.\n"
+      "So $sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/(k+1)$.\n";
+  Run bs = spec_run(
+      basel, make_spec({"n >= 1"}, "sum_(i=1)^n 1/i^2 <= 2 - 1/n", true));
+  // The peeled step is verified from the hypothesis, and chaining two
+  // bounds with different denominators is their sum.
+  CHECK(
+      bs.has("\"math\":\"sum_(i=1)^(k+1) 1/i^2 <= 2 - 1/k + 1/(k+1)^2\","
+             "\"status\":\"ok\""));
+  CHECK(bs.has("\"cert\":\"the claim is 1 * (line 4) + 1 * (line 5)\""));
+  CHECK_EQ(bs.o.verdict, std::string("halmos"));
+  // A combination needs nonnegative weights: "S <= A" and "B <= A" give
+  // nothing about S and B.
+  Run neg = check(
+      "So $s <= a$.\n"
+      "So $b <= a$.\n"
+      "Hence $s <= b$.\n",
+      {"s <= a", "b <= a"}, "s <= b");
+  CHECK(!neg.has("\"math\":\"s <= b\",\"status\":\"ok\""));
+  // A strict claim needs a strict fact behind it.
+  Run strict = check("Hence $s < b$.\n", {"s <= a", "a <= b"}, "s < b");
+  CHECK(!strict.has("\"status\":\"ok\""));
+  Run st2 =
+      check("Hence $s < b$.\n", {"s <= 1/a", "1/a < b", "a > 0"}, "s < b");
+  CHECK_EQ(st2.o.verdict, std::string("halmos"));
 
-    // Factorials and binomials peel like sums: Pascal's rule is an identity.
-    Run pascal = spec_run(
-        "Then $binom(n+1, k) = binom(n, k) + binom(n, k-1)$.\n",
-        make_spec({}, "binom(n+1, k) = binom(n, k) + binom(n, k-1)", true));
-    CHECK_EQ(pascal.o.verdict, std::string("halmos"));
-    Run fact = spec_run("Then $(n+1)! = (n+1) n!$.\n",
-                        make_spec({}, "(n+1)! = (n+1) n!", true));
-    CHECK_EQ(fact.o.verdict, std::string("halmos"));
-  }
+  // Factorials and binomials peel like sums: Pascal's rule is an identity.
+  Run pascal = spec_run(
+      "Then $binom(n+1, k) = binom(n, k) + binom(n, k-1)$.\n",
+      make_spec({}, "binom(n+1, k) = binom(n, k) + binom(n, k-1)", true));
+  CHECK_EQ(pascal.o.verdict, std::string("halmos"));
+  Run fact = spec_run("Then $(n+1)! = (n+1) n!$.\n",
+                      make_spec({}, "(n+1)! = (n+1) n!", true));
+  CHECK_EQ(fact.o.verdict, std::string("halmos"));
+}
 
-  void test_functional() {
-    // Cauchy's equation: f(0) = 0 and f(-x) = -f(x).
-    ProofSpec fe = make_spec({"f(x + y) = f(x) + f(y)"}, "f(-x) = -f(x)");
-    fe.functions = {"f"};
-    fe.forall = {"x", "y"};
-    const char* proof =
-        "Setting $x = y = 0$ gives $f(0) = 2 f(0)$, so $f(0) = 0$.\n"
-        "Then $f(0) = f(x) + f(-x)$, so $f(-x) = -f(x)$.\n";
-    Run r = spec_run(proof, fe);
-    CHECK_EQ(r.o.verdict, std::string("halmos"));
-    CHECK(r.has("substitutes x = 0, y = 0 into the hypothesis"));
-    CHECK(r.has("\"tactic\":\"instance\""));
-    // A claim that no instance gives goes to review, never wrong.
-    Run w = spec_run("Then $f(1) = 1$.\n", fe);
-    CHECK(w.o.review);
-    // Declared in the proof instead of the problem.
-    ProofSpec fe2 = fe;
-    fe2.functions.clear();
-    Run d = spec_run("Let $f: RR -> RR$.\n" + std::string(proof), fe2);
-    CHECK_EQ(d.o.verdict, std::string("halmos"));
+void test_functional() {
+  // Cauchy's equation: f(0) = 0 and f(-x) = -f(x).
+  ProofSpec fe = make_spec({"f(x + y) = f(x) + f(y)"}, "f(-x) = -f(x)");
+  fe.functions = {"f"};
+  fe.forall = {"x", "y"};
+  const char* proof =
+      "Setting $x = y = 0$ gives $f(0) = 2 f(0)$, so $f(0) = 0$.\n"
+      "Then $f(0) = f(x) + f(-x)$, so $f(-x) = -f(x)$.\n";
+  Run r = spec_run(proof, fe);
+  CHECK_EQ(r.o.verdict, std::string("halmos"));
+  CHECK(r.has("substitutes x = 0, y = 0 into the hypothesis"));
+  CHECK(r.has("\"tactic\":\"instance\""));
+  // A claim that no instance gives goes to review, never wrong.
+  Run w = spec_run("Then $f(1) = 1$.\n", fe);
+  CHECK(w.o.review);
+  // Declared in the proof instead of the problem.
+  ProofSpec fe2 = fe;
+  fe2.functions.clear();
+  Run d = spec_run("Let $f: RR -> RR$.\n" + std::string(proof), fe2);
+  CHECK_EQ(d.o.verdict, std::string("halmos"));
 
-    // A condition on the variables must hold for the substitution.
-    ProofSpec g = make_spec({"x f(x) = 1"}, "f(1) = 1");
-    g.functions = {"f"};
-    g.forall = {"x"};
-    g.forall_where = {"x != 0"};
-    Run ok = spec_run("Setting $x = 1$ gives $f(1) = 1$.\n", g);
-    CHECK_EQ(ok.o.verdict, std::string("halmos"));
-    Run zero = spec_run("Setting $x = 0$ gives $0 = 1$.\n", g);
-    CHECK(zero.o.review);
-    CHECK(zero.has("does not meet the conditions"));
+  // A condition on the variables must hold for the substitution.
+  ProofSpec g = make_spec({"x f(x) = 1"}, "f(1) = 1");
+  g.functions = {"f"};
+  g.forall = {"x"};
+  g.forall_where = {"x != 0"};
+  Run ok = spec_run("Setting $x = 1$ gives $f(1) = 1$.\n", g);
+  CHECK_EQ(ok.o.verdict, std::string("halmos"));
+  Run zero = spec_run("Setting $x = 0$ gives $0 = 1$.\n", g);
+  CHECK(zero.o.review);
+  CHECK(zero.has("does not meet the conditions"));
 
-    // Spec JSON: functions are single letters.
-    ProofSpec s;
-    std::string err;
-    CHECK(proof_spec_from_json(
-        "{\"goal\":\"f(0) = 0\",\"functions\":[\"f\"],\"forall\":[\"x\"],"
-        "\"forall_where\":[\"x > 0\"]}",
-        s, err));
-    CHECK_EQ(s.functions.size(), (size_t)1);
-    CHECK_EQ(s.forall_where[0], std::string("x > 0"));
-    CHECK(!proof_spec_from_json("{\"goal\":\"x = 0\",\"functions\":[\"fg\"]}",
-                                s, err));
-  }
+  // Spec JSON: functions are single letters.
+  ProofSpec s;
+  std::string err;
+  CHECK(proof_spec_from_json(
+      "{\"goal\":\"f(0) = 0\",\"functions\":[\"f\"],\"forall\":[\"x\"],"
+      "\"forall_where\":[\"x > 0\"]}",
+      s, err));
+  CHECK_EQ(s.functions.size(), (size_t)1);
+  CHECK_EQ(s.forall_where[0], std::string("x > 0"));
+  CHECK(!proof_spec_from_json("{\"goal\":\"x = 0\",\"functions\":[\"fg\"]}", s,
+                              err));
+}
 
-  void test_residue_soundness() {
-    // n(n+1)/2 mod 2 depends on n mod 4: this false claim is not verified.
-    Run half = nt("Then $n(n+1)/2 equiv n (mod 2)$.\n", {},
-                  "n(n+1)/2 equiv n (mod 2)");
-    CHECK(half.o.verdict != "halmos");
-    CHECK(half.has("\"status\":\"wrong\""));
-    // 2^n mod 3 alternates: 2^n equiv n + 1 (mod 3) fails at n = 2.
-    Run pw = nt("Then $2^n equiv n + 1 (mod 3)$.\n", {"n >= 0"},
-                "2^n equiv n + 1 (mod 3)");
-    CHECK(pw.o.verdict != "halmos");
-    // Coprimality: gcd(a, b) = 1 and 2 | a leave b odd.
-    Run cop = nt("Then $2 !| b$.\n", {"gcd(a, b) = 1", "2 | a"}, "2 !| b");
-    CHECK_EQ(cop.o.verdict, std::string("halmos"));
-  }
+void test_residue_soundness() {
+  // n(n+1)/2 mod 2 depends on n mod 4: this false claim is not verified.
+  Run half =
+      nt("Then $n(n+1)/2 equiv n (mod 2)$.\n", {}, "n(n+1)/2 equiv n (mod 2)");
+  CHECK(half.o.verdict != "halmos");
+  CHECK(half.has("\"status\":\"wrong\""));
+  // 2^n mod 3 alternates: 2^n equiv n + 1 (mod 3) fails at n = 2.
+  Run pw = nt("Then $2^n equiv n + 1 (mod 3)$.\n", {"n >= 0"},
+              "2^n equiv n + 1 (mod 3)");
+  CHECK(pw.o.verdict != "halmos");
+  // Coprimality: gcd(a, b) = 1 and 2 | a leave b odd.
+  Run cop = nt("Then $2 !| b$.\n", {"gcd(a, b) = 1", "2 | a"}, "2 !| b");
+  CHECK_EQ(cop.o.verdict, std::string("halmos"));
+}
 
 }  // namespace
 
