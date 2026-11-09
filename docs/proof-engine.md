@@ -933,6 +933,31 @@ When X + Y = 0 the claim also needs n ≥ 1, since 0^0 = 1: with n ≥ 1,
 `sum (-1)^k binom(n, k) = (1 - 1)^n = 0` checks; without it the claim is
 wrong at n = 0. Generally `0^E = 0` checks when the facts show E ≥ 1.
 
+## 4u. Counting and the pigeonhole principle
+
+Counting is arithmetic the cascade already checks: `binom(n, k)` is
+n!/(k! (n − k)!), so `binom(5, 2) = 10`, `5! = 120`,
+`binom(n, 2) = n (n − 1)/2` and Pascal's rule check, n symbolic.
+
+**Pigeonhole.** A line that cites the principle ("pigeonhole",
+"Dirichlet", "principiul cutiei") with plain math for N objects and k
+boxes and a box with at least m is rewritten to the claim
+`N > k (m − 1)`, checked like any inequality from the facts (so N, k and
+m may be expressions: `k n + 1` balls in `n` boxes give `k + 1`).
+
+- k is the number followed by a box word: boxes, holes, remainders,
+  residues, classes, colors, values, groups, parts, regions, squares,
+  pairs, subsets (Romanian: cutii, resturi, clase, culori, valori, …),
+  possibly after "possible"/"distinct". The other number is N.
+- m is the number after "at least" ("cel putin"), else "two"/"same"
+  (2), "three" (3), "four" (4).
+- A line whose math is a relation is not rewritten: "since $n + 1 > n$,
+  by pigeonhole ..." checks `n + 1 > n` as written.
+
+So "$n + 1$ numbers have $n$ possible remainders, so two share one"
+checks, and "$10$ socks in $3$ colors, at least $5$ of one color" is wrong
+(10 > 3 · 4 is false).
+
 ## 5. Problem setup
 
 New fields on proof problems, set under **Checking** on the problem's admin

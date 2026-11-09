@@ -384,6 +384,50 @@ void test_monotone() {
   CHECK(check("Then $ln a < ln b$.\n", {"a < b"}, "ln a < ln b").o.review);
 }
 
+// Every step checks, whatever the goal.
+bool step_ok(const Run& r) {
+  return r.has("\"status\":\"ok\"") && !r.has("\"status\":\"wrong\"") &&
+         !r.has("\"status\":\"review\"");
+}
+
+// Counting: binomials and factorials, and the pigeonhole principle.
+void test_counting() {
+  std::vector<std::string> h = {"n >= 1", "n in NN"};
+  CHECK(
+      step_ok(check("Then $binom(5, 2) = 10$ and $5! = 120$.\n", h, "n >= 0")));
+  CHECK(step_ok(check("Then $binom(n + 1, 2) = n (n + 1)/2$.\n", h, "n >= 0")));
+  Run rem = check(
+      "By the pigeonhole principle, $n + 1$ numbers have only $n$ possible "
+      "remainders, so two of them have the same remainder.\n",
+      h, "n >= 0");
+  CHECK(step_ok(rem));
+  CHECK(
+      rem.has("the pigeonhole principle: n + 1 objects, n boxes, at least 2"));
+  CHECK(
+      step_ok(check("There are $10$ socks in $3$ colors, so by pigeonhole at "
+                    "least $4$ have the same color.\n",
+                    h, "n >= 0")));
+  Run five = check(
+      "There are $10$ socks in $3$ colors, so by pigeonhole at least $5$ "
+      "have the same color.\n",
+      h, "n >= 0");
+  CHECK_EQ(five.o.verdict, std::string("wrong_answer"));
+  CHECK(five.has("the pigeonhole principle does not give this"));
+  CHECK_EQ(check("By pigeonhole, $n$ numbers in $n$ boxes: two share a box.\n",
+                 h, "n >= 0")
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK(
+      step_ok(check("Avem $n + 1$ numere si $n$ resturi posibile, deci din "
+                    "principiul cutiei doua au acelasi rest.\n",
+                    h, "n >= 0")));
+  // m from the facts: kn + 1 objects in n boxes give k + 1 in one box.
+  CHECK(
+      step_ok(check("By pigeonhole, $k n + 1$ balls in $n$ boxes put at least "
+                    "$k + 1$ in one box.\n",
+                    {"n >= 1", "k >= 1", "n in NN", "k in NN"}, "n >= 0")));
+}
+
 // Polynomial divisibility over the rationals; strong induction with
 // several base cases on one line.
 void test_poly_strong() {
@@ -2340,6 +2384,7 @@ void test_check() {
   test_binomial();
   test_nt_more();
   test_poly_strong();
+  test_counting();
   test_statement_goals();
   test_irrational();
   test_not_equal();

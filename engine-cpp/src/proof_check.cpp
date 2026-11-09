@@ -9410,6 +9410,20 @@ struct Checker {
     }
     if (ordered && !ne && stmt.any.size() == 1) {
       order_claim(b, cl, st);
+      if (!cl.pigeon.empty()) {
+        // The pigeonhole principle (docs/proof-engine.md, 4u).
+        if (st.status == ST_OK && st.rule == nullptr) {
+          st.reason = "the pigeonhole principle: " + cl.pigeon;
+        } else if (st.status == ST_WRONG) {
+          st.reason = "the pigeonhole principle does not give this (" +
+                      cl.pigeon + "): it needs " + cl.math +
+                      ", more objects than boxes times one less than the "
+                      "count, and that is false";
+        } else if (st.status == ST_REVIEW) {
+          st.reason = "the pigeonhole principle (" + cl.pigeon + ") needs " +
+                      cl.math + ", which is not shown here";
+        }
+      }
       return;
     }
     if (ordered && !ne && disjunction_claim(b, cl, st)) {
