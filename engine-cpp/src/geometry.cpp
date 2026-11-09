@@ -25,8 +25,8 @@ bool is_word_char(char c) {
 
 // Set names written with doubled capitals are not segments.
 bool set_name(char a, char b) {
-  return a == b && (a == 'R' || a == 'Z' || a == 'N' || a == 'Q' || a == 'C' ||
-                    a == 'P');
+  return a == b &&
+         (a == 'R' || a == 'Z' || a == 'N' || a == 'Q' || a == 'C' || a == 'P');
 }
 
 long double norm(long double x, long double y) {
@@ -74,14 +74,15 @@ bool foot(const GeoVal& p, const GeoVal& a, const GeoVal& b, GeoVal& f) {
   return true;
 }
 
-bool geo_call(const std::string& f, const std::vector<GeoVal>& a,
-              GeoVal& out) {
+bool geo_call(const std::string& f, const std::vector<GeoVal>& a, GeoVal& out) {
   for (auto& v : a) {
     if (!v.point) {
       return false;
     }
   }
-  auto len = [&](int i, int j) { return norm(a[j].x - a[i].x, a[j].y - a[i].y); };
+  auto len = [&](int i, int j) {
+    return norm(a[j].x - a[i].x, a[j].y - a[i].y);
+  };
   if (f == "dist") {
     out = real(len(0, 1));
     return true;
@@ -209,7 +210,10 @@ bool geo_call(const std::string& f, const std::vector<GeoVal>& a,
 // A small, fixed random source: the same proof always gets the same points.
 struct Rng {
   uint64_t s;
-  explicit Rng(uint64_t seed) : s(seed * 2654435761ULL + 0x9E3779B97F4A7C15ULL) {}
+
+  explicit Rng(uint64_t seed)
+      : s(seed * 2654435761ULL + 0x9E3779B97F4A7C15ULL) {}
+
   long double uniform(long double lo, long double hi) {
     s ^= s << 13;
     s ^= s >> 7;
@@ -279,12 +283,12 @@ bool geo_point_name(const std::string& v) {
 
 int geo_arity(const std::string& name) {
   static const std::map<std::string, int> kArity = {
-      {"dist", 2},         {"angle", 3},       {"area", 3},
-      {"perp", 4},         {"para", 4},        {"collinear", 3},
-      {"concyclic", 4},    {"similar", 6},     {"congruent", 6},
-      {"midpoint", 2},     {"centroid", 3},    {"circumcenter", 3},
-      {"orthocenter", 3},  {"incenter", 3},    {"foot", 3},
-      {"reflect", 3},      {"intersect", 4}};
+      {"dist", 2},        {"angle", 3},    {"area", 3},
+      {"perp", 4},        {"para", 4},     {"collinear", 3},
+      {"concyclic", 4},   {"similar", 6},  {"congruent", 6},
+      {"midpoint", 2},    {"centroid", 3}, {"circumcenter", 3},
+      {"orthocenter", 3}, {"incenter", 3}, {"foot", 3},
+      {"reflect", 3},     {"intersect", 4}};
   auto it = kArity.find(name);
   return it == kArity.end() ? 0 : it->second;
 }
@@ -389,9 +393,9 @@ std::string geo_rewrite(const std::string& s, std::vector<int>& map) {
       }
       size_t t2 = 0, e2 = rel ? triangle(skip(j + rl), t2) : 0;
       if (e2) {
-        emit(std::string(rel) + "(" + args(t1, 3) + ", " + args(t2, 3) +
-                 ") = 0",
-             i);
+        emit(
+            std::string(rel) + "(" + args(t1, 3) + ", " + args(t2, 3) + ") = 0",
+            i);
         i = e2;
         continue;
       }
@@ -670,7 +674,8 @@ bool geo_sample(const std::vector<std::string>& points,
         break;
       }
       // The least-norm step: dx = -J^T (J J^T + lambda I)^-1 r.
-      std::vector<std::vector<long double>> A(m, std::vector<long double>(m + 1));
+      std::vector<std::vector<long double>> A(m,
+                                              std::vector<long double>(m + 1));
       long double diag = 0;
       for (size_t i = 0; i < m; i++) {
         for (size_t k = 0; k < m; k++) {

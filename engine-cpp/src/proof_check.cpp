@@ -4041,8 +4041,8 @@ struct Checker {
 
   // The geometry check of an equation (or alternatives) the algebra left
   // open. True: c is now verified; false: st holds the verdict.
-  bool geometry_forms(int b, const std::vector<Form>& forms, bool any,
-                      Check& c, Step& st) {
+  bool geometry_forms(int b, const std::vector<Form>& forms, bool any, Check& c,
+                      Step& st) {
     std::vector<GeoRel> rels;
     for (auto& f : forms) {
       rels.push_back(GeoRel{f.l, f.r, R_EQ});
@@ -7545,8 +7545,8 @@ struct Checker {
       }
       Cert c = prove_order(b, lf, cl.line);
       if (c.tactic == T_NONE && !over_budget && geo_claim(lf.forms)) {
-        int t = geometry_check(
-            b, {GeoRel{lf.forms[0].l, lf.forms[0].r, lf.op}}, false, st);
+        int t = geometry_check(b, {GeoRel{lf.forms[0].l, lf.forms[0].r, lf.op}},
+                               false, st);
         if (t != 1) {
           st.link = multi ? order_text(lf) : "";
           st.status = t == 0 ? ST_WRONG : ST_REVIEW;

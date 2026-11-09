@@ -666,8 +666,7 @@ static int p_call(PS& p) {
       if (p.i > 0 && is_op(p.t[p.i - 1], ')')) {
         p.i--;
       }
-      perr(p, name + " takes " + std::to_string(geo_arity(name)) +
-                  " points");
+      perr(p, name + " takes " + std::to_string(geo_arity(name)) + " points");
       return -1;
     }
     return mk(p, N_CALL, name, args);

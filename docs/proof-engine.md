@@ -715,6 +715,7 @@ checks the algebra. The problem lists its complex variables
 Primes are chosen with p ≡ 1 (mod 4), so i exists. A false complex step
 goes to review (there is no exact complex counterexample yet), and
 statements are not read for geometry: a geometry problem needs its setup.
+For geometry written with named points (AB, angle ABC), see 4v.
 
 ## 4m. Floor, ceil, max and min
 
@@ -957,6 +958,57 @@ m may be expressions: `k n + 1` balls in `n` boxes give `k + 1`).
 So "$n + 1$ numbers have $n$ possible remainders, so two share one"
 checks, and "$10$ socks in $3$ colors, at least $5$ of one color" is wrong
 (10 > 3 · 4 is false).
+
+## 4v. Synthetic geometry
+
+A problem with `proof_spec.geometry` set (the admin switch "Synthetic
+geometry") is about points of the plane: every single capital letter is a
+point. The math is rewritten before parsing:
+
+| written | means |
+| --- | --- |
+| `AB` | the length of segment AB, `dist(A, B)` |
+| `angle ABC`, `∠ABC` | the angle at B, in radians from 0 to π (`60°` is π/3) |
+| `AB ⊥ CD` (`perp`) | `perp(A, B, C, D) = 0`, the cosine of the angle between the lines |
+| `AB ∥ CD` (`parallel`) | `para(A, B, C, D) = 0`, its sine |
+| `triangle ABC ~ triangle DEF` (`∼`) | `similar(A, B, C, D, E, F) = 0` |
+| `triangle ABC ≅ triangle DEF` | `congruent(A, B, C, D, E, F) = 0` |
+
+The constructions are functions of points: `midpoint(A, B)`,
+`centroid`, `circumcenter`, `orthocenter`, `incenter` (of three points),
+`foot(P, A, B)` (the foot of the perpendicular from P to AB),
+`reflect(P, A, B)` (across line AB), `intersect(A, B, C, D)` (of lines AB
+and CD). `area(A, B, C)`, `collinear(A, B, C)` and `concyclic(A, B, C, D)`
+(both `= 0` when they hold) complete the set. Points add, subtract and
+scale (`M = (B + C)/2`); a real variable is a number (`D = B + t (C - B)`
+with `0 < t < 1` puts D inside segment BC).
+
+**How a step is checked.** When the algebra cannot settle a claim that
+mentions points, the judge samples configurations: random coordinates,
+pulled onto the facts known so far (hypotheses, definitions such as
+`Let $H = orthocenter(A, B, C)$`, earlier steps) by Newton's method, then
+kept if every inequality among the facts holds. The claim is checked in
+16 such configurations (tactic `numeric`):
+
+- true in all: the step checks ("true in every configuration sampled from
+  the facts");
+- false in one: the step is wrong, with that configuration as the
+  counterexample (coordinates of each point);
+- fewer than 4 configurations, or the claim undefined in one (an angle
+  at a point that coincides with another): review.
+
+**Degenerate configurations.** "D on AB, E on AC, DE ∥ BC" also holds with
+A, B, C on one line, where AD/AB = AE/AC fails. A coincidence of two
+points, or three points on a line, that holds in some sampled
+configurations but not all is such a degenerate branch, and those
+configurations are dropped. What the facts force (a midpoint on its
+segment) holds in every configuration and stays.
+
+Undirected angles mean the facts must pin down the picture: the opposite
+angles of a cyclic quadrilateral sum to π only when it is convex, so
+`concyclic(A, B, C, D) = 0` alone makes that claim wrong, as it should.
+The check is numerical: exact proofs of geometry steps are the
+complex-number method of 4l.
 
 ## 5. Problem setup
 
