@@ -581,6 +581,25 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
   return true;
 }
 
+// The pigeonhole principle, and the words that name its boxes ("$n$
+// possible remainders", "$k$ colors").
+static const char* const kPigeonhole[] = {
+    "pigeonhole",        "pigeon hole",           "dirichlet",
+    "principiul cutiei", "principiul sertarelor", nullptr};
+static const char* const kPigeonBox[] = {
+    "box",        "boxes",   "hole",       "holes",  "pigeonholes", "remainder",
+    "remainders", "residue", "residues",   "class",  "classes",     "color",
+    "colors",     "colour",  "colours",    "value",  "values",      "category",
+    "categories", "group",   "groups",     "part",   "parts",       "region",
+    "regions",    "square",  "squares",    "drawer", "drawers",     "pair",
+    "pairs",      "subset",  "subsets",    "cutii",  "cutie",       "sertare",
+    "sertar",     "resturi", "rest",       "clase",  "clasa",       "culori",
+    "culoare",    "valori",  "valoare",    "grupe",  "parti",       "regiuni",
+    "patrate",    "perechi", "submultimi", nullptr};
+static const char* const kPigeonQualifier[] = {
+    "possible", "different", "distinct", "posibile",
+    "diferite", "distincte", nullptr};
+
 static bool has_rel(const std::string& s) {
   return s.find_first_of("=<>|") != std::string::npos ||
          s.find("equiv") != std::string::npos ||
@@ -1111,6 +1130,73 @@ struct Parser {
       segs.push_back({n, j});
     }
 
+    // "By the pigeonhole principle, $n + 1$ numbers have $n$ possible
+    // remainders, so two of them share one": the math becomes N > k (m - 1).
+    std::string pigeon;
+    if (has_phrase(all, kPigeonhole) && !segs.empty()) {
+      int obj = -1, box = -1, least = -1;
+      bool ok = true;
+      for (size_t j = 0; j < segs.size() && ok; j++) {
+        const Seg& sg = segs[j];
+        ok = !has_rel(sg.n.s);
+        const std::vector<Word>& before = pw[sg.prose_idx];
+        const std::vector<Word>* after =
+            sg.prose_idx + 1 < pw.size() ? &pw[sg.prose_idx + 1] : nullptr;
+        size_t nb = before.size();
+        bool at_least = nb > 0 && ((before[nb - 1].w == "least") ||
+                                   (before[nb - 1].w == "putin" && nb > 1 &&
+                                    before[nb - 2].w == "cel"));
+        bool is_box = false;
+        if (after) {
+          for (auto& w : *after) {
+            if (in_list(w.w, kPigeonQualifier)) {
+              continue;
+            }
+            is_box = in_list(w.w, kPigeonBox);
+            break;
+          }
+        }
+        int& slot = at_least ? least : is_box ? box : obj;
+        ok = ok && slot < 0;
+        slot = (int)j;
+      }
+      std::string m;
+      if (least >= 0) {
+        m = segs[least].n.s;
+      } else {
+        for (auto& w : all) {
+          if (!m.empty()) {
+            break;
+          }
+          if (w.w == "two" || w.w == "doi" || w.w == "doua" || w.w == "same" ||
+              w.w == "acelasi" || w.w == "aceeasi" || w.w == "aceeasi") {
+            m = "2";
+          } else if (w.w == "three" || w.w == "trei") {
+            m = "3";
+          } else if (w.w == "four" || w.w == "patru") {
+            m = "4";
+          }
+        }
+      }
+      if (ok && obj >= 0 && box >= 0 && !m.empty()) {
+        const Norm& a = segs[obj].n;
+        const Norm& k = segs[box].n;
+        Norm out;
+        size_t at = segs[0].n.src.empty() ? 0 : segs[0].n.src[0];
+        auto put = [&](const std::string& s) {
+          for (char c : s) {
+            out.s += c;
+            out.src.push_back(at);
+          }
+        };
+        put("(" + a.s + ") > (" + k.s + ") ((" + m + ") - 1)");
+        out.end = segs.back().n.end;
+        pigeon = a.s + " objects, " + k.s + " boxes, at least " + m;
+        Seg one{out, segs[0].prose_idx};
+        segs.assign(1, one);
+      }
+    }
+
     size_t first_claim = g.claims.size();
     int prev_role = -1;
     for (size_t j = 0; j < segs.size(); j++) {
@@ -1143,6 +1229,7 @@ struct Parser {
       g.claims[k].coprime = coprime;
       g.claims[k].euclid = euclid;
       g.claims[k].marker = ind_marker;
+      g.claims[k].pigeon = pigeon;
     }
 
     // "..., a contradiction." ends the innermost contradiction block (on the
