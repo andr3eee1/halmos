@@ -1,6 +1,6 @@
 // Live events from /ws/events: your own verdicts, "standings" pings when a
-// scoreboard changes, and rating updates. One shared connection with
-// exponential-backoff reconnects.
+// scoreboard changes, rating updates, and photos arriving from your phone.
+// One shared connection with exponential-backoff reconnects.
 
 import { useEffect, useRef } from "react";
 
@@ -19,7 +19,12 @@ export type LiveEvent =
       score: number | null;
     }
   | { type: "standings"; contest_id: number }
-  | { type: "ratings"; contest_id: number; players: number };
+  | { type: "ratings"; contest_id: number; players: number }
+  | {
+      type: "handoff";
+      handoff: string;
+      action: "connected" | "photo" | "closed";
+    };
 
 type Listener = (e: LiveEvent) => void;
 

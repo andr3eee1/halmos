@@ -239,6 +239,92 @@ code 400 "photos are only accepted on proof problems"
 req bob GET "/api/v1/submissions/$SP"
 has .submission.status review "a proof on a problem without automatic checking waits for review"
 
+echo "== phone photo handoff (docs/phone-handoff.md)"
+# phone METHOD PATH [curl args...]: a phone request, with no cookie jar.
+phone(){
+  local method=$1 path=$2
+  shift 2
+  sleep 0.3  # nginx admits phone uploads at 30/min per address (burst 20)
+  CODE="$(curl -sk --connect-to "$DOMAIN:443:nginx:443" -X "$method" -o /tmp/body -w '%{http_code}' "$@" "$BASE/api/v1/phone-upload$path")"
+  BODY="$(cat /tmp/body)"
+}
+pcfetch(){  # pcfetch USER URL -> "status content-type"
+  curl -sk --connect-to "$DOMAIN:443:nginx:443" -b "/tmp/$1.jar" -o /tmp/photo -w '%{http_code} %{content_type}' "$BASE$2"
+}
+req bob POST /api/v1/photo-handoffs "{\"problem\":\"$P\"}"
+code 400 "phone links are only for proof problems"
+req anon POST /api/v1/photo-handoffs "{\"problem\":\"$PP\"}"
+code 401 "opening a phone link needs a signed-in user"
+req bob POST /api/v1/photo-handoffs "{\"problem\":\"$PP\"}"
+code 201 "the PC opens a phone upload link"
+HID="$(field .handoff.id)"; TOK="$(field .handoff.token)"; HCODE="$(field .handoff.code)"
+echo "log-check-token $TOK"  # e2e.sh greps the stack logs for it; revoked below
+if [[ ${#TOK} -ge 40 && ${#HCODE} == 8 ]]; then pass "the link carries a long token and a short code"; else fail "token/code shape"; fi
+has .handoff.max_photos 6 "the phone link has the usual photo limit"
+phone GET "" -H "Authorization: Bearer $TOK"
+code 200 "the phone opens the link with the token alone"
+has .upload.photos 0 "no photos yet"
+if [[ "$(field '.upload | keys | join(",")')" == "expires_at,max_photos,photos" ]]; then pass "the phone learns nothing beyond its upload status"; else fail "phone status exposes extra fields"; fi
+phone GET ""
+code 410 "no token, no access"
+phone GET "" -H "Authorization: Bearer ${TOK}x"
+code 410 "a wrong token is refused"
+phone GET "" -b /tmp/bob.jar
+code 410 "a session cookie does not open the phone page"
+CODE="$(curl -sk --connect-to "$DOMAIN:443:nginx:443" -o /tmp/body -w '%{http_code}' -H "Authorization: Bearer $TOK" "$BASE/api/v1/submissions")"
+BODY="$(cat /tmp/body)"
+code 401 "the token is not a login: account data stays closed"
+phone POST /photos -H "Authorization: Bearer $TOK" -H 'Content-Type: image/png' --data-binary @/tmp/page.png
+code 201 "the phone uploads a photo"
+has .photo.ordinal 1 "it is the first photo"
+phone POST /photos -H "Authorization: Bearer $TOK" -H 'Content-Type: image/png' --data-binary @/tmp/fake.png
+code 400 "a file that is not an image is refused, as on the PC"
+head -c $((12 << 20)) /dev/zero > /tmp/huge.bin
+phone POST /photos -H "Authorization: Bearer $TOK" -H 'Content-Type: image/jpeg' --data-binary @/tmp/huge.bin
+if [[ "$CODE" == 413 ]]; then pass "an oversized photo is refused"; else fail "an oversized photo is refused (want 413)"; fi
+req bob GET "/api/v1/photo-handoffs/$HID"
+code 200 "the PC sees its session"
+has '.handoff.photos | length' 1 "the photo is waiting for the PC"
+has '.handoff | has("token")' false "the token is shown only once"
+PCODE="$(pcfetch bob "/api/v1/photo-handoffs/$HID/photos/1")"
+if [[ "$PCODE" == "200 image/png" ]] && cmp -s <(head -c 8 /tmp/photo) <(head -c 8 /tmp/page.png); then pass "the PC fetches the photo"; else CODE=$PCODE; fail "the PC fetches the photo"; fi
+req carol GET "/api/v1/photo-handoffs/$HID"
+code 410 "another user cannot see the session"
+PCODE="$(pcfetch carol "/api/v1/photo-handoffs/$HID/photos/1")"
+if [[ "$PCODE" == 410* ]]; then pass "another user cannot fetch its photos"; else CODE=$PCODE; fail "another user cannot fetch its photos"; fi
+req carol DELETE "/api/v1/photo-handoffs/$HID"
+req bob GET "/api/v1/photo-handoffs/$HID"
+code 200 "another user cannot revoke it"
+phone POST /redeem -H 'Content-Type: application/json' --data "{\"code\":\"${HCODE:0:4}-${HCODE:4}\"}"
+code 200 "the short code is traded for a token"
+TOK2="$(field .token)"
+phone POST /redeem -H 'Content-Type: application/json' --data "{\"code\":\"$HCODE\"}"
+code 404 "a code works once"
+for n in 2 3 4 5 6; do
+  phone POST /photos -H "Authorization: Bearer $TOK2" -H 'Content-Type: image/png' --data-binary @/tmp/page.png
+  code 201 "photo $n is uploaded"
+done
+phone POST /photos -H "Authorization: Bearer $TOK" -H 'Content-Type: image/png' --data-binary @/tmp/page.png
+code 409 "a seventh photo is refused"
+pcfetch bob "/api/v1/photo-handoffs/$HID/photos/6" >/dev/null
+cp /tmp/photo /tmp/fromphone.png
+upload bob "problem=$PP" "kind=proof" "photos=@/tmp/fromphone.png;type=image/png"
+code 201 "photos from the phone are submitted like any other"
+req bob DELETE "/api/v1/photo-handoffs/$HID"
+code 204 "sending the proof revokes the link"
+phone GET "" -H "Authorization: Bearer $TOK"
+code 410 "the token is dead after revoke"
+phone GET "" -H "Authorization: Bearer $TOK2"
+code 410 "so is the token traded for the code"
+req bob GET "/api/v1/photo-handoffs/$HID"
+code 410 "the waiting photos are gone"
+req bob POST /api/v1/photo-handoffs "{\"problem\":\"$PP\"}"
+OLD="$(field .handoff.token)"
+req bob POST /api/v1/photo-handoffs "{\"problem\":\"$PP\"}"
+phone GET "" -H "Authorization: Bearer $OLD"
+code 410 "a new link replaces the user's previous one"
+req bob DELETE "/api/v1/photo-handoffs/$(field .handoff.id)"
+
 echo "== proof checking (docs/proof-engine.md)"
 PA="e2e-$RUN-roots"
 SPEC='{"variables":["x"],"hypotheses":["x^2 - 5x + 6 = 0"],"goal":"x = 2 or x = 3"}'

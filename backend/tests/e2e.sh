@@ -38,9 +38,22 @@ client(){
 
 client bootstrap
 MSYS_NO_PATHCONV=1 "${COMPOSE[@]}" exec -T api /app/api promote "alice_$RUN" admin
-if client main; then
-  echo "e2e: all checks passed"
-else
+OUT="$(mktemp)"
+if ! client main | tee "$OUT"; then
   "${COMPOSE[@]}" logs --tail 60 api judge-worker
+  rm -f "$OUT"
   exit 1
 fi
+# Phone upload tokens must never reach a log (docs/phone-handoff.md).
+TOKEN="$(sed -n "s/^log-check-token //p" "$OUT" | tail -n 1)"
+rm -f "$OUT"
+if [[ -z "$TOKEN" ]]; then
+  echo "FAIL the phone handoff checks did not run"
+  exit 1
+fi
+if "${COMPOSE[@]}" logs nginx api 2>&1 | grep -qF "$TOKEN"; then
+  echo "FAIL a phone upload token appears in the nginx or api logs"
+  exit 1
+fi
+echo "ok   phone upload tokens stay out of the logs"
+echo "e2e: all checks passed"

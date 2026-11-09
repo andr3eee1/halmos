@@ -188,5 +188,8 @@ func (s *Server) handleEvent(ctx context.Context, payload []byte) {
 		s.hub.SendUser(ev.UserID, payload)
 	case "ratings":
 		s.hub.Broadcast(payload)
+	case "handoff":
+		// Published by the API itself (handoff.go) for the owner's open pages.
+		s.hub.SendUser(ev.UserID, payload)
 	}
 }
