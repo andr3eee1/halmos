@@ -33,6 +33,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { PhoneHandoff } from "@/components/PhoneHandoff";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -228,6 +229,8 @@ export function ProblemPage() {
               </p>
             ) : p.kind === "proof" ? (
               <ProofForm
+                problem={slug}
+                contest={contestSlug}
                 onSubmit={submitProof}
                 autoChecked={!!p.auto_checked}
               />
@@ -300,17 +303,25 @@ interface PickedPhoto {
 }
 
 // ProofForm takes typed Typst, photos of handwritten pages, or both. On a
-// phone, "Take photo" opens the camera directly.
+// phone, "Take photo" opens the camera directly; on a PC, "Use your phone"
+// hands just the photos to the phone through a QR code.
 function ProofForm({
+  problem,
+  contest,
   onSubmit,
   autoChecked,
 }: {
+  problem: string;
+  contest: string | null;
   onSubmit: (payload: string, photos: Blob[]) => Promise<void>;
   autoChecked: boolean;
 }) {
   const [text, setText] = useState("");
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
   const [busy, setBusy] = useState(false);
+  // Bumped after a submission: the phone panel remounts, which revokes its
+  // upload link.
+  const [round, setRound] = useState(0);
   const [error, setError] = useState<unknown>(null);
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
@@ -338,6 +349,15 @@ function ProofForm({
     setPhotos([...photos, ...picked]);
   }
 
+  // A photo uploaded from the phone (already sanitised by the server).
+  function addFromPhone(file: File) {
+    setPhotos((all) =>
+      all.length >= MAX_PHOTOS
+        ? all
+        : [...all, { file, url: URL.createObjectURL(file) }],
+    );
+  }
+
   function remove(i: number) {
     URL.revokeObjectURL(photos[i].url);
     setPhotos(photos.filter((_, k) => k !== i));
@@ -356,6 +376,7 @@ function ProofForm({
       photos.forEach((p) => URL.revokeObjectURL(p.url));
       setPhotos([]);
       setText("");
+      setRound((r) => r + 1);
     } catch (err) {
       setError(err);
     } finally {
@@ -443,6 +464,13 @@ function ProofForm({
           }}
         />
       </div>
+      <PhoneHandoff
+        key={round}
+        problem={problem}
+        contest={contest}
+        room={MAX_PHOTOS - photos.length}
+        onPhoto={addFromPhone}
+      />
       <Button
         type="submit"
         disabled={busy || (text.trim() === "" && photos.length === 0)}

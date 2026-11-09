@@ -431,3 +431,79 @@ test("anonymous visitors can browse but must sign in to submit", async ({
   expect(errors, errors.join(" | ")).toEqual([]);
   await context.close();
 });
+
+test("photos for a proof are taken on a phone that is not signed in", async ({
+  page,
+  browser,
+}) => {
+  const errors = watchConsole(page);
+  await signIn(page, PLAYER);
+  await page.goto(`/problems/${PROOF}`);
+  await page.getByRole("button", { name: "Use your phone" }).click();
+  const panel = page.getByRole("region", {
+    name: "Upload photos from your phone",
+  });
+  await expect(
+    panel.getByRole("img", { name: "QR code for the phone upload link" }),
+  ).toBeVisible();
+  await expect(panel.getByTestId("handoff-code")).toHaveText(
+    /^[A-Z2-9]{4}-[A-Z2-9]{4}$/,
+  );
+  const link = (await panel.getAttribute("data-link")) ?? "";
+  expect(link).toMatch(/\/phone#t=[\w-]{40,}$/);
+
+  // The phone: its own browser, no session, no navigation.
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const mobile = await phone.newPage();
+  const phoneErrors = watchConsole(mobile);
+  await mobile.goto(link);
+  await expect(
+    mobile.getByRole("heading", { name: "Photograph your handwritten proof" }),
+  ).toBeVisible();
+  expect(new URL(mobile.url()).hash, "the token is wiped from the URL").toBe(
+    "",
+  );
+  await expect(mobile.getByRole("link")).toHaveCount(0);
+  await expect(panel.getByText("Phone connected")).toBeVisible();
+
+  await mobile.locator("input[name=photos]").setInputFiles([
+    { name: "page-1.png", mimeType: "image/png", buffer: PAGE_PNG },
+    { name: "page-2.png", mimeType: "image/png", buffer: PAGE_PNG },
+  ]);
+  await expect(mobile.getByText("2 of 6 photos sent")).toBeVisible();
+  await expect(mobile.getByLabel("Photo 2: sent")).toBeVisible();
+
+  // The PC: both photos joined the proof form live.
+  await expect(page.getByAltText("Page 2")).toBeVisible();
+  await expect(
+    panel.getByText("2 photos received from your phone."),
+  ).toBeVisible();
+  await mobile.getByRole("button", { name: "Done" }).click();
+  await expect(mobile.getByText("All done")).toBeVisible();
+
+  // Submitting sends them with the proof and revokes the link.
+  await page.getByRole("button", { name: "Submit proof" }).click();
+  await expect(
+    page.getByRole("button", { name: "Use your phone" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".problem-side tr", { hasText: "proof" }),
+  ).toHaveCount(4);
+  const again = await phone.newPage();
+  await again.goto(link);
+  await expect(again.getByText("This link has expired")).toBeVisible();
+  await page
+    .locator(".problem-side tr", { hasText: "proof" })
+    .first()
+    .getByRole("link")
+    .click();
+  await expect(page.getByText("Page 1 of 2")).toBeVisible();
+
+  expect(errors, errors.join(" | ")).toEqual([]);
+  expect(phoneErrors, phoneErrors.join(" | ")).toEqual([]);
+  await phone.close();
+});

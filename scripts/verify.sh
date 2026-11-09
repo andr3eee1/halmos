@@ -100,6 +100,9 @@ shellcheck_all(){
 
 stack_up(){
   [[ -f "$ROOT/docker/.env" ]] || bash "$ROOT/docker/scripts/gen-secrets.sh" halmos.test
+  # nginx needs a certificate before it turns healthy (e2e.sh makes one too,
+  # but only once the stack is up): a fresh checkout has none.
+  bash "$ROOT/docker/scripts/gen-dev-certs.sh" >/dev/null
   # Fresh volumes every run: nothing left over from the last one.
   "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1
   "${COMPOSE[@]}" up -d --build --wait

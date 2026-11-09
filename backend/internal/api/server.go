@@ -22,21 +22,23 @@ import (
 	"github.com/andr3eee1/halmos/backend/internal/auth"
 	"github.com/andr3eee1/halmos/backend/internal/config"
 	"github.com/andr3eee1/halmos/backend/internal/events"
+	"github.com/andr3eee1/halmos/backend/internal/handoff"
 	"github.com/andr3eee1/halmos/backend/internal/standings"
 )
 
 type Server struct {
-	cfg   config.Config
-	db    *pgxpool.Pool
-	rdb   *redis.Client
-	sess  *auth.Sessions
-	board *standings.Board
-	hub   *events.Hub
-	log   *slog.Logger
+	cfg     config.Config
+	db      *pgxpool.Pool
+	rdb     *redis.Client
+	sess    *auth.Sessions
+	board   *standings.Board
+	hub     *events.Hub
+	handoff *handoff.Store
+	log     *slog.Logger
 }
 
 func New(cfg config.Config, db *pgxpool.Pool, rdb *redis.Client, log *slog.Logger) *Server {
-	return &Server{
+	s := &Server{
 		cfg:   cfg,
 		db:    db,
 		rdb:   rdb,
@@ -45,6 +47,8 @@ func New(cfg config.Config, db *pgxpool.Pool, rdb *redis.Client, log *slog.Logge
 		hub:   events.NewHub(),
 		log:   log,
 	}
+	s.handoff = newHandoffStore(s)
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -75,6 +79,14 @@ func (s *Server) Handler() http.Handler {
 	route("GET /api/v1/submissions", s.listSubmissions)
 	route("GET /api/v1/submissions/{id}", s.getSubmission)
 	route("GET /api/v1/submissions/{id}/attachments/{ordinal}", s.getAttachment)
+
+	route("POST /api/v1/photo-handoffs", s.createHandoff)
+	route("GET /api/v1/photo-handoffs/{id}", s.getHandoff)
+	route("GET /api/v1/photo-handoffs/{id}/photos/{ordinal}", s.getHandoffPhoto)
+	route("DELETE /api/v1/photo-handoffs/{id}", s.deleteHandoff)
+	route("GET /api/v1/phone-upload", s.phoneStatus)
+	route("POST /api/v1/phone-upload/redeem", s.phoneRedeem)
+	route("POST "+phoneUploadPath, s.phoneUpload)
 
 	route("POST /api/v1/admin/problems", s.adminCreateProblem)
 	route("PUT /api/v1/admin/problems/{slug}", s.adminUpdateProblem)
@@ -316,6 +328,8 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		limit := int64(128 << 10)
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/submissions" && isMultipart(r) {
 			limit = maxUploadBytes
+		} else if r.Method == http.MethodPost && r.URL.Path == phoneUploadPath {
+			limit = maxPhotoBytes + 1<<10
 		}
 		r.Body = http.MaxBytesReader(sw, r.Body, limit)
 

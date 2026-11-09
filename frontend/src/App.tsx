@@ -1,6 +1,13 @@
 import { Moon, Sun } from "lucide-react";
 import { Suspense, type ReactNode } from "react";
-import { Link, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import {
+  Link,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 
 import { isStaff, useAuth } from "@/auth";
 import { Qed, UserLink } from "@/components/common";
@@ -22,6 +29,7 @@ import {
   LandingPage,
   LeaderboardPage,
   LoginPage,
+  PhonePage,
   PlagiarismPage,
   ProblemEditPage,
   ProblemPage,
@@ -175,6 +183,15 @@ function Footer() {
 }
 
 export function App() {
+  // The phone upload page stands alone: no header, footer or navigation.
+  const { pathname } = useLocation();
+  if (pathname === "/phone") {
+    return (
+      <Suspense fallback={null}>
+        <PhonePage />
+      </Suspense>
+    );
+  }
   return (
     <>
       <Header />
