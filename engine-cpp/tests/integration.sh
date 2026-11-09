@@ -7,7 +7,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-COMPOSE=(docker compose -f "$ROOT/docker/docker-compose.yml")
+# The suites run against their own stack (docker/docker-compose.test.yml):
+# its own database, so test data never lands in the dev stack's.
+PROJECT="${HALMOS_TEST_PROJECT:-halmos-test}"
+COMPOSE=(docker compose -p "$PROJECT" -f "$ROOT/docker/docker-compose.yml"
+  -f "$ROOT/docker/docker-compose.test.yml")
 RUN="$(date +%s)$RANDOM"
 HASH='$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2g'
 fails=0
