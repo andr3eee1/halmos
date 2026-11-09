@@ -127,7 +127,7 @@ static bool is_func_word(const std::string& w) {
   return w == "frac" || w == "sqrt" || w == "root" || w == "gcd" ||
          w == "lcm" || w == "abs" || w == "binom" || w == "pi" ||
          w == "floor" || w == "ceil" || w == "max" || w == "min" ||
-         is_trig_word(w) || is_log_word(w) || is_conj_word(w);
+         w == "phi" || is_trig_word(w) || is_log_word(w) || is_conj_word(w);
 }
 
 static bool declared(const ParseOpts* o, const std::string& name) {
@@ -660,6 +660,36 @@ static int p_call(PS& p) {
       return -1;
     }
     args.push_back(a);
+  }
+  if (name == "phi") {
+    // Euler's totient of a number: phi(10) = 4.
+    const Node* a = args.size() == 1 ? &p.e->n[args[0]] : nullptr;
+    int64_t n = 0;
+    bool num = a && a->k == N_NUM && a->text.size() <= 12 &&
+               a->text.find('.') == std::string::npos;
+    if (num) {
+      n = std::stoll(a->text);
+    }
+    if (!num || n < 1) {
+      if (p.i > 0 && is_op(p.t[p.i - 1], ')')) {
+        p.i--;
+      }
+      perr(p, "phi(n), Euler's totient, is known for a positive number n");
+      return -1;
+    }
+    int64_t r = n, m = n;
+    for (int64_t q = 2; q * q <= m; q++) {
+      if (m % q == 0) {
+        while (m % q == 0) {
+          m /= q;
+        }
+        r -= r / q;
+      }
+    }
+    if (m > 1) {
+      r -= r / m;
+    }
+    return mk_int(p, r);
   }
   if (geo_arity(name) > 0) {
     if ((int)args.size() != geo_arity(name)) {
@@ -3346,6 +3376,59 @@ static bool function_decl(const std::string& src, Statement& s) {
   return true;
 }
 
+// "x equiv 0, 1, 2 (mod 4)": one alternative per residue, "x equiv 0 (mod 4)
+// or x equiv 1 (mod 4) or ...". False when src is not of that form.
+static bool comma_residues(const std::string& s, std::string& out) {
+  size_t eq = s.find("equiv");
+  if (eq == std::string::npos || (eq > 0 && s[eq - 1] == 'n') ||
+      s.find("equiv", eq + 5) != std::string::npos ||
+      s.find(" or ") != std::string::npos) {
+    return false;
+  }
+  size_t md = s.find("mod", eq + 5);
+  if (md == std::string::npos) {
+    return false;
+  }
+  size_t cut = md;
+  size_t k = md;
+  while (k > eq + 5 && s[k - 1] == ' ') {
+    k--;
+  }
+  if (k > eq + 5 && s[k - 1] == '(') {
+    cut = k - 1;
+  }
+  std::string lhs = s.substr(0, eq);
+  if (lhs.find_first_of("=<>,") != std::string::npos) {
+    return false;
+  }
+  std::vector<std::string> parts;
+  std::string cur;
+  int depth = 0;
+  for (size_t i = eq + 5; i < cut; i++) {
+    char c = s[i];
+    depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+    if (c == ',' && depth == 0) {
+      parts.push_back(cur);
+      cur.clear();
+    } else {
+      cur += c;
+    }
+  }
+  parts.push_back(cur);
+  if (parts.size() < 2) {
+    return false;
+  }
+  std::string mod = s.substr(cut);
+  out.clear();
+  for (auto& p : parts) {
+    if (p.find_first_not_of(' ') == std::string::npos) {
+      return false;
+    }
+    out += (out.empty() ? "" : " or ") + lhs + "equiv " + p + " " + mod;
+  }
+  return true;
+}
+
 bool stmt_parse(const std::string& src, Statement& s, ExprErr& err,
                 const ParseOpts* opts) {
   s = Statement();
@@ -3353,6 +3436,16 @@ bool stmt_parse(const std::string& src, Statement& s, ExprErr& err,
   if ((int)src.size() > EXPR_MAX_LEN) {
     err = {EXPR_MAX_LEN, "math is longer than 4096 characters"};
     return false;
+  }
+  {
+    std::string alt;
+    if (comma_residues(src, alt)) {
+      bool ok = stmt_parse(alt, s, err, opts);
+      if (!ok) {
+        err.pos = std::min<int>(err.pos, (int)src.size());
+      }
+      return ok;
+    }
   }
   if (function_decl(src, s)) {
     return true;

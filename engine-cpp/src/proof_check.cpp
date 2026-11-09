@@ -1953,6 +1953,28 @@ struct Checker {
           return true;
         }
       }
+      // Cancelling what the facts say is nonzero, though the equation does
+      // not show it as a factor: a (x^2 - y^2) + b (x - y) = 0 with x != y
+      // gives a (x + y) + b = 0.
+      int ne_seen = 0;
+      for (auto* ne : s.facts) {
+        if (ne->kind != F_NE || ne->forms.size() != 1 || ne_seen++ >= 8) {
+          continue;
+        }
+        Expr dx;
+        int l = copy_rec(*ne->forms[0].l, ne->forms[0].l->root, dx);
+        int r = copy_rec(*ne->forms[0].r, ne->forms[0].r->root, dx);
+        dx.n.push_back(Node{N_SUB, "", {l, r}});
+        dx.root = (int)dx.n.size() - 1;
+        const Expr* d = own(dx);
+        if (proportional2(s, Term{{target}, d}, tf)) {
+          out.tactic = T_DIVIDE;
+          out.from = {f->line, ne->line};
+          out.divisor = d;
+          out.divisor_ok = true;
+          return true;
+        }
+      }
     }
     return false;
   }
@@ -2630,9 +2652,7 @@ struct Checker {
     Fact gf;
     gf.kind = F_EQ;
     gf.forms = {f};
-    if (fact_is_goal(gf)) {
-      return false;
-    }
+    bool goal = fact_is_goal(gf);
     for (int side = 0; side < 2; side++) {
       const Expr& se = *(side == 0 ? f.l : f.r);
       const Expr& fe = *(side == 0 ? f.r : f.l);
@@ -2665,6 +2685,9 @@ struct Checker {
         continue;
       }
       Expr body = expr_sub(se, s.kids[2]);
+      if (goal && !summand_shown(body, s.text)) {
+        continue;  // the goal stated as a known formula, nothing shown
+      }
       Expr step = expr_subst(body, {{s.text, &upper}});
       Expr prev = expr_subst(fe, {{n, lin_comb({{1, var_expr(n)}}, -1, 1)}});
       Expr rhs = join(prev, step, prod ? N_MUL : N_ADD);
@@ -3131,6 +3154,29 @@ struct Checker {
           base = (int64_t)((i128)base * base % m);
         }
         out = r;
+        return true;
+      }
+      case N_SUM:
+      case N_PROD: {
+        // Bounds that are numbers here: 6! = prod_(i=1)^6 i (Wilson).
+        Rat lo, hi;
+        if (rat_eval(e, x.kids[0], v, lo) != 1 ||
+            rat_eval(e, x.kids[1], v, hi) != 1 || lo.d != 1 || hi.d != 1 ||
+            hi.n - lo.n > 100000) {
+          return false;
+        }
+        int64_t acc = x.k == N_SUM ? 0 : 1 % m;
+        RatVals w = v;
+        w.push_back({x.text, Rat{0, 1}});
+        for (int64_t i = lo.n; i <= hi.n; i++) {
+          w.back().second = Rat{i, 1};
+          int64_t t;
+          if (!modval(e, x.kids[2], w, m, t)) {
+            return false;
+          }
+          acc = x.k == N_SUM ? (acc + t) % m : (int64_t)((i128)acc * t % m);
+        }
+        out = acc;
         return true;
       }
       default:
@@ -4066,6 +4112,567 @@ struct Checker {
   static constexpr const char* kGeoUnknown =
       "could not check this geometry step: too few configurations satisfy "
       "the facts, or the claim is undefined in one";
+
+  // ------------------------------------- distinct roots of one equation
+  //
+  // P(x) = 0, P(y) = 0 and x != y give (P(x) - P(y))/(x - y) = 0, and with
+  // a third root z the same again: Vieta's relations follow from the facts
+  // (docs/proof-engine.md, 4w).
+
+  std::set<std::pair<int, size_t>> roots_done;  // branch, facts seen
+
+  // Adds the divided differences of equations that are the same equation
+  // in two variables known to differ. True if one was added.
+  bool distinct_roots(int b) {
+    bool any = false;
+    for (int round = 0; round < 2; round++) {
+      Scope s = scope(b);
+      if (!roots_done.insert({b, s.facts.size()}).second) {
+        return any;
+      }
+      std::vector<const Fact*> eqs;
+      for (auto* f : s.facts) {
+        if (f->kind == F_EQ && f->forms.size() == 1 && eqs.size() < 16) {
+          eqs.push_back(f);
+        }
+      }
+      std::vector<Fact> found;
+      for (size_t i = 0; i < eqs.size(); i++) {
+        std::set<std::string> vi;
+        vars_of(eqs[i]->forms[0], vi);
+        for (size_t j = i + 1; j < eqs.size(); j++) {
+          std::set<std::string> vj;
+          vars_of(eqs[j]->forms[0], vj);
+          for (auto& u : vi) {
+            for (auto& v : vj) {
+              if (u == v || vi.count(v) || vj.count(u) || params.count(u) ||
+                  params.count(v)) {
+                continue;
+              }
+              Fact moved = subst_fact(*eqs[i], {{u, var_expr(v)}}, 0);
+              if (!proportional2(s, Term{moved.forms, nullptr},
+                                 Term{eqs[j]->forms, nullptr})) {
+                continue;
+              }
+              Expr gap;
+              int a = copy_rec(*var_expr(u), 0, gap);
+              int c = copy_rec(*var_expr(v), 0, gap);
+              gap.n.push_back(Node{N_SUB, "", {a, c}});
+              gap.root = (int)gap.n.size() - 1;
+              if (!known_nonzero(s, own(gap))) {
+                continue;
+              }
+              // ((Li - Ri) - (Lm - Rm)) / (u - v) = 0
+              const Form& fi = eqs[i]->forms[0];
+              const Form& fm = moved.forms[0];
+              Expr q;
+              int li = copy_rec(*fi.l, fi.l->root, q);
+              int ri = copy_rec(*fi.r, fi.r->root, q);
+              int lm = copy_rec(*fm.l, fm.l->root, q);
+              int rm = copy_rec(*fm.r, fm.r->root, q);
+              int di = (int)q.n.size();
+              q.n.push_back(Node{N_SUB, "", {li, ri}});
+              int dm = (int)q.n.size();
+              q.n.push_back(Node{N_SUB, "", {lm, rm}});
+              int top = (int)q.n.size();
+              q.n.push_back(Node{N_SUB, "", {di, dm}});
+              int den = copy_rec(gap, gap.root, q);
+              q.n.push_back(Node{N_DIV, "", {top, den}});
+              q.root = (int)q.n.size() - 1;
+              Fact d;
+              d.kind = F_EQ;
+              d.forms = {Form{own(q), zero}};
+              d.line = std::max(eqs[i]->line, eqs[j]->line);
+              d.taint = std::max(eqs[i]->taint, eqs[j]->taint);
+              // Once: D(x, y) and D(y, x) are the same equation.
+              bool known = false;
+              for (auto* f : s.facts) {
+                known = known || (f->kind == F_EQ &&
+                                  proportional2(s, Term{f->forms, nullptr},
+                                                Term{d.forms, nullptr}));
+              }
+              for (auto& o : found) {
+                known = known || proportional2(s, Term{o.forms, nullptr},
+                                               Term{d.forms, nullptr});
+              }
+              if (!known) {
+                found.push_back(d);
+              }
+            }
+          }
+        }
+      }
+      if (found.empty()) {
+        return any;
+      }
+      for (auto& d : found) {
+        add_fact(b, d);
+      }
+      any = true;
+    }
+    return any;
+  }
+
+  // A combination of the facts in which a fact may also be multiplied by a
+  // variable: xy - 6 = x (x + y - 5) - (x^2 - 5x + 6). Checked like span(),
+  // at more points than there are columns (docs/proof-engine.md, 4w).
+  bool multiplied_combination(int b, const Form& target, Check& out) {
+    Scope s = scope(b);
+    std::set<int> lines;
+    for (uint64_t p : {p1, p2}) {
+      std::vector<const Fact*> facts = premises(s, p, 12);
+      if (facts.empty()) {
+        return false;
+      }
+      std::set<std::string> vs;
+      vars_of(target, vs);
+      for (auto* f : facts) {
+        for (auto& fm : f->forms) {
+          vars_of(fm, vs);
+        }
+      }
+      std::vector<std::string> mult;
+      for (auto& v : vs) {
+        if (!params.count(v) && mult.size() < 6) {
+          mult.push_back(v);
+        }
+      }
+      std::vector<Term> terms;
+      std::vector<const Fact*> owner;
+      for (auto* f : facts) {
+        terms.push_back(Term{f->forms, nullptr});
+        owner.push_back(f);
+        for (auto& v : mult) {
+          terms.push_back(Term{f->forms, var_expr(v)});
+          owner.push_back(f);
+        }
+      }
+      terms.push_back(Term{{target}, nullptr});
+      size_t n = terms.size() - 1;
+      std::vector<std::vector<uint64_t>> a;
+      if (!table(s, p, terms, (int)n + 16, a)) {
+        return false;
+      }
+      std::vector<int> pivot_col;
+      size_t r = 0;
+      for (size_t c = 0; c < n && r < a.size(); c++) {
+        size_t piv = r;
+        while (piv < a.size() && a[piv][c] == 0) {
+          piv++;
+        }
+        if (piv == a.size()) {
+          continue;
+        }
+        std::swap(a[piv], a[r]);
+        uint64_t inv = minv(a[r][c], p);
+        for (auto& v : a[r]) {
+          v = mmul(v, inv, p);
+        }
+        for (size_t i = 0; i < a.size(); i++) {
+          if (i != r && a[i][c] != 0) {
+            uint64_t f = a[i][c];
+            for (size_t j = 0; j <= n; j++) {
+              a[i][j] = msub(a[i][j], mmul(f, a[r][j], p), p);
+            }
+          }
+        }
+        pivot_col.push_back((int)c);
+        r++;
+      }
+      for (size_t i = r; i < a.size(); i++) {
+        if (a[i][n] != 0) {
+          return false;
+        }
+      }
+      for (size_t i = 0; i < pivot_col.size(); i++) {
+        if (a[i][n] != 0) {
+          lines.insert(owner[pivot_col[i]]->line);
+        }
+      }
+    }
+    out.tactic = T_COMBINATION;
+    out.from.assign(lines.begin(), lines.end());
+    step_size(out, target, nullptr);
+    out.note = "a combination of the facts, some multiplied by a variable";
+    return true;
+  }
+
+  // ------------------------------------------- recurrences, closed forms
+  //
+  // docs/proof-engine.md, 4x. A recurrence is a hypothesis for all m,
+  // a(m + k) = G(a(m + k - 1), ..., a(m + j)), with initial values a(i) = c
+  // among the hypotheses. A closed form a(n) = F(n) is the sequence when F
+  // satisfies the recurrence identically and gives the initial values: the
+  // induction, done once.
+
+  struct Recurrence {
+    const Univ* u = nullptr;
+    std::string m;     // the renamed variable, "@m"
+    int64_t k = 0;     // the highest shift, on its own side
+    int64_t jmin = 0;  // the lowest shift
+    int side = 0;      // the side of the form with that call alone
+  };
+
+  // The shifts j of every call fn(m + j) in e; false if a call has another
+  // argument.
+  bool call_shifts(const Expr& e, int id, const std::string& fn,
+                   const std::string& m, std::vector<int64_t>& out) {
+    const Node& x = e.n[id];
+    if (x.k == N_CALL && x.text == fn) {
+      AngleForm af;
+      if (x.kids.size() != 1 || !expr_angle(e, x.kids[0], af) ||
+          af.vars.size() != 1 || af.vars[0].first != m ||
+          af.vars[0].second.n != 1 || af.vars[0].second.d != 1 ||
+          af.pi.n != 0 || af.c.d != 1) {
+        return false;
+      }
+      out.push_back(af.c.n);
+      return true;
+    }
+    for (int k : x.kids) {
+      if (!call_shifts(e, k, fn, m, out)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool find_recurrence(const std::string& fn, Recurrence& r) {
+    for (auto& u : univ) {
+      if (u.vars.size() != 1 || u.f.kind != F_EQ || u.f.forms.size() != 1) {
+        continue;
+      }
+      std::string m = "@" + u.vars[0];
+      const Form& f = u.f.forms[0];
+      for (int side = 0; side < 2; side++) {
+        const Expr& top = *(side == 0 ? f.l : f.r);
+        const Expr& rest = *(side == 0 ? f.r : f.l);
+        std::vector<int64_t> hi, lo;
+        if (top.n[top.root].k != N_CALL || top.n[top.root].text != fn ||
+            !call_shifts(top, top.root, fn, m, hi) || hi.size() != 1 ||
+            !call_shifts(rest, rest.root, fn, m, lo) || lo.empty()) {
+          continue;
+        }
+        if (*std::max_element(lo.begin(), lo.end()) >= hi[0]) {
+          continue;
+        }
+        r.u = &u;
+        r.m = m;
+        r.side = side;
+        r.k = hi[0];
+        r.jmin = *std::min_element(lo.begin(), lo.end());
+        return true;
+      }
+    }
+    return false;
+  }
+
+  int calls_rec(const Expr& e, int id, const std::string& fn,
+                const std::string& var, const Expr& body, Expr& out) {
+    const Node& x = e.n[id];
+    if (x.k == N_CALL && x.text == fn && x.kids.size() == 1) {
+      Expr arg = expr_sub(e, x.kids[0]);
+      Expr inst = expr_subst(body, {{var, &arg}});
+      return copy_rec(inst, inst.root, out);
+    }
+    std::vector<int> kids;
+    for (int k : x.kids) {
+      kids.push_back(calls_rec(e, k, fn, var, body, out));
+    }
+    out.n.push_back(Node{x.k, x.text, kids});
+    return (int)out.n.size() - 1;
+  }
+
+  // e with every call fn(x) replaced by body with var := x.
+  Expr subst_calls(const Expr& e, const std::string& fn, const std::string& var,
+                   const Expr& body) {
+    Expr out;
+    out.root = calls_rec(e, e.root, fn, var, body, out);
+    return out;
+  }
+
+  // body (in var) satisfies the recurrence identically.
+  bool satisfies(const Recurrence& r, const std::string& fn,
+                 const std::string& var, const Expr& body) {
+    const Form& f = r.u->f.forms[0];
+    const Expr* v = var_expr(var);
+    Expr l = expr_subst(*f.l, {{r.m, v}});
+    Expr rr = expr_subst(*f.r, {{r.m, v}});
+    Expr ls = subst_calls(l, fn, var, body);
+    Expr rs = subst_calls(rr, fn, var, body);
+    return identically_zero(raw, Term{{Form{&ls, &rs}}, nullptr});
+  }
+
+  // The initial values fn(i) = c among the hypotheses, by index.
+  std::map<int64_t, const Expr*> initial_values(const std::string& fn) {
+    std::map<int64_t, const Expr*> out;
+    for (auto* f : scope(0).facts) {
+      if (f->kind != F_EQ || f->forms.size() != 1 || f->line != 0) {
+        continue;
+      }
+      for (int side = 0; side < 2; side++) {
+        const Expr& c = *(side == 0 ? f->forms[0].l : f->forms[0].r);
+        const Expr* v = side == 0 ? f->forms[0].r : f->forms[0].l;
+        const Node& x = c.n[c.root];
+        std::set<std::string> vs;
+        vars_rec(*v, v->root, vs);
+        Rat i;
+        if (x.k == N_CALL && x.text == fn && x.kids.size() == 1 && vs.empty() &&
+            rat_eval(c, x.kids[0], {}, i) == 1 && i.d == 1) {
+          out[i.n] = v;
+        }
+      }
+    }
+    return out;
+  }
+
+  // The first `order` initial values, consecutive; empty if one is missing.
+  std::vector<std::pair<int64_t, const Expr*>> first_values(
+      const std::string& fn, int64_t order) {
+    std::map<int64_t, const Expr*> iv = initial_values(fn);
+    std::vector<std::pair<int64_t, const Expr*>> out;
+    if (iv.empty()) {
+      return out;
+    }
+    int64_t i0 = iv.begin()->first;
+    for (int64_t i = i0; i < i0 + order; i++) {
+      if (!iv.count(i)) {
+        return {};
+      }
+      out.push_back({i, iv[i]});
+    }
+    return out;
+  }
+
+  // f is fn(var) = body with fn a declared sequence and no call of fn in
+  // body: a claimed form of the sequence.
+  bool sequence_form(const Form& f, std::string& fn, std::string& var,
+                     const Expr*& body) {
+    for (int side = 0; side < 2; side++) {
+      const Expr& c = *(side == 0 ? f.l : f.r);
+      const Node& x = c.n[c.root];
+      if (x.k != N_CALL || x.kids.size() != 1 || c.n[x.kids[0]].k != N_VAR ||
+          !is_func(x.text)) {
+        continue;
+      }
+      fn = x.text;
+      var = c.n[x.kids[0]].text;
+      body = side == 0 ? f.r : f.l;
+      std::vector<int64_t> s;
+      // A call of fn in body has an argument other than "#none": rejected.
+      return call_shifts(*body, body->root, fn, "#none", s) && s.empty();
+    }
+    return false;
+  }
+
+  bool charac_seen = false;  // a line used the characteristic equation
+
+  int calls_vars_rec(const Expr& e, int id, const std::string& fn,
+                     const std::string& m, Expr& out) {
+    const Node& x = e.n[id];
+    std::vector<int64_t> s;
+    if (x.k == N_CALL && x.text == fn && call_shifts(e, id, fn, m, s)) {
+      out.n.push_back(Node{N_VAR, "#s" + std::to_string(s[0]), {}});
+      return (int)out.n.size() - 1;
+    }
+    std::vector<int> kids;
+    for (int k : x.kids) {
+      kids.push_back(calls_vars_rec(e, k, fn, m, out));
+    }
+    out.n.push_back(Node{x.k, x.text, kids});
+    return (int)out.n.size() - 1;
+  }
+
+  // The sequence's terms, exactly, from its initial values and the
+  // recurrence, up to index upto.
+  bool sequence_terms(const Recurrence& r, const std::string& fn, int64_t upto,
+                      std::map<int64_t, Rat>& vals) {
+    auto iv = first_values(fn, r.k - r.jmin);
+    if (iv.empty()) {
+      return false;
+    }
+    for (auto& p : iv) {
+      Rat x;
+      if (rat_eval(*p.second, {}, x) != 1) {
+        return false;
+      }
+      vals[p.first] = x;
+    }
+    const Form& f = r.u->f.forms[0];
+    const Expr& rest = *(r.side == 0 ? f.r : f.l);
+    Expr rv;
+    rv.root = calls_vars_rec(rest, rest.root, fn, r.m, rv);
+    std::vector<int64_t> shifts;
+    call_shifts(rest, rest.root, fn, r.m, shifts);
+    for (int64_t n = iv.back().first + 1; n <= upto; n++) {
+      int64_t m = n - r.k;
+      RatVals v{{r.m, Rat{m, 1}}};
+      for (int64_t j : shifts) {
+        if (!vals.count(m + j)) {
+          return false;
+        }
+        v.push_back({"#s" + std::to_string(j), vals[m + j]});
+      }
+      Rat x;
+      if (rat_eval(rv, v, x) != 1) {
+        return false;
+      }
+      vals[n] = x;
+    }
+    return true;
+  }
+
+  // A closed form of a recurrent sequence: 1 checked (tactic induction),
+  // 0 refuted at a small index (st says where), -1 neither.
+  int recurrence_closed_form(const Form& f, Check& c, Step& st) {
+    std::string fn, var;
+    const Expr* body = nullptr;
+    Recurrence r;
+    if (!sequence_form(f, fn, var, body) || !find_recurrence(fn, r)) {
+      return -1;
+    }
+    std::map<int64_t, Rat> vals;
+    if (sequence_terms(r, fn, 12, vals)) {
+      for (auto& p : vals) {
+        Rat x;
+        if (rat_eval(*body, {{var, Rat{p.first, 1}}}, x) == 1 &&
+            rat_cmp(x, p.second) != 0) {
+          st.status = ST_WRONG;
+          st.witness = "{" + json_quote(var) + ":" +
+                       json_quote(std::to_string(p.first)) + "}";
+          st.lhs = rat_text(p.second);
+          st.rhs = rat_text(x);
+          st.reason = "false at " + var + " = " + std::to_string(p.first) +
+                      ": the sequence is " + st.lhs + " there, the formula " +
+                      st.rhs;
+          return 0;
+        }
+      }
+    }
+    Fact gf;
+    gf.kind = F_EQ;
+    gf.forms = {f};
+    if (fact_is_goal(gf) && !charac_seen) {
+      return -1;  // the goal stated, not shown
+    }
+    auto iv = first_values(fn, r.k - r.jmin);
+    if (iv.empty() || !satisfies(r, fn, var, *body)) {
+      return -1;
+    }
+    for (auto& p : iv) {
+      Expr at = expr_subst(*body, {{var, num_expr(p.first)}});
+      if (!identically_zero(raw, Term{{Form{&at, p.second}}, nullptr})) {
+        return -1;
+      }
+    }
+    c.tactic = T_INDUCTION;
+    c.note =
+        "it satisfies the recurrence and the initial values, so it is the "
+        "sequence (induction)";
+    return 1;
+  }
+
+  // A line of the characteristic-equation method. Its new letters (the
+  // variable of the equation, the constants A and B) are introduced. A
+  // general solution a(n) = G(n, A, B) checks when G satisfies the
+  // recurrence for all constants; it then holds, together with G at the
+  // initial indices equal to the initial values (which fix A and B). Other
+  // claims on such a line are notes.
+  bool charac_claim(int b, const ProofClaim& cl, Step& st) {
+    charac_seen = true;
+    std::set<std::string> vs;
+    std::vector<const Expr*> es;
+    exprs_of(cl.stmt, es);
+    for (auto* e : es) {
+      vars_rec(*e, e->root, vs);
+    }
+    for (auto& v : vs) {
+      if (!params.count(v)) {
+        allowed.insert(v);
+      }
+    }
+    const Statement& sm = cl.stmt;
+    std::string fn, var;
+    const Expr* body = nullptr;
+    Recurrence r;
+    if (sm.kind == S_CHAIN && sm.any.size() == 1 &&
+        sm.any[0].terms.size() == 2 && sm.any[0].ops[0] == R_EQ) {
+      Form f{&sm.any[0].terms[0], &sm.any[0].terms[1]};
+      if (sequence_form(f, fn, var, body) && find_recurrence(fn, r) &&
+          !satisfies(r, fn, var, *body)) {
+        st.status = ST_WRONG;
+        st.reason =
+            "this form does not satisfy the recurrence, whatever the "
+            "constants";
+        return true;
+      }
+      if (sequence_form(f, fn, var, body) && find_recurrence(fn, r) &&
+          satisfies(r, fn, var, *body)) {
+        for (auto& p : first_values(fn, r.k - r.jmin)) {
+          Fact at;
+          at.kind = F_EQ;
+          at.forms = {Form{own(expr_subst(*body, {{var, num_expr(p.first)}})),
+                           p.second}};
+          at.line = cl.line;
+          add_fact(b, at);
+        }
+        for (auto& fa : facts_of(sm, cl.line)) {
+          add_fact(b, fa);
+        }
+        st.status = ST_OK;
+        st.tactic = T_IDENTITY;
+        st.reason =
+            "the general solution: it satisfies the recurrence for every "
+            "value of the constants";
+        return true;
+      }
+    }
+    st.status = ST_NOTE;
+    st.reason = "the characteristic equation and its roots (not checked)";
+    return true;
+  }
+
+  // ------------------------------------------- identities in new letters
+
+  // Claims like 1/(k (k + 1)) = 1/k - 1/(k + 1) with k new: an identity
+  // holds for every value, so it needs no introduction (docs 4k). Recorded
+  // for telescoping.
+  std::vector<std::pair<std::string, const Statement*>> fresh_ids;
+
+  bool fresh_identity(const ProofClaim& cl, const std::string& fresh,
+                      Step& st) {
+    const Statement& sm = cl.stmt;
+    if (sm.kind != S_CHAIN || sm.any.size() != 1) {
+      return false;
+    }
+    const Chain& ch = sm.any[0];
+    for (size_t i = 0; i < ch.ops.size(); i++) {
+      if (ch.ops[i] != R_EQ ||
+          !identically_zero(
+              raw, Term{{Form{&ch.terms[i], &ch.terms[i + 1]}}, nullptr})) {
+        return false;
+      }
+    }
+    st.status = ST_OK;
+    st.tactic = T_IDENTITY;
+    st.reason = "an identity in " + fresh + ", true for every value";
+    fresh_ids.push_back({fresh, &sm});
+    return true;
+  }
+
+  // The proof showed an identity for this summand (in its own letter).
+  bool summand_shown(const Expr& body, const std::string& idx) {
+    std::string want = canon_rec(body, body.root);
+    for (auto& fi : fresh_ids) {
+      for (auto& t : fi.second->any[0].terms) {
+        Expr ren = expr_subst(t, {{fi.first, var_expr(idx)}});
+        if (canon_rec(ren, ren.root) == want) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   // ------------------------------------------------ the binomial theorem
   //
@@ -7280,6 +7887,9 @@ struct Checker {
     if (positive_factor(strict, s, ps, facts, t, out)) {
       return out;
     }
+    if (difference_substitution(strict, facts, t, out)) {
+      return out;
+    }
     if (monotone_cert(b, claim, line, out)) {
       return out;
     }
@@ -7311,6 +7921,78 @@ struct Checker {
       }
     }
     return out;
+  }
+
+  // Difference substitution (docs/proof-engine.md, 4c): for every order
+  // x1 >= x2 >= ... >= xn >= 0 of the variables, written as sums of
+  // nonnegative gaps (xn = t, x(n-1) = t + u, ...), the claim's polynomial
+  // has no negative coefficient. Schur's inequality and most symmetric
+  // inequalities in nonnegative variables check this way.
+  bool difference_substitution(bool strict, const std::vector<Col>& facts,
+                               const Poly& t, Cert& out) {
+    std::vector<int> vs = poly_vars(t);
+    if (vs.empty() || vs.size() > 4 || poly_degree(t) > 8) {
+      return false;
+    }
+    // The variables the facts make >= 0 (true: > 0).
+    std::map<int, bool> sign;
+    for (auto& c : facts) {
+      if (c.kind != C_FACT || c.p.t.size() != 1) {
+        continue;
+      }
+      const auto& mt = *c.p.t.begin();
+      if (mt.first.size() == 1 && mt.first[0].second == 1 && mt.second.n > 0) {
+        int v = mt.first[0].first;
+        sign[v] = sign[v] || c.strict;
+      }
+    }
+    bool all_strict = true;
+    for (int v : vs) {
+      if (!sign.count(v)) {
+        return false;
+      }
+      all_strict = all_strict && sign[v];
+    }
+    size_t n = vs.size();
+    std::vector<int> gaps;
+    for (size_t i = 0; i < n; i++) {
+      gaps.push_back(pv.id("gap#" + std::to_string(i)));
+    }
+    std::vector<int> perm = vs;
+    std::sort(perm.begin(), perm.end());
+    do {
+      // perm[0] is the largest, perm[n - 1] the smallest.
+      std::map<int, Poly> sub;
+      Poly acc = poly_var(gaps[n - 1]);
+      for (size_t i = n; i-- > 0;) {
+        if (i + 1 < n && !poly_add(acc, poly_var(gaps[i]), acc)) {
+          return false;
+        }
+        sub[perm[i]] = acc;
+      }
+      Poly q;
+      if (!poly_subst(t, sub, q)) {
+        return false;
+      }
+      // Strict: the smallest variable is > 0 and a pure power of it has a
+      // positive coefficient (or the constant is positive).
+      bool pure = false;
+      for (auto& m : q.t) {
+        if (m.second.n < 0) {
+          return false;
+        }
+        pure = pure || m.first.empty() ||
+               (m.first.size() == 1 && m.first[0].first == gaps[n - 1]);
+      }
+      if (strict && !(all_strict && pure)) {
+        return false;
+      }
+    } while (std::next_permutation(perm.begin(), perm.end()));
+    out.tactic = T_CASES;
+    out.text =
+        "every order of the variables gives nonnegative coefficients "
+        "(difference substitution)";
+    return true;
   }
 
   // Ordered facts that force -1 >= 0: the branch cannot happen.
@@ -9651,6 +10333,21 @@ struct Checker {
     if (c.tactic == T_NONE && !over_budget) {
       power_of_zero(b, f, c);
     }
+    if (c.tactic == T_NONE && !over_budget && distinct_roots(b)) {
+      c = verify(b, {f}, cl.line);
+      if (c.tactic != T_NONE) {
+        c.note = "the roots are distinct: (P(x) - P(y))/(x - y) = 0";
+        c.size = 0;  // Vieta's relations, a named step
+      }
+    }
+    if (c.tactic == T_NONE && !over_budget) {
+      multiplied_combination(b, f, c);
+    }
+    if (c.tactic == T_NONE && !over_budget &&
+        recurrence_closed_form(f, c, st) == 0) {
+      st.link = multi ? form_text(f) : "";
+      return false;
+    }
     if ((c.tactic == T_NONE || (c.tactic == T_DIVIDE && !c.divisor_ok)) &&
         !over_budget && geo_claim({f}) &&
         !geometry_forms(b, {f}, false, c, st)) {
@@ -9841,6 +10538,13 @@ struct Checker {
       }
     }
     introduce_parameters(cl);
+    if (!uses_known_vars(cl.stmt, bad) && cl.charac &&
+        charac_claim(b, cl, st)) {
+      return;
+    }
+    if (!uses_known_vars(cl.stmt, bad) && fresh_identity(cl, bad, st)) {
+      return;
+    }
     if (!uses_known_vars(cl.stmt, bad)) {
       st.status = ST_PARSE;
       st.reason = "unknown variable '" + bad +

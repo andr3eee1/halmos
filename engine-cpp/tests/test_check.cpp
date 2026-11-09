@@ -384,6 +384,148 @@ void test_monotone() {
   CHECK(check("Then $ln a < ln b$.\n", {"a < b"}, "ln a < ln b").o.review);
 }
 
+// Cancelling a nonzero factor; Vieta's relations from distinct roots.
+void test_vieta() {
+  ProofSpec quad = make_spec(
+      {"a != 0", "a x^2 + b x + c = 0", "a y^2 + b y + c = 0", "x != y"},
+      "x + y = -b/a");
+  Run sub = spec_run(
+      "Then $a (x^2 - y^2) + b (x - y) = 0$.\n"
+      "Since $x != y$, $a (x + y) + b = 0$.\n"
+      "So $x + y = -b/a$.\n",
+      quad);
+  CHECK_EQ(sub.o.verdict, std::string("halmos"));
+  CHECK(sub.has("\"tactic\":\"divide\""));
+  ProofSpec two = make_spec(
+      {"x^2 - 5 x + 6 = 0", "y^2 - 5 y + 6 = 0", "x != y"}, "x + y = 5");
+  CHECK_EQ(spec_run("By Vieta, $x + y = 5$ and $x y = 6$.\n", two).o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("Then $x + y = 6$.\n", two).o.verdict,
+           std::string("wrong_answer"));
+  // Without x != y the roots may coincide: x + y = 5 does not follow.
+  CHECK(spec_run(
+            "By Vieta, $x + y = 5$.\n",
+            make_spec({"x^2 - 5 x + 6 = 0", "y^2 - 5 y + 6 = 0"}, "x + y = 5"))
+            .o.verdict != std::string("halmos"));
+  ProofSpec three =
+      make_spec({"x^3 - 6 x^2 + 11 x - 6 = 0", "y^3 - 6 y^2 + 11 y - 6 = 0",
+                 "z^3 - 6 z^2 + 11 z - 6 = 0", "x != y", "y != z", "x != z"},
+                "x + y + z = 6");
+  CHECK_EQ(spec_run("By Vieta, $x + y + z = 6$ and $x y + y z + z x = 11$ "
+                    "and $x y z = 6$.\n",
+                    three)
+               .o.verdict,
+           std::string("halmos"));
+}
+
+// Difference substitution: Schur's inequality and its relatives.
+void test_schur() {
+  std::vector<std::string> pos = {"a >= 0", "b >= 0", "c >= 0"};
+  Run s3 = spec_run(
+      "By Schur, $a^3 + b^3 + c^3 + 3 a b c >= a^2 b + a^2 c + b^2 a + b^2 c "
+      "+ c^2 a + c^2 b$.\n",
+      make_spec(pos,
+                "a^3 + b^3 + c^3 + 3 a b c >= a^2 b + a^2 c + b^2 a + "
+                "b^2 c + c^2 a + c^2 b"));
+  CHECK_EQ(s3.o.verdict, std::string("halmos"));
+  CHECK(s3.has("difference substitution"));
+  CHECK_EQ(spec_run("By Schur, $a^4 + b^4 + c^4 + a b c (a + b + c) >= a^3 b "
+                    "+ a^3 c + b^3 a + b^3 c + c^3 a + c^3 b$.\n",
+                    make_spec(pos,
+                              "a^4 + b^4 + c^4 + a b c (a + b + c) >= "
+                              "a^3 b + a^3 c + b^3 a + b^3 c + c^3 a + "
+                              "c^3 b"))
+               .o.verdict,
+           std::string("halmos"));
+  // 2abc instead of 3abc: false at a = b = c = 1.
+  CHECK_EQ(spec_run("By Schur, $a^3 + b^3 + c^3 + 2 a b c >= a^2 b + a^2 c + "
+                    "b^2 a + b^2 c + c^2 a + c^2 b$.\n",
+                    make_spec(pos,
+                              "a^3 + b^3 + c^3 + 2 a b c >= a^2 b + a^2 "
+                              "c + b^2 a + b^2 c + c^2 a + c^2 b"))
+               .o.verdict,
+           std::string("wrong_answer"));
+}
+
+// Congruence notation: factorials, phi, comma lists, a modulus in prose,
+// "has no solution".
+void test_nt_notation() {
+  CHECK_EQ(spec_run("By Wilson's theorem, $6! equiv -1 (mod 7)$.\n",
+                    make_spec({}, "6! equiv -1 (mod 7)", true))
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("By Euler's theorem, since $phi(10) = 4$, $n^4 equiv 1 "
+                    "(mod 10)$.\n",
+                    make_spec({"n in ZZ", "gcd(n, 10) = 1"},
+                              "n^4 equiv 1 (mod 10)", true))
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(
+      spec_run("Then $phi(12) = 6$.\n", make_spec({}, "1 = 1", true)).o.verdict,
+      std::string("wrong_answer"));
+  Run sq = spec_run(
+      "Squares are $0$ or $1$ mod $4$, so $a^2 + b^2 equiv 0, 1, 2 (mod 4)$.\n",
+      make_spec({"a in ZZ", "b in ZZ"}, "a^2 + b^2 nequiv 3 (mod 4)", true));
+  CHECK(
+      sq.has("\"math\":\"a^2 + b^2 equiv 0, 1, 2 (mod 4)\",\"status\":\"ok\""));
+  CHECK_EQ(spec_run("Then $a^2 + b^2 equiv 0, 1 (mod 4)$.\n",
+                    make_spec({"a in ZZ", "b in ZZ"}, "1 = 1", true))
+               .o.verdict,
+           std::string("wrong_answer"));
+  Run mod3 = spec_run(
+      "Modulo $3$, $x^2 equiv 2$ has no solution, so $x^2 - 3 y^2 != 2$.\n",
+      make_spec({"x in ZZ", "y in ZZ"}, "x^2 - 3 y^2 != 2", true));
+  CHECK_EQ(mod3.o.verdict, std::string("halmos"));
+  CHECK(mod3.has("x^2 nequiv 2 (mod 3)"));
+}
+
+// Linear recurrences: the characteristic equation, closed forms checked
+// against the recurrence; telescoping identities in a new letter.
+void test_recurrence() {
+  ProofSpec rec = make_spec(
+      {"a_0 = 2", "a_1 = 3", "a_(m+2) = 3 a_(m+1) - 2 a_m"}, "a_n = 2^n + 1");
+  rec.functions = {"a"};
+  rec.forall = {"m"};
+  Run full = spec_run(
+      "The characteristic equation $t^2 - 3 t + 2 = 0$ has roots $1$ and $2$.\n"
+      "So the general solution is $a_n = A + B 2^n$.\n"
+      "From $a_0 = 2$ and $a_1 = 3$ we get $A + B = 2$ and $A + 2 B = 3$, so "
+      "$A = 1$ and $B = 1$.\n"
+      "Hence $a_n = 2^n + 1$.\n",
+      rec);
+  CHECK_EQ(full.o.verdict, std::string("halmos"));
+  CHECK(full.has("the general solution: it satisfies the recurrence"));
+  Run form = spec_run(
+      "The characteristic equation has roots $1$ and $2$.\n"
+      "So the general solution is $a_n = A + B 3^n$.\n",
+      rec);
+  CHECK_EQ(form.o.verdict, std::string("wrong_answer"));
+  CHECK(form.has("does not satisfy the recurrence"));
+  Run off = spec_run(
+      "The characteristic equation has roots $1$ and $2$.\n"
+      "Hence $a_n = 2^n + 2$.\n",
+      rec);
+  CHECK_EQ(off.o.verdict, std::string("wrong_answer"));
+  CHECK(off.has("\"witness\":{\"n\":\"0\"}"));
+  // The goal stated with nothing shown is not a proof.
+  CHECK(spec_run("So $a_n = 2^n + 1$.\n", rec).o.review);
+  ProofSpec tel = make_spec({"n >= 1", "n in NN"},
+                            "sum_(k=1)^n 1/(k (k + 1)) = 1 - 1/(n + 1)");
+  Run t = spec_run(
+      "Since $1/(k (k + 1)) = 1/k - 1/(k + 1)$, the sum telescopes: "
+      "$sum_(k=1)^n 1/(k (k + 1)) = 1 - 1/(n + 1)$.\n",
+      tel);
+  CHECK_EQ(t.o.verdict, std::string("halmos"));
+  CHECK(t.has("an identity in k, true for every value"));
+  CHECK(spec_run("The sum telescopes, so "
+                 "$sum_(k=1)^n 1/(k (k + 1)) = 1 - 1/(n + 1)$.\n",
+                 tel)
+            .o.review);
+  // A new letter in a claim that is not an identity is still unknown.
+  CHECK_EQ(spec_run("Then $k = 2$.\n", tel).o.verdict,
+           std::string("parse_error"));
+}
+
 // Synthetic geometry: points, lengths, angles, sampled configurations.
 ProofSpec geo(std::vector<std::string> hyps, const std::string& goal) {
   ProofSpec s = make_spec(std::move(hyps), goal);
@@ -1479,10 +1621,12 @@ void test_cases() {
       {"x^2 - 5x + 6 = 0"}, "x^3 = 8");
   CHECK_EQ(one.o.verdict, std::string("wrong_answer"));
   CHECK(one.has("\"witness\":{\"x\":\"3\"}"));
+  // (x^3 = 19x - 30 would follow from the hypothesis times x + 5; x^4 needs
+  // a multiplier of degree two, so only the cases could give it.)
   Run half = check(
-      "Case 1: $x = 2$. Then $x^3 = 8 = 19x - 30$.\n"
-      "In all cases $x^3 = 19x - 30$.\n",
-      {"x^2 - 5x + 6 = 0"}, "x^3 = 19x - 30");
+      "Case 1: $x = 2$. Then $x^4 = 16 = 65x - 114$.\n"
+      "In all cases $x^4 = 65x - 114$.\n",
+      {"x^2 - 5x + 6 = 0"}, "x^4 = 65x - 114");
   CHECK(half.o.review);
   CHECK(half.has("do not visibly cover every possibility"));
 
@@ -2455,6 +2599,10 @@ void test_check() {
   test_nt_more();
   test_poly_strong();
   test_geometry();
+  test_vieta();
+  test_schur();
+  test_nt_notation();
+  test_recurrence();
   test_counting();
   test_statement_goals();
   test_irrational();

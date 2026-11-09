@@ -252,6 +252,14 @@ variables is decided outright. A problem whose whole goal is such a
 congruence is therefore easy to prove in one line, and setters should rely on
 milestones or pose larger goals.
 
+**Notation.** `6!` and other sums and products with number bounds have
+residues, so `6! ≡ -1 (mod 7)` (Wilson) checks. `phi(n)` is Euler's
+totient of a number (`phi(10) = 4`). `x ≡ 0, 1, 2 (mod 4)` is the
+disjunction of the three congruences. "Modulo $3$, $x^2 ≡ 2$ ..." gives the
+modulus to the congruences on the line that have none, and a relation
+followed by "has no solution" ("is impossible", "nu are soluții") is
+claimed negated: "$x^2 ≡ 2$ has no solution" is `x^2 ≢ 2 (mod 3)`.
+
 ## 4c. Inequalities: positivity certificates
 
 An inequality step `L >= R` (or `>`, `<=`, `<`) is checked by an exact
@@ -356,6 +364,16 @@ exponents (`a^(1/2)`; write `sqrt(a)`), inequalities whose only
 certificates need higher-degree multipliers, and power means beyond what squaring reaches. Schur's inequality has a
 certificate but is larger than one unexplained step: cite it ("By
 Schur").
+
+**Difference substitution.** When no certificate is found and every
+variable of the polynomial is known to be `>= 0` (at most four of them,
+degree at most 8), each order `x1 >= x2 >= ... >= xn` is written with
+nonnegative gaps, `xn = t`, `x(n-1) = t + u`, ..., and expanded. No negative
+coefficient in any order proves the step (tactic `cases`, "every order of
+the variables gives nonnegative coefficients"). A strict step also needs
+every variable `> 0` and a positive pure power of `t`. Schur's inequality,
+`a^3 + b^3 + c^3 + 3abc >= sum a^2 b`, and its fourth-degree form check this
+way; with `2abc` the step is wrong at `a = b = c = 1`.
 
 ## 4d. Roots, rationals and functions in the grammar
 
@@ -681,7 +699,15 @@ That is the induction done once, so sums of squares and cubes, geometric
 series, telescoping fractions and products check in one step. A false
 closed form is wrong, with a counterexample from exact sums. Following the
 olympiad rule, the goal itself stated as a known formula is not a proof and
-goes to review; a known formula used on the way is fine.
+goes to review; a known formula used on the way is fine. A proof that first
+shows the summand's identity counts, though: "Since $1/(k(k+1)) = 1/k -
+1/(k+1)$, the sum telescopes: $sum ... = 1 - 1/(n+1)$" checks.
+
+**Identities in a new letter.** A claim in a letter the proof never
+introduced is fine when it is an identity, true for every value of that
+letter, such as `1/(k(k+1)) = 1/k - 1/(k+1)` (tactic `identity`, "an
+identity in k"). Any other claim in an unknown letter is still a parse
+error asking for the letter to be introduced.
 
 A proven closed form is then a rewrite rule: a later claim with that very
 sum replaced by its closed form is checked again (tactic `rewrite`, citing
@@ -1009,6 +1035,44 @@ angles of a cyclic quadrilateral sum to π only when it is convex, so
 `concyclic(A, B, C, D) = 0` alone makes that claim wrong, as it should.
 The check is numerical: exact proofs of geometry steps are the
 complex-number method of 4l.
+
+## 4w. Cancelling, Vieta, and multiplied facts
+
+- **Cancelling what is nonzero.** An equation divided by an expression the
+  facts say is nonzero checks even when the equation does not show it as a
+  factor: from `a(x^2 - y^2) + b(x - y) = 0` and `x != y`,
+  `a(x + y) + b = 0` (tactic `divide`).
+- **Distinct roots.** Equations that are the same equation in two letters
+  known to differ, `P(x) = 0`, `P(y) = 0` with `x != y`, give
+  `(P(x) - P(y))/(x - y) = 0`; with a third root the same again. So "by
+  Vieta, $x + y = 5$ and $x y = 6$" checks for two distinct roots of
+  `t^2 - 5t + 6`, and the three relations for three distinct roots of a
+  cubic. Without `x != y` the roots may coincide and nothing follows.
+- **Facts times a variable.** When no constant combination of the facts
+  gives an equation, the facts may also be multiplied by a variable:
+  `xy - 6 = x(x + y - 5) - (x^2 - 5x + 6)` (tactic `combination`, checked
+  at more points than there are columns, like every combination).
+
+## 4x. Linear recurrences and closed forms
+
+A recurrence is a hypothesis for all m, `a_(m+k) = G(a_(m+k-1), ..., a_m)`
+(`forall: ["m"]`, `functions: ["a"]`), with initial values `a_0 = ...`
+among the hypotheses.
+
+- **A closed form** `a_n = F(n)` checks when F satisfies the recurrence
+  identically and gives the first k initial values (tactic `induction`):
+  the induction, done once. A wrong closed form is refuted at the first
+  index where it differs from the sequence, computed exactly from the
+  recurrence ("false at n = 0: the sequence is 2 there, the formula 3").
+- **The characteristic-equation method.** A line naming the characteristic
+  equation or the general solution introduces its new letters (t, A, B).
+  The characteristic equation and its roots are notes. A general solution
+  `a_n = A + B 2^n` checks when it satisfies the recurrence for every value
+  of the constants, and then holds, together with its values at the initial
+  indices (`A + B = 2`, `A + 2B = 3`), so the constants and the closed form
+  follow as ordinary steps. A form that does not satisfy the recurrence is
+  wrong.
+- As for sums, the goal stated with nothing shown goes to review.
 
 ## 5. Problem setup
 
