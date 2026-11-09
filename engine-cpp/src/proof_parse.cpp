@@ -581,6 +581,19 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
   return true;
 }
 
+// The characteristic-equation method for linear recurrences.
+static const char* const kCharacteristic[] = {
+    "characteristic", "general solution", "for some constants",
+    "caracteristica", "solutia generala", "pentru niste constante",
+    nullptr};
+
+// "$x^2 equiv 2$ has no solution": the relation never holds.
+static const char* const kNoSolution[] = {
+    "has no solution",   "has no solutions", "have no solution",
+    "have no solutions", "is impossible",    "is never true",
+    "never holds",       "nu are solutii",   "nu are solutie",
+    "este imposibil",    "este imposibila",  nullptr};
+
 // The pigeonhole principle, and the words that name its boxes ("$n$
 // possible remainders", "$k$ colors").
 static const char* const kPigeonhole[] = {
@@ -1130,6 +1143,62 @@ struct Parser {
       segs.push_back({n, j});
     }
 
+    // "$x^2 equiv 2$ has no solution": the negated relation is the claim.
+    for (auto& sg : segs) {
+      if (sg.prose_idx + 1 >= pw.size() ||
+          phrase_len(pw[sg.prose_idx + 1], 0, kNoSolution) == 0) {
+        continue;
+      }
+      std::string& s = sg.n.s;
+      size_t at = s.find(" equiv ");
+      if (at != std::string::npos &&
+          s.find("equiv", at + 6) == std::string::npos &&
+          s.find(" or ") == std::string::npos) {
+        s.insert(at + 1, "n");
+        sg.n.src.insert(sg.n.src.begin() + (long)at + 1, sg.n.src[at + 1]);
+        continue;
+      }
+      // A single "=": not <=, >= or !=.
+      size_t eq = s.find('=');
+      if (eq != std::string::npos && s.find('=', eq + 1) == std::string::npos &&
+          (eq == 0 ||
+           (s[eq - 1] != '<' && s[eq - 1] != '>' && s[eq - 1] != '!')) &&
+          s.find_first_of("<>|") == std::string::npos &&
+          s.find(" or ") == std::string::npos) {
+        s.insert(eq, "!");
+        sg.n.src.insert(sg.n.src.begin() + (long)eq, sg.n.src[eq]);
+      }
+    }
+
+    // "Modulo $3$, $x^2 equiv 2$": the prose names the modulus of the
+    // congruences on the line that do not have one.
+    for (size_t j = 0; j < segs.size(); j++) {
+      const std::vector<Word>& before = pw[segs[j].prose_idx];
+      if (before.empty() ||
+          (before.back().w != "modulo" && before.back().w != "mod") ||
+          has_rel(segs[j].n.s)) {
+        continue;
+      }
+      std::string m = segs[j].n.s;
+      bool used = false;
+      for (size_t k = 0; k < segs.size(); k++) {
+        Norm& o = segs[k].n;
+        if (k == j || o.s.find("equiv") == std::string::npos ||
+            o.s.find("mod") != std::string::npos) {
+          continue;
+        }
+        for (char c : " (mod " + m + ")") {
+          o.s += c;
+          o.src.push_back(o.end);
+        }
+        used = true;
+      }
+      if (used) {
+        segs.erase(segs.begin() + (long)j);
+      }
+      break;
+    }
+
     // "By the pigeonhole principle, $n + 1$ numbers have $n$ possible
     // remainders, so two of them share one": the math becomes N > k (m - 1).
     std::string pigeon;
@@ -1223,6 +1292,7 @@ struct Parser {
       }
       add_claims(line, lno, segs[j].n, role, con.cite, prev_role);
     }
+    bool charac = has_phrase(all, kCharacteristic);
     bool coprime = has_phrase(all, kCoprime);
     bool euclid = has_phrase(all, kEuclid);
     for (size_t k = first_claim; k < g.claims.size(); k++) {
@@ -1230,6 +1300,7 @@ struct Parser {
       g.claims[k].euclid = euclid;
       g.claims[k].marker = ind_marker;
       g.claims[k].pigeon = pigeon;
+      g.claims[k].charac = charac;
     }
 
     // "..., a contradiction." ends the innermost contradiction block (on the

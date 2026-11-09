@@ -40,6 +40,9 @@ struct ProofClaim {
   // N > k (m - 1) for N objects in k boxes and a box with at least m.
   // pigeon names the three, e.g. "n + 1 objects, n boxes, at least 2".
   std::string pigeon;
+  // The line uses the characteristic equation of a recurrence, or its
+  // general solution: its new letters (t, A, B) are introduced.
+  bool charac = false;
   std::string math;  // the math as parsed (ASCII-normalised)
   std::string cite;  // citation hint, e.g. "am-gm"; may be empty
   Statement stmt;
