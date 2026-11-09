@@ -55,6 +55,8 @@ struct ProofSpec {
   // Complex numbers (points, for the complex-number method): conj(z) is
   // their conjugate, i the imaginary unit, |z| = sqrt(z conj(z)).
   std::vector<std::string> complex;
+  // Synthetic geometry: capitals are points of the plane (4v).
+  bool geometry = false;
 };
 
 struct ProofMilestone {

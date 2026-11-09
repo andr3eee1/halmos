@@ -144,6 +144,13 @@ const SYMBOLS: Record<string, string> = {
   min: "\\min",
   det: "\\det",
   deg: "\\deg",
+  // Geometry: angle ABC, triangle ABC, AB perp CD, AB parallel CD.
+  angle: "\\angle",
+  triangle: "\\triangle",
+  perp: "\\perp",
+  parallel: "\\parallel",
+  sim: "\\sim",
+  cong: "\\cong",
 };
 
 const OPERATORS: Record<string, string> = {
@@ -158,6 +165,7 @@ const OPERATORS: Record<string, string> = {
   "#": "\\#",
   "%": "\\%",
   "&": "",
+  "~": "\\sim",
 };
 
 type Token =
@@ -328,7 +336,8 @@ class MathParser {
     if (name in SYMBOLS) {
       return { tex: SYMBOLS[name] };
     }
-    if (name.length === 1) {
+    // A single letter, or points in geometry: AB, ABC.
+    if (name.length === 1 || /^[A-Z]{2,4}$/.test(name)) {
       return { tex: name };
     }
     return { tex: `\\mathrm{${name}}` };

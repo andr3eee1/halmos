@@ -444,6 +444,8 @@ export interface ProofSpec {
   forall_where?: string[];
   // Complex numbers: conj(z) is the conjugate, i the imaginary unit.
   complex?: string[];
+  // Synthetic geometry: capital letters are points of the plane.
+  geometry?: boolean;
   // "Find all x such that ...": the unknowns; the goal is then empty.
   find?: string[];
   // "Find the minimum (maximum) of E": the expression.

@@ -384,6 +384,76 @@ void test_monotone() {
   CHECK(check("Then $ln a < ln b$.\n", {"a < b"}, "ln a < ln b").o.review);
 }
 
+// Synthetic geometry: points, lengths, angles, sampled configurations.
+ProofSpec geo(std::vector<std::string> hyps, const std::string& goal) {
+  ProofSpec s = make_spec(std::move(hyps), goal);
+  s.geometry = true;
+  return s;
+}
+
+void test_geometry() {
+  // The median of an isosceles triangle is an altitude.
+  ProofSpec iso = geo({"AB = AC", "M = midpoint(B, C)"}, "AM ⊥ BC");
+  Run med = spec_run(
+      "Since $M$ is the midpoint, $BM = MC$.\n"
+      "Since $AB = AC$ and $AM = AM$, $triangle ABM ≅ triangle ACM$.\n"
+      "So $angle AMB = angle AMC$, and they sum to $180°$, so "
+      "$angle AMB = 90°$.\n"
+      "Therefore $AM ⊥ BC$.\n",
+      iso);
+  CHECK_EQ(med.o.verdict, std::string("halmos"));
+  CHECK(med.has("true in every configuration sampled from the facts"));
+  Run bad = spec_run("Then $AB = BC$.\nTherefore $AM ⊥ BC$.\n", iso);
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+  CHECK(bad.has("fails in a configuration where all the facts hold"));
+  // Thales; Pythagoras; the centroid.
+  CHECK_EQ(spec_run("Since $OA = OB = OC$, $angle OAC = angle OCA$ and "
+                    "$angle OBC = angle OCB$.\nSo $angle ACB = 90°$.\n",
+                    geo({"O = midpoint(A, B)", "OC = OA"}, "angle ACB = 90°"))
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("By Pythagoras, $AB^2 = AC^2 + BC^2$.\n",
+                    geo({"angle ACB = 90°"}, "AB^2 = AC^2 + BC^2"))
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("By Pythagoras, $AB^2 = AC^2 + BC^2$.\n",
+                    geo({"angle ACB = 60°"}, "AB^2 = AC^2 + BC^2"))
+               .o.verdict,
+           std::string("wrong_answer"));
+  CHECK_EQ(spec_run("So $AG = 2 GM$.\n",
+                    geo({"G = centroid(A, B, C)", "M = midpoint(B, C)"},
+                        "AG = 2 GM"))
+               .o.verdict,
+           std::string("halmos"));
+  // Inequalities; a point the proof defines.
+  ProofSpec tri = geo({}, "AB <= AC + CB");
+  CHECK_EQ(spec_run("Let $M = midpoint(B, C)$.\nThen $BM = MC$ and "
+                    "$2 AM <= AB + AC$.\nSo $AB <= AC + CB$.\n",
+                    tri)
+               .o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("Then $AB < AC$.\nSo $AB <= AC + CB$.\n", tri).o.verdict,
+           std::string("wrong_answer"));
+  // A, B, C on one line satisfy these facts too; such degenerate
+  // configurations are dropped, so the similarity checks.
+  CHECK_EQ(spec_run("Since $DE ∥ BC$, $triangle ADE ~ triangle ABC$.\n"
+                    "Hence $AD/AB = AE/AC$.\n",
+                    geo({"collinear(A, B, D) = 0", "collinear(A, C, E) = 0",
+                         "DE ∥ BC"},
+                        "AD/AB = AE/AC"))
+               .o.verdict,
+           std::string("halmos"));
+  // Opposite angles of a cyclic quadrilateral: false without convexity.
+  CHECK_EQ(spec_run("So $angle ABC + angle ADC = pi$.\n",
+                    geo({"concyclic(A, B, C, D) = 0"},
+                        "angle ABC + angle ADC = pi"))
+               .o.verdict,
+           std::string("wrong_answer"));
+  // Outside a geometry problem, AB is still A times B.
+  CHECK_EQ(check("Then $A B = B A$.\n", {}, "A B = B A").o.verdict,
+           std::string("halmos"));
+}
+
 // Polynomial divisibility over the rationals; strong induction with
 // several base cases on one line.
 void test_poly_strong() {
@@ -2340,6 +2410,7 @@ void test_check() {
   test_binomial();
   test_nt_more();
   test_poly_strong();
+  test_geometry();
   test_statement_goals();
   test_irrational();
   test_not_equal();
