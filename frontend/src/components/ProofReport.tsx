@@ -206,6 +206,11 @@ function StepNote({ s }: { s: ProofStep }) {
       {s.reason && s.status !== "ok" && (
         <span className="basis-full">{s.reason}</span>
       )}
+      {s.via === "reader" && (
+        <span className="basis-full">
+          Read by the model from "{s.original}", then checked
+        </span>
+      )}
     </div>
   );
 }

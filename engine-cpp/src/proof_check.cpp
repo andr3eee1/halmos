@@ -12621,6 +12621,11 @@ struct Checker {
            ",\"col\":" + std::to_string(st.col) +
            ",\"math\":" + json_quote(st.math) +
            ",\"status\":" + json_quote(status_text(st.status));
+      auto rl = in.read_lines.find(st.line);
+      if (rl != in.read_lines.end()) {
+        // The claim is the reader's translation of the line as written.
+        r += ",\"via\":\"reader\",\"original\":" + json_quote(rl->second);
+      }
       if (st.tactic != T_NONE) {
         r += ",\"tactic\":" + json_quote(tactic_text(st.tactic));
       }
@@ -12812,9 +12817,174 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
   return true;
 }
 
-ProofCheckOut proof_check(const ProofCheckIn& in) {
+namespace {
+
+ProofCheckOut check_once(const ProofCheckIn& in) {
   Checker c(in);
   return c.run();
+}
+
+// Per line of the report: whether some step is undecided (review, parse),
+// and whether one is structure or wrong, which the reader leaves alone.
+struct LineState {
+  int open = 0;        // steps in review or with a parse error
+  int undecided = 0;   // those and the steps left unchecked after them
+  bool fixed = false;  // case, wrong, domain, invalid, circular, gap
+  bool all_ok = true;  // every step ok or a note
+  int notes = 0, steps = 0;
+};
+
+std::map<int, LineState> line_states(const std::string& report) {
+  std::map<int, LineState> out;
+  JVal v;
+  std::string err;
+  if (!json_parse(report, v, err)) {
+    return out;
+  }
+  const JVal* steps = json_get(v, "steps");
+  if (!steps || steps->t != J_ARR) {
+    return out;
+  }
+  for (auto& s : steps->arr) {
+    const JVal* line = json_get(s, "line");
+    const JVal* status = json_get(s, "status");
+    int64_t l = 0;
+    if (!line || !status || status->t != J_STR || !json_int(*line, l)) {
+      continue;
+    }
+    LineState& ls = out[(int)l];
+    const std::string& st = status->s;
+    if (st == "review" || st == "parse" || st == "unchecked") {
+      ls.undecided++;
+      ls.open += st != "unchecked";
+    } else if (st != "ok" && st != "note") {
+      ls.fixed = true;
+    }
+    ls.all_ok = ls.all_ok && (st == "ok" || st == "note");
+    ls.notes += st == "note";
+    ls.steps++;
+  }
+  return out;
+}
+
+// The reader's claims as a line the parser reads: "Then $a$. Assume $b$."
+// Empty if the reply is not claims of plain math.
+std::string line_of_claims(const std::string& reply) {
+  JVal v;
+  std::string err;
+  if (reply.empty() || !json_parse(reply, v, err)) {
+    return "";
+  }
+  const JVal* claims = json_get(v, "claims");
+  if (!claims || claims->t != J_ARR || claims->arr.empty() ||
+      claims->arr.size() > 6) {
+    return "";
+  }
+  std::string line;
+  for (auto& c : claims->arr) {
+    const JVal* role = json_get(c, "role");
+    const JVal* math = json_get(c, "math");
+    if (!role || !math || role->t != J_STR || math->t != J_STR ||
+        math->s.empty() || math->s.size() > 200 ||
+        math->s.find_first_of("$\n\\") != std::string::npos) {
+      return "";
+    }
+    line += (line.empty() ? "" : " ") +
+            std::string(role->s == "assume" ? "Assume" : "Then") + " $" +
+            math->s + "$.";
+  }
+  return line;
+}
+
+std::vector<std::string> split_lines(const std::string& text) {
+  std::vector<std::string> out;
+  size_t b = 0;
+  while (b <= text.size()) {
+    size_t e = text.find('\n', b);
+    if (e == std::string::npos) {
+      e = text.size();
+    }
+    out.push_back(text.substr(b, e - b));
+    b = e + 1;
+  }
+  return out;
+}
+
+}  // namespace
+
+// docs/proof-reader.md: the check as written, then each undecided line
+// rewritten from the reader's claims and checked again. A rewrite is kept
+// only when every step of that line checks, no line becomes wrong that was
+// not, and fewer steps are left undecided, so the reader can add verified
+// steps but never turn a wrong step into a right one.
+ProofCheckOut proof_check(const ProofCheckIn& in) {
+  ProofCheckOut best = check_once(in);
+  if (!in.reader || (!best.review && best.verdict == "halmos")) {
+    return best;
+  }
+  ProofCheckIn cur = in;
+  cur.reader = nullptr;
+  std::vector<std::string> lines = split_lines(in.text);
+  std::map<int, LineState> states = line_states(best.report);
+  std::vector<int> candidates;
+  for (auto& kv : states) {
+    // A line of notes only ("the square of $n$ leaves remainder $1$
+    // modulo $8$") says something the parser did not read.
+    bool words = kv.second.steps > 0 && kv.second.notes == kv.second.steps;
+    if ((kv.second.open > 0 || words) && !kv.second.fixed && kv.first >= 1 &&
+        kv.first <= (int)lines.size()) {
+      candidates.push_back(kv.first);
+    }
+  }
+  int tried = 0, read = 0;
+  for (int lno : candidates) {
+    if (tried >= in.reader_lines) {
+      break;
+    }
+    tried++;
+    std::string rewritten = line_of_claims(in.reader(lines[lno - 1]));
+    if (rewritten.empty()) {
+      continue;
+    }
+    std::vector<std::string> trial_lines = split_lines(cur.text);
+    trial_lines[lno - 1] = rewritten;
+    ProofCheckIn trial = cur;
+    trial.text.clear();
+    for (size_t i = 0; i < trial_lines.size(); i++) {
+      trial.text += (i ? "\n" : "") + trial_lines[i];
+    }
+    trial.read_lines[lno] = lines[lno - 1];
+    ProofCheckOut out = check_once(trial);
+    std::map<int, LineState> after = line_states(out.report);
+    bool line_ok = after.count(lno) && after[lno].all_ok;
+    bool no_new_wrong = true;
+    int undecided_before = 0, undecided_after = 0;
+    for (auto& a : after) {
+      undecided_after += a.second.undecided;
+      bool was_fixed = states.count(a.first) && states[a.first].fixed;
+      no_new_wrong = no_new_wrong && (!a.second.fixed || was_fixed);
+    }
+    for (auto& s : states) {
+      undecided_before += s.second.undecided;
+    }
+    // Progress: fewer undecided steps, or the goal reached where it was not.
+    bool reached_now = !out.review && out.verdict == "halmos" &&
+                       (best.review || best.verdict != "halmos");
+    if (line_ok && no_new_wrong &&
+        (undecided_after < undecided_before || reached_now)) {
+      cur = trial;
+      best = out;
+      states = after;
+      read++;
+    }
+  }
+  // How much the reader read, for the report.
+  if (tried > 0 && best.report.size() >= 2 && best.report.back() == '}') {
+    best.report.pop_back();
+    best.report += ",\"reader\":{\"tried\":" + std::to_string(tried) +
+                   ",\"read\":" + std::to_string(read) + "}}";
+  }
+  return best;
 }
 
 }  // namespace hm

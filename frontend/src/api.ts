@@ -321,6 +321,9 @@ export interface ProofStep {
   rhs?: string;
   reason?: string;
   needs?: number; // invalid: the wrong step it needs
+  // The optional reader translated this line (docs/proof-reader.md).
+  via?: "reader";
+  original?: string;
 }
 
 // Points off under a built-in grading rule (docs/proof-engine.md, section 6;

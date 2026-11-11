@@ -48,6 +48,7 @@
 #include "proof_infer.h"
 #include "proof_parse.h"
 #include "queue.h"
+#include "reader.h"
 #include "rules.h"
 #include "sha256.h"
 #include "solvers.h"
@@ -63,6 +64,7 @@ struct Cfg {
   int workers, trials, plag_min_nodes, plag_window;
   double plag_sim;
   RatingCfg rating;
+  ReaderCfg reader;  // READER_URL; empty = no reader
   std::string host;
 };
 
@@ -125,6 +127,8 @@ static Cfg load_cfg() {
   c.plag_sim = env_d("HALMOSD_PLAG_SIMILARITY", 0.9);
   c.rating.beta = env_d("HALMOSD_ELO_BETA", 200.0);
   c.rating.sig_limit = env_d("HALMOSD_ELO_SIG_LIMIT", 80.0);
+  c.reader.url = env_s("READER_URL", "");
+  c.reader.timeout_ms = env_i("READER_TIMEOUT_MS", 20000, 1000, 120000);
   char h[256] = {0};
   if (gethostname(h, sizeof h - 1) != 0 || !*h) {
     strcpy(h, "halmosd");
@@ -244,6 +248,12 @@ static int process(Db& db, Rq& rq, const Cfg& c, int64_t id) {
   } else {
     in.sample_seed = sample_seed(cl.id, cl.latest_attempt + 1);
     in.trials = c.trials;
+    if (!c.reader.url.empty()) {
+      ReaderCfg rc2 = c.reader;
+      in.reader = [rc2](const std::string& s) {
+        return reader_translate(rc2, s);
+      };
+    }
     out = judge_run(in);
   }
   bool recorded = out.review
@@ -384,6 +394,10 @@ static int run_daemon() {
   signal(SIGPIPE, SIG_IGN);
   logj("info", "%s starting on %s with %d judge worker(s)", ENGINE_VERSION,
        c.host.c_str(), c.workers);
+  if (!c.reader.url.empty()) {
+    logj("info", "proof reader at %s (docs/proof-reader.md)",
+         c.reader.url.c_str());
+  }
   {
     // Recovery: requeue jobs a previous process left in flight, then reconcile
     // with the database so nothing queued in Postgres is missing from Redis.
@@ -671,6 +685,13 @@ int main(int argc, char** argv) {
     int64_t sv;
     if (seed && json_int(*seed, sv)) {
       pc.seed = (uint64_t)sv;
+    }
+    ReaderCfg rcfg;
+    rcfg.url = env_s("READER_URL", "");
+    if (!rcfg.url.empty()) {
+      pc.reader = [rcfg](const std::string& s) {
+        return reader_translate(rcfg, s);
+      };
     }
     ProofCheckOut o = proof_check(pc);
     printf("{\"review\":%s,\"verdict\":%s,\"score\":%d,\"report\":%s}\n",

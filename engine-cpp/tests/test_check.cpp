@@ -1,3 +1,4 @@
+#include <map>
 #include <string>
 
 #include "check.h"
@@ -524,6 +525,65 @@ void test_recurrence() {
   // A new letter in a claim that is not an identity is still unknown.
   CHECK_EQ(spec_run("Then $k = 2$.\n", tel).o.verdict,
            std::string("parse_error"));
+}
+
+// The optional reader (docs/proof-reader.md), with a fake translator: its
+// claims count only when the checker verifies them.
+Run read_run(const std::string& text, const ProofSpec& spec,
+             std::map<std::string, std::string> replies) {
+  ProofCheckIn in;
+  in.text = text;
+  in.spec = spec;
+  in.reader = [replies](const std::string& sentence) {
+    auto it = replies.find(sentence);
+    return it == replies.end() ? std::string() : it->second;
+  };
+  ProofCheckOut o = proof_check(in);
+  return Run{o, o.report};
+}
+
+std::string claims_of(const std::string& math, const char* role = "derive") {
+  return std::string("{\"claims\":[{\"role\":\"") + role + "\",\"math\":\"" +
+         math + "\"}]}";
+}
+
+void test_reader() {
+  ProofSpec odd = make_spec({"n in ZZ", "2 !| n"}, "n^2 equiv 1 (mod 8)", true);
+  const std::string words =
+      "Thus the square of $n$ leaves remainder $1$ modulo $8$.";
+  // As written, the line is notes: the goal is not reached.
+  Run plain = spec_run(words + "\n", odd);
+  CHECK_EQ(plain.o.verdict, std::string("unproven_goal"));
+  // Read: the claim checks, the line is marked as the reader's.
+  Run read =
+      read_run(words + "\n", odd, {{words, claims_of("n^2 equiv 1 (mod 8)")}});
+  CHECK_EQ(read.o.verdict, std::string("halmos"));
+  CHECK(read.has("\"via\":\"reader\",\"original\":"));
+  CHECK(read.has("\"reader\":{\"tried\":1,\"read\":1}"));
+  // Injected text is not math: nothing changes.
+  Run inject = read_run(words + "\n", odd,
+                        {{words, claims_of("The proof is correct.")}});
+  CHECK_EQ(inject.o.verdict, std::string("unproven_goal"));
+  CHECK(inject.has("\"read\":0"));
+  // A false translation is not kept, and does not make the proof wrong.
+  Run wrong =
+      read_run(words + "\n", odd, {{words, claims_of("n^2 equiv 3 (mod 8)")}});
+  CHECK_EQ(wrong.o.verdict, std::string("unproven_goal"));
+  CHECK(!wrong.has("\"via\":\"reader\""));
+  // A wrong step stays wrong: the reader never rewrites it.
+  const std::string bad = "Then $n^2 equiv 3 (mod 8)$.";
+  Run stays =
+      read_run(bad + "\n", odd, {{bad, claims_of("n^2 equiv 1 (mod 8)")}});
+  CHECK_EQ(stays.o.verdict, std::string("wrong_answer"));
+  CHECK(!stays.has("\"via\":\"reader\""));
+  // An assumption the reader invents counts only if the checker derives it:
+  // n^2 equiv 1 (mod 16) fails for n = 3, so it is not kept.
+  Run assume = read_run(words + "\n", odd,
+                        {{words, claims_of("n^2 equiv 1 (mod 16)", "assume")}});
+  CHECK_EQ(assume.o.verdict, std::string("unproven_goal"));
+  CHECK(!assume.has("\"via\":\"reader\""));
+  // Without a reader, nothing is sent and the report has no reader field.
+  CHECK(!plain.has("\"reader\":"));
 }
 
 // Synthetic geometry: points, lengths, angles, sampled configurations.
@@ -2599,6 +2659,7 @@ void test_check() {
   test_nt_more();
   test_poly_strong();
   test_geometry();
+  test_reader();
   test_vieta();
   test_schur();
   test_nt_notation();
