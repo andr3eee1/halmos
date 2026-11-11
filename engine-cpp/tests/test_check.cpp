@@ -2114,14 +2114,14 @@ void test_irrational() {
   CHECK(s.has("\"tactic\":\"known\""));
   CHECK(s.has("\"tactic\":\"closure\""));
 
-  // Roots behave: sqrt(8) = 2 sqrt(2), and a false root identity is wrong
-  // only with evidence (none exists for sqrt(2)), so it goes to review.
+  // Roots behave: sqrt(8) = 2 sqrt(2), and a false root identity is wrong:
+  // no rational point refutes it, but 2 sqrt(2) < 3 sqrt(2) does.
   Run eight = spec_run("Then $sqrt(8) = 2 sqrt(2)$.\n",
                        make_spec({}, "sqrt(8) = 2 sqrt(2)"));
   CHECK_EQ(eight.o.verdict, std::string("halmos"));
   Run bad = spec_run("Then $sqrt(8) = 3 sqrt(2)$.\n",
                      make_spec({}, "sqrt(8) = 2 sqrt(2)"));
-  CHECK(bad.o.review);
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
   // sqrt(x^2) is not x: the sign of the root is sampled.
   Run sq = spec_run("Then $sqrt(x^2) = x$.\n", make_spec({}, "x = x"));
   CHECK(!sq.has("\"status\":\"ok\""));

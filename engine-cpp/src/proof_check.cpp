@@ -2102,8 +2102,27 @@ struct Checker {
     }
     std::map<std::string, const Expr*> sw = {{u, var_expr(v)},
                                              {v, var_expr(u)}};
-    if (!fact_is_goal(subst_fact(gf, sw, 0))) {
-      return false;
+    Fact swapped = subst_fact(gf, sw, 0);
+    if (!fact_is_goal(swapped)) {
+      // Same sides up to rewriting: max(b, a) - (b + a)/2 is
+      // max(a, b) - (a + b)/2 though |b - a| and |a - b| differ as text.
+      if (swapped.kind != gf.kind || swapped.op != gf.op ||
+          gf.forms.size() != 1 || swapped.forms.size() != 1) {
+        return false;
+      }
+      auto diff = [&](const Form& f) {
+        Expr d;
+        int l = copy_rec(*f.l, f.l->root, d);
+        int r = copy_rec(*f.r, f.r->root, d);
+        d.n.push_back(Node{N_SUB, "", {l, r}});
+        d.root = (int)d.n.size() - 1;
+        return d;
+      };
+      Expr d1 = diff(gf.forms[0]);
+      Expr d2 = diff(swapped.forms[0]);
+      if (!identically_zero(raw, Term{{Form{&d1, &d2}}, nullptr})) {
+        return false;
+      }
     }
     std::vector<const Fact*> hyps;
     for (auto& f : state(0).facts) {
@@ -6076,6 +6095,18 @@ struct Checker {
   void number_claim(int b, const ProofClaim& cl, Step& st) {
     const Chain& ch = cl.stmt.any[0];
     std::vector<Fact> facts = facts_of(cl.stmt, cl.line);
+    // A known fact restated: "since p does not divide a".
+    if (facts.size() == 1 && ch.ops.size() == 1) {
+      Scope s = scope(b);
+      for (auto* f : s.facts) {
+        if (f->kind == facts[0].kind && same_fact(*f, facts[0])) {
+          st.status = ST_OK;
+          st.tactic = T_FACT;
+          st.from = {f->line};
+          return;
+        }
+      }
+    }
     for (size_t i = 0; i < ch.ops.size(); i++) {
       const Fact& lf = facts[i];
       if (lf.kind == F_EQ) {
@@ -10652,6 +10683,23 @@ struct Checker {
           "false: the facts make the two sides differ by a nonzero constant";
       return;
     }
+    // The facts order the two sides strictly: a^2 = 3 b^2 when a^2 = 2 b^2
+    // and b > 0.
+    if (forms.size() == 1 && !over_budget) {
+      for (int op : {R_LT, R_GT}) {
+        Fact o;
+        o.kind = F_ORD;
+        o.op = op;
+        o.forms = {forms[0]};
+        if (prove_order(b, o, 1 << 30).tactic != T_NONE) {
+          st.status = ST_WRONG;
+          st.reason = std::string("false: the facts give ") +
+                      (op == R_LT ? "the left side < the right side"
+                                  : "the left side > the right side");
+          return;
+        }
+      }
+    }
     st.status = ST_REVIEW;
     st.reason = c.cases_note.empty()
                     ? "could not verify this step automatically"
@@ -10791,11 +10839,19 @@ struct Checker {
     if (!uses_known_vars(cl.stmt, bad) && fresh_identity(cl, bad, st)) {
       return;
     }
+    // "If n is even, then n = 2k": a new integer written in, as with
+    // "Write n = 2k".
+    if (!uses_known_vars(cl.stmt, bad) && write_as(b, cl, st)) {
+      return;
+    }
     if (!uses_known_vars(cl.stmt, bad)) {
       st.status = ST_PARSE;
       st.reason = "unknown variable '" + bad +
                   "'; introduce it first, for example \"Let " + bad +
                   " = ...\"";
+      return;
+    }
+    if (cl.satisfies && satisfies_claim(cl, st)) {
       return;
     }
     if (cl.role == PR_CASE) {
@@ -11296,6 +11352,54 @@ struct Checker {
       default:
         return false;
     }
+  }
+
+  // "$x = 2$ works": the value put into the problem's hypotheses that
+  // mention x. True if it decides them (st says how); no fact is added.
+  bool satisfies_claim(const ProofClaim& cl, Step& st) {
+    const Statement& sm = cl.stmt;
+    if (sm.kind != S_CHAIN || sm.any.size() != 1 ||
+        sm.any[0].terms.size() != 2 || sm.any[0].ops[0] != R_EQ) {
+      return false;
+    }
+    for (int side = 0; side < 2; side++) {
+      const Expr& v = sm.any[0].terms[side];
+      const Expr& val = sm.any[0].terms[1 - side];
+      std::set<std::string> vv;
+      vars_rec(val, val.root, vv);
+      if (v.n[v.root].k != N_VAR || !vv.empty()) {
+        continue;
+      }
+      const std::string& name = v.n[v.root].text;
+      std::map<std::string, const Expr*> sub{{name, &val}};
+      int seen = 0;
+      for (auto* f : scope(0).facts) {
+        std::set<std::string> fv;
+        for (auto& fm : f->forms) {
+          vars_of(fm, fv);
+        }
+        if (f->line != 0 || !fv.count(name)) {
+          continue;
+        }
+        int t = closed_truth(subst_fact(*f, sub, 0));
+        if (t < 0) {
+          return false;
+        }
+        if (t == 0) {
+          st.status = ST_WRONG;
+          st.reason = cl.math + " does not satisfy the conditions";
+          return true;
+        }
+        seen++;
+      }
+      if (seen == 0) {
+        return false;
+      }
+      st.status = ST_NOTE;
+      st.reason = cl.math + " satisfies the conditions";
+      return true;
+    }
+    return false;
   }
 
   // A statement about numbers only: 1 true, 0 false, -1 undecided.

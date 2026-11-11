@@ -43,6 +43,9 @@ struct ProofClaim {
   // The line uses the characteristic equation of a recurrence, or its
   // general solution: its new letters (t, A, B) are introduced.
   bool charac = false;
+  // "$x = 2$ works": the value satisfies the problem's conditions; checked
+  // by putting it in, not deduced.
+  bool satisfies = false;
   std::string math;  // the math as parsed (ASCII-normalised)
   std::string cite;  // citation hint, e.g. "am-gm"; may be empty
   Statement stmt;
