@@ -369,6 +369,18 @@ export interface ProofReport {
       claims: { math: string; status: string; witness?: string }[];
     }[];
   };
+  // For a proof sent to review: what each line to review likely is, and
+  // what accepting or rejecting those lines would give.
+  hints?: {
+    lines: {
+      line: number;
+      rule: string;
+      suggest: "accept" | "reject" | "check";
+      why: string;
+    }[];
+    if_accepted: { verdict: string; score: number } | null;
+    if_rejected: { verdict: string; score: number } | null;
+  };
   rules?: string; // version of the grading rules, e.g. "olympiad/1"
   // The problem has no proof setup: the claim was read from its statement.
   spec_from_statement?: {

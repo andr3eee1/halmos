@@ -77,6 +77,9 @@ struct ProofCheckIn {
   // Lines a reviewer accepted: steps there that would go to review count as
   // verified instead.
   std::vector<int> accepted_lines;
+  // Lines whose steps to review count as wrong (the "reject" outcome of a
+  // review hint, docs/proof-engine.md 6).
+  std::vector<int> rejected_lines;
   // The optional reader (docs/proof-reader.md): one sentence of the proof
   // in, its claims out as {"claims":[{"role":"derive","math":"..."}]}, or
   // "" when it has none. Lines the checker leaves undecided are rewritten

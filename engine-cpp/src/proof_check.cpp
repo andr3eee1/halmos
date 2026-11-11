@@ -12339,6 +12339,14 @@ struct Checker {
               "uses what is to be proved as known (circular reasoning); "
               "steps that need it do not count";
         }
+        // A reviewer rejected this step (or the judge works out what that
+        // would give, for a hint): wrong, and what needs it falls with it.
+        if (st.status == ST_REVIEW &&
+            std::find(in.rejected_lines.begin(), in.rejected_lines.end(),
+                      st.line) != in.rejected_lines.end()) {
+          st.status = ST_WRONG;
+          st.reason = "rejected by a reviewer";
+        }
         cascade(cl, st, fm, bm);
         push(std::move(st), &cl);
       } else {
@@ -13024,7 +13032,9 @@ std::vector<std::string> split_lines(const std::string& text) {
 // only when every step of that line checks, no line becomes wrong that was
 // not, and fewer steps are left undecided, so the reader can add verified
 // steps but never turn a wrong step into a right one.
-ProofCheckOut proof_check(const ProofCheckIn& in) {
+ProofCheckOut read_proof(const ProofCheckIn& in, ProofCheckIn& used) {
+  used = in;
+  used.reader = nullptr;
   ProofCheckOut best = check_once(in);
   if (!in.reader || (!best.review && best.verdict == "halmos")) {
     return best;
@@ -13255,7 +13265,131 @@ ProofCheckOut proof_check(const ProofCheckIn& in) {
                     : std::string()) +
         "}}";
   }
+  used = cur;
   return best;
+}
+
+namespace {
+
+// What a step to review most likely is, from the judge's reason: the rule
+// of docs/proof-engine.md section 6, what to suggest (accept, reject or
+// check) and why.
+void hint_of(const std::string& reason, std::string& rule, std::string& suggest,
+             std::string& why) {
+  auto has = [&](const char* s) {
+    return reason.find(s) != std::string::npos;
+  };
+  if (has("step too large")) {
+    rule = "step_too_large";
+    suggest = "accept";
+    why =
+        "the step is true (the judge checked it); it only rewrites more "
+        "than the step limit at once";
+  } else if (has("assumes something")) {
+    rule = "unsupported_assumption";
+    suggest = "reject";
+    why = "it assumes something the problem does not give";
+  } else if (has("contradiction is not shown")) {
+    rule = "contradiction_not_shown";
+    suggest = "reject";
+    why = "the facts after the assumption do not visibly conflict";
+  } else if (has("case")) {
+    rule = "incomplete_cases";
+    suggest = "reject";
+    why = "the cases do not cover every value";
+  } else {
+    rule = "unverified";
+    suggest = "check";
+    why =
+        "no tactic verifies it and no counterexample refutes it: read the "
+        "step";
+  }
+}
+
+std::string outcome_json(const ProofCheckOut& o) {
+  return std::string("{\"verdict\":") +
+         json_quote(o.review ? "review" : o.verdict) +
+         ",\"score\":" + std::to_string(o.review ? 0 : o.score) + "}";
+}
+
+// For a proof sent to review: a hint per line to review, and what the
+// judge would give if the reviewer accepts those lines, or rejects them,
+// so either is one click (docs/proof-engine.md, "Review").
+void add_hints(const ProofCheckIn& used, ProofCheckOut& out) {
+  JVal v;
+  std::string err;
+  if (!json_parse(out.report, v, err)) {
+    return;
+  }
+  std::vector<int> lines;
+  std::string items;
+  const JVal* steps = json_get(v, "steps");
+  if (steps && steps->t == J_ARR) {
+    for (auto& s : steps->arr) {
+      const JVal* line = json_get(s, "line");
+      const JVal* status = json_get(s, "status");
+      const JVal* reason = json_get(s, "reason");
+      int64_t l = 0;
+      if (!line || !status || !json_int(*line, l) || status->t != J_STR ||
+          status->s != "review" ||
+          std::find(lines.begin(), lines.end(), (int)l) != lines.end()) {
+        continue;
+      }
+      std::string rule, suggest, why;
+      hint_of(reason && reason->t == J_STR ? reason->s : "", rule, suggest,
+              why);
+      lines.push_back((int)l);
+      items += (items.empty() ? "" : ",") + std::string("{\"line\":") +
+               std::to_string(l) + ",\"rule\":" + json_quote(rule) +
+               ",\"suggest\":" + json_quote(suggest) +
+               ",\"why\":" + json_quote(why) + "}";
+    }
+  }
+  // A reading of the model sent here (proof-reader.md): the rest checks,
+  // a false claim of the line was not confirmed.
+  const JVal* reader = json_get(v, "reader");
+  const JVal* rl = reader ? json_get(*reader, "review_line") : nullptr;
+  int64_t doubt = 0;
+  if (rl && json_int(*rl, doubt) && doubt > 0) {
+    items += (items.empty() ? "" : ",") + std::string("{\"line\":") +
+             std::to_string(doubt) +
+             ",\"rule\":\"reader_doubt\",\"suggest\":\"check\",\"why\":" +
+             json_quote(
+                 "the model read a false claim it could not confirm: "
+                 "a misreading, or the student's mistake") +
+             "}";
+  }
+  if (items.empty()) {
+    return;
+  }
+  std::string accepted = "null", rejected = "null";
+  if (!lines.empty()) {
+    ProofCheckIn a = used;
+    a.reader = nullptr;
+    a.accepted_lines.insert(a.accepted_lines.end(), lines.begin(), lines.end());
+    accepted = outcome_json(check_once(a));
+    ProofCheckIn r = used;
+    r.reader = nullptr;
+    r.rejected_lines.insert(r.rejected_lines.end(), lines.begin(), lines.end());
+    rejected = outcome_json(check_once(r));
+  }
+  if (out.report.size() >= 2 && out.report.back() == '}') {
+    out.report.pop_back();
+    out.report += ",\"hints\":{\"lines\":[" + items +
+                  "],\"if_accepted\":" + accepted +
+                  ",\"if_rejected\":" + rejected + "}}";
+  }
+}
+
+}  // namespace
+
+ProofCheckOut proof_check(const ProofCheckIn& in) {
+  ProofCheckIn used;
+  ProofCheckOut out = read_proof(in, used);
+  if (out.review) {
+    add_hints(used, out);
+  }
+  return out;
 }
 
 }  // namespace hm
