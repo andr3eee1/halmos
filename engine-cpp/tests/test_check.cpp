@@ -655,19 +655,20 @@ void test_reader() {
 // rejecting those lines would give.
 void test_hints() {
   // True, only larger than the step limit: suggest accepting it.
-  Run big = check(
-      "Then $(a + b)^3 = a^3 + 3 a^2 b + 3 a b^2 + b^3$.\n", {},
-      "(a + b)^3 = a^3 + 3 a^2 b + 3 a b^2 + b^3", {}, false, 4);
+  Run big = check("Then $(a + b)^3 = a^3 + 3 a^2 b + 3 a b^2 + b^3$.\n", {},
+                  "(a + b)^3 = a^3 + 3 a^2 b + 3 a b^2 + b^3", {}, false, 4);
   CHECK(big.o.review);
-  CHECK(big.has("\"hints\":{\"lines\":[{\"line\":1,\"rule\":\"step_too_"
-                "large\",\"suggest\":\"accept\""));
+  CHECK(
+      big.has("\"hints\":{\"lines\":[{\"line\":1,\"rule\":\"step_too_"
+              "large\",\"suggest\":\"accept\""));
   CHECK(big.has("\"if_accepted\":{\"verdict\":\"halmos\",\"score\":7}"));
   // An assumption the problem does not give: suggest rejecting it, and
   // rejecting it does not give the proof full marks.
   Run assume = check("Assume $x > 5$. Then $x > 3$.\n", {"x > 0"}, "x > 3");
   CHECK(assume.o.review);
-  CHECK(assume.has("\"rule\":\"unsupported_assumption\",\"suggest\":"
-                   "\"reject\""));
+  CHECK(
+      assume.has("\"rule\":\"unsupported_assumption\",\"suggest\":"
+                 "\"reject\""));
   CHECK(!assume.has("\"if_rejected\":{\"verdict\":\"halmos\""));
   // Accepting a line is the same as the reviewer's accept (accepted_lines).
   Run settled = check("Assume $x > 5$. Then $x > 3$.\n", {"x > 0"}, "x > 3");
