@@ -590,6 +590,12 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
   return true;
 }
 
+// "$x = 2$ works", "$x = 3$ is a solution".
+static const char* const kWorks[] = {
+    "works",         "work",          "satisfies", "satisfy",
+    "is a solution", "are solutions", "verifica",  "verifica ecuatia",
+    "este solutie",  "sunt solutii",  nullptr};
+
 // The characteristic-equation method for linear recurrences.
 static const char* const kCharacteristic[] = {
     "characteristic", "general solution", "for some constants",
@@ -977,9 +983,48 @@ struct Parser {
     bool ind_word = has_phrase(all, kInductionWord) && !hyp;
     size_t base_len = phrase_len(w0, 0, kBase);
     size_t step_len = phrase_len(w0, 0, kStep);
-    bool ind_marker = false;
+    // Inside an induction, without the labels: "For $n = 1$ ..." is the
+    // base case, "Assume that ..." the inductive step (its "assume" stays,
+    // so the claim is still the hypothesis).
+    bool word_step = false, word_base = false;
     if (!ind_stack.empty() && base_len == 0 && step_len == 0 && !hyp &&
-        !g.groups[ind_stack.back()].branches.empty() &&
+        !w0.empty() && !math.empty() && !has_phrase(all, kContraOpen) &&
+        !contra_pending) {
+      const std::string& w = w0[0].w;
+      std::string m0 =
+          line.substr(math[0].first, math[0].second - math[0].first);
+      size_t eq = m0.find('=');
+      bool value = eq != std::string::npos &&
+                   m0.find_first_of("<>!", 0) == std::string::npos;
+      if (value) {
+        std::string lhs = m0.substr(0, eq), rhs = m0.substr(eq + 1);
+        auto trim = [](std::string s) {
+          size_t a = s.find_first_not_of(' '), z = s.find_last_not_of(' ');
+          return a == std::string::npos ? std::string()
+                                        : s.substr(a, z - a + 1);
+        };
+        lhs = trim(lhs);
+        rhs = trim(rhs);
+        value = lhs.size() == 1 && isalpha((unsigned char)lhs[0]) &&
+                !rhs.empty() &&
+                rhs.find_first_not_of("-0123456789") == std::string::npos;
+      }
+      if ((w == "for" || w == "when" || w == "pentru") && w0.size() == 1 &&
+          value) {
+        word_base = true;
+      } else if (w == "assume" || w == "suppose" || w == "presupunem" ||
+                 w == "presupun") {
+        word_step = true;
+      }
+    }
+    bool ind_marker = false;
+    // "..., which completes the induction" after the step's math closes
+    // the induction once the line is read; before any math, at once.
+    bool close_later =
+        !math.empty() && has_phrase(pw.back(), kInductionClose) &&
+        !has_phrase(pw[0], kInductionClose) && !word_base && !word_step;
+    if (!ind_stack.empty() && base_len == 0 && step_len == 0 && !hyp &&
+        !g.groups[ind_stack.back()].branches.empty() && !close_later &&
         has_phrase(all, kInductionClose)) {
       close_induction(lno);
     } else if (ind_word && base_len == 0 && step_len == 0 &&
@@ -1011,6 +1056,10 @@ struct Parser {
     } else if (skip == 0 && step_len > 0) {
       open_ind_branch(B_STEP, lno);
       skip = step_len;
+    } else if (skip == 0 && word_base) {
+      open_ind_branch(B_BASE, lno);
+    } else if (skip == 0 && word_step) {
+      open_ind_branch(B_STEP, lno);
     } else if (skip == 0 && !w0.empty()) {
       const std::string& w = w0[0].w;
       if (w == "case" || w == "cazul" || w == "caz") {
@@ -1221,6 +1270,11 @@ struct Parser {
         const std::vector<Word>* after =
             sg.prose_idx + 1 < pw.size() ? &pw[sg.prose_idx + 1] : nullptr;
         size_t nb = before.size();
+        // "remainders modulo $4$": a modulus, not a count.
+        if (ok && nb > 0 &&
+            (before[nb - 1].w == "modulo" || before[nb - 1].w == "mod")) {
+          continue;
+        }
         bool at_least = nb > 0 && ((before[nb - 1].w == "least") ||
                                    (before[nb - 1].w == "putin" && nb > 1 &&
                                     before[nb - 2].w == "cel"));
@@ -1299,7 +1353,25 @@ struct Parser {
       if (contra_open && role == PR_ASSUME) {
         role = PR_CASE;
       }
+      size_t before_claims = g.claims.size();
       add_claims(line, lno, segs[j].n, role, con.cite, prev_role);
+      // "$x = 2$ and $x = 3$ work": the words after the list apply to it.
+      bool sat = false;
+      for (size_t k = j; k < segs.size() && !sat; k++) {
+        size_t after = segs[k].prose_idx + 1;
+        if (after >= pw.size()) {
+          break;
+        }
+        if (phrase_len(pw[after], 0, kWorks) > 0) {
+          sat = true;
+        } else if (!(pw[after].size() == 1 &&
+                     (pw[after][0].w == "and" || pw[after][0].w == "si"))) {
+          break;
+        }
+      }
+      for (size_t k = before_claims; k < g.claims.size(); k++) {
+        g.claims[k].satisfies = sat;
+      }
     }
     bool charac = has_phrase(all, kCharacteristic);
     bool coprime = has_phrase(all, kCoprime);
@@ -1310,6 +1382,11 @@ struct Parser {
       g.claims[k].marker = ind_marker;
       g.claims[k].pigeon = pigeon;
       g.claims[k].charac = charac;
+    }
+
+    if (close_later && !ind_stack.empty() &&
+        !g.groups[ind_stack.back()].branches.empty()) {
+      close_induction(lno);
     }
 
     // "..., a contradiction." ends the innermost contradiction block (on the

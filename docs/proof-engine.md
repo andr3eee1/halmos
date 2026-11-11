@@ -1070,7 +1070,9 @@ complex-number method of 4l.
   ("false: the facts make the two sides differ by a nonzero constant").
   That catches `xy = -1` for the roots of `t^2 - 4t + 1`, which are
   irrational and so have no small rational counterexample. Facts that give
-  `1 = 0` refute nothing.
+  `1 = 0` refute nothing. Last, an equation whose sides the facts order
+  strictly is wrong too ("false: the facts give the left side < the right
+  side"): `sqrt(8) = 3 sqrt(2)`, since `2 sqrt(2) < 3 sqrt(2)`.
 
 ## 4x. Linear recurrences and closed forms
 
@@ -1117,6 +1119,39 @@ corpus   71 solutions: 71 as expected, 71 settled by the judge (halmos 55, ...)
 
 New checks should come with entries here: the corpus is the measure of how
 much of a real solution the judge settles on its own.
+
+## 4z. Reading proofs written in words
+
+The first step of issue #35: the parser reads more of the usual wording,
+with no model. Each phrase below becomes ordinary claims or structure, so
+the checker decides them as always.
+
+- **Induction without labels.** Inside an induction ("We use induction on
+  $n$"), a line starting "For $n = 1$ ..." is the base case and a line
+  starting "Assume ..." the inductive step, whose claim is the hypothesis.
+  "..., which completes the induction" after the step's math closes the
+  induction once the line is read.
+- **New letters by equation.** "If $n$ is even, then $n = 2k$" introduces k
+  like "Write $n = 2k$" (also after "write", "writing", "scriem"): the
+  facts must give n ≡ 0 (mod 2).
+- **Values that work.** "$x = 2$ and $x = 3$ work" ("satisfy", "is a
+  solution", "verifică") puts each value into the hypotheses: a value that
+  fails them is wrong, and nothing is added to the facts.
+- **Restated facts.** "Since $p$ does not divide $a$" restates a hypothesis
+  and checks as one (tactic `fact`).
+- **Pigeonhole in words.** A number after "modulo" ("$4$ possible remainders
+  modulo $4$") is a modulus, not a count of objects or boxes.
+- **Operations are deductions.** "Taking square roots, ..." derives; only
+  "taking $x = 2$" (math right after the verb) assumes.
+- **WLOG** is accepted when the problem is symmetric up to rewriting:
+  `max(a, b) >= (a + b)/2` is symmetric in a and b though `|a − b|` and
+  `|b − a|` differ as text.
+
+The issue's ten problems, each correct, with a gap and with a false step,
+are in the benchmark (4y, the "worded proofs" section). Every one gets the
+verdict written there; the comments say why where it is not the obvious
+one, and two known limits are marked: two cases on one line, and a false
+step whose refutation needs a fact the proof never states.
 
 ## 5. Problem setup
 
