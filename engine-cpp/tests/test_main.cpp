@@ -9,7 +9,7 @@ int main() {
   } suites[] = {
       {"core", test_core},     {"expr", test_expr},     {"ted", test_ted},
       {"elommr", test_elommr}, {"params", test_params}, {"judge", test_judge},
-      {"proof", test_proof},   {"check", test_check},
+      {"proof", test_proof},   {"check", test_check},   {"corpus", test_corpus},
   };
 
   for (auto& s : suites) {

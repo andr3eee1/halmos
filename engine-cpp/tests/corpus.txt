@@ -1,0 +1,469 @@
+# Benchmark of olympiad-style solutions (engine-cpp/tests/test_corpus.cpp).
+#
+# Each entry: "=== name", a "spec:" line (proof spec JSON), an "expect:"
+# line (halmos, wrong_answer, partial, review or another verdict), then the
+# proof up to the next "===". Lines starting with "#" outside a proof are
+# comments. "review" marks a known gap: the solution is right but the judge
+# cannot check it yet; when a gap closes, update the entry.
+
+# ------------------------------------------------------------ algebra
+
+=== sophie-germain
+spec: {"hypotheses":[],"goal":"a^4 + 4 b^4 = (a^2 + 2 a b + 2 b^2)(a^2 - 2 a b + 2 b^2)"}
+expect: halmos
+We have $a^4 + 4 b^4 = (a^2 + 2 b^2)^2 - 4 a^2 b^2$.
+This is a difference of squares: $(a^2 + 2 b^2)^2 - (2 a b)^2 = (a^2 + 2 a b + 2 b^2)(a^2 - 2 a b + 2 b^2)$.
+
+=== cubes-sum-zero
+spec: {"hypotheses":["a + b + c = 0"],"goal":"a^3 + b^3 + c^3 = 3 a b c"}
+expect: halmos
+Since $a + b + c = 0$, $c = -a - b$.
+Then $a^3 + b^3 + c^3 = a^3 + b^3 - (a + b)^3 = -3 a^2 b - 3 a b^2 = -3 a b (a + b)$.
+And $-3 a b (a + b) = 3 a b c$.
+So $a^3 + b^3 + c^3 = 3 a b c$.
+
+# A slip the conclusion does not need: a point off (partial).
+=== cubes-sum-zero-slip
+spec: {"hypotheses":["a + b + c = 0"],"goal":"a^3 + b^3 + c^3 = 3 a b c"}
+expect: partial
+Since $a + b + c = 0$, $c = -a - b$.
+Then $a^3 + b^3 + c^3 = a^3 + b^3 - (a + b)^3 = -3 a^2 b + 3 a b^2$.
+So $a^3 + b^3 + c^3 = 3 a b c$.
+
+=== reciprocal-sum
+spec: {"hypotheses":["x + 1/x = 3","x != 0"],"goal":"x^2 + 1/x^2 = 7"}
+expect: halmos
+Squaring, $(x + 1/x)^2 = 9$.
+So $x^2 + 2 + 1/x^2 = 9$, hence $x^2 + 1/x^2 = 7$.
+
+=== reciprocal-cubes
+spec: {"hypotheses":["x + 1/x = 3","x != 0"],"goal":"x^3 + 1/x^3 = 18"}
+expect: halmos
+We have $x^3 + 1/x^3 = (x + 1/x)^3 - 3 (x + 1/x)$.
+So $x^3 + 1/x^3 = 27 - 9 = 18$.
+
+=== system-linear
+spec: {"find":["x","y"],"hypotheses":["x + y = 5","x - y = 1"]}
+expect: halmos
+Adding the equations, $2 x = 6$, so $x = 3$.
+Then $y = 5 - x = 2$.
+So $x = 3$ and $y = 2$.
+
+=== quadratic-roots
+spec: {"find":["x"],"hypotheses":["x^2 - 5 x + 6 = 0"]}
+expect: halmos
+Factoring, $(x - 2)(x - 3) = 0$.
+So $x = 2$ or $x = 3$.
+
+# Dividing by x - 3, which can be zero, loses the root 3.
+=== quadratic-roots-miss
+spec: {"find":["x"],"hypotheses":["x^2 - 5 x + 6 = 0"]}
+expect: domain_error
+Factoring, $(x - 2)(x - 3) = 0$.
+So $x = 2$.
+
+=== vieta-sum-squares
+spec: {"hypotheses":["x^2 - 4 x + 1 = 0","y^2 - 4 y + 1 = 0","x != y"],"goal":"x^2 + y^2 = 14"}
+expect: halmos
+By Vieta, $x + y = 4$ and $x y = 1$.
+So $x^2 + y^2 = (x + y)^2 - 2 x y = 16 - 2 = 14$.
+
+=== vieta-sum-squares-slip
+spec: {"hypotheses":["x^2 - 4 x + 1 = 0","y^2 - 4 y + 1 = 0","x != y"],"goal":"x^2 + y^2 = 14"}
+expect: wrong_answer
+By Vieta, $x + y = 4$ and $x y = -1$.
+So $x^2 + y^2 = (x + y)^2 - 2 x y = 16 + 2 = 18$.
+
+=== factor-theorem
+spec: {"hypotheses":[],"goal":"x - 1 | x^5 - 1"}
+expect: halmos
+Since $1^5 - 1 = 0$, $x - 1 | x^5 - 1$.
+
+# ------------------------------------------------------- inequalities
+
+=== amgm-two
+spec: {"hypotheses":["a > 0","b > 0"],"goal":"a/b + b/a >= 2"}
+expect: halmos
+By AM-GM, $a/b + b/a >= 2 sqrt(a/b * b/a) = 2$.
+
+=== amgm-two-squares
+spec: {"hypotheses":["a > 0","b > 0"],"goal":"a/b + b/a >= 2"}
+expect: halmos
+We have $a/b + b/a - 2 = (a - b)^2 / (a b)$.
+Since $(a - b)^2 >= 0$ and $a b > 0$, $(a - b)^2/(a b) >= 0$.
+So $a/b + b/a >= 2$.
+
+=== nesbitt
+spec: {"hypotheses":["a > 0","b > 0","c > 0"],"goal":"a/(b + c) + b/(c + a) + c/(a + b) >= 3/2"}
+expect: halmos
+By Nesbitt's inequality, $a/(b + c) + b/(c + a) + c/(a + b) >= 3/2$.
+
+=== squares-ab-bc-ca
+spec: {"hypotheses":[],"goal":"a^2 + b^2 + c^2 >= a b + b c + c a"}
+expect: halmos
+We have $2 (a^2 + b^2 + c^2 - a b - b c - c a) = (a - b)^2 + (b - c)^2 + (c - a)^2$.
+So $2 (a^2 + b^2 + c^2 - a b - b c - c a) >= 0$, hence $a^2 + b^2 + c^2 >= a b + b c + c a$.
+
+=== squares-wrong-direction
+spec: {"hypotheses":[],"goal":"a^2 + b^2 + c^2 >= a b + b c + c a"}
+expect: partial
+Then $a b + b c + c a >= a^2 + b^2 + c^2$.
+So $a^2 + b^2 + c^2 >= a b + b c + c a$.
+
+=== cauchy-three
+spec: {"hypotheses":["a > 0","b > 0","c > 0"],"goal":"(a + b + c)(1/a + 1/b + 1/c) >= 9"}
+expect: halmos
+By Cauchy-Schwarz, $(a + b + c)(1/a + 1/b + 1/c) >= (1 + 1 + 1)^2 = 9$.
+
+=== schur-degree-one
+spec: {"hypotheses":["a >= 0","b >= 0","c >= 0"],"goal":"a^3 + b^3 + c^3 + 3 a b c >= a^2 b + a^2 c + b^2 a + b^2 c + c^2 a + c^2 b"}
+expect: halmos
+By Schur's inequality, $a^3 + b^3 + c^3 + 3 a b c >= a^2 b + a^2 c + b^2 a + b^2 c + c^2 a + c^2 b$.
+
+=== amgm-constraint
+spec: {"hypotheses":["a > 0","b > 0","c > 0","a b c = 1"],"goal":"a + b + c >= 3"}
+expect: halmos
+By AM-GM, $a + b + c >= 3 root(3, a b c) = 3$.
+
+=== qm-am
+spec: {"hypotheses":["a + b + c = 3"],"goal":"a^2 + b^2 + c^2 >= 3"}
+expect: halmos
+By QM-AM, $a^2 + b^2 + c^2 >= (a + b + c)^2 / 3 = 3$.
+
+=== minimum-quadratic
+spec: {"minimize":"x^2 - 6 x + 10","hypotheses":[]}
+expect: halmos
+We have $x^2 - 6 x + 10 = (x - 3)^2 + 1 >= 1$.
+Equality holds for $x = 3$, so the minimum is $1$.
+
+=== triangle-inequality-abs
+spec: {"hypotheses":[],"goal":"abs(x - 1) + abs(x + 1) >= 2"}
+expect: halmos
+By the triangle inequality, $abs(x - 1) + abs(x + 1) >= abs((x + 1) - (x - 1)) = 2$.
+
+=== bernoulli-induction
+spec: {"hypotheses":["x >= -1","n >= 1","n in NN"],"goal":"(1 + x)^n >= 1 + n x"}
+expect: halmos
+We prove $(1 + x)^n >= 1 + n x$ by induction on $n$.
+Base case: for $n = 1$, $(1 + x)^1 = 1 + x$.
+Inductive step: assume $(1 + x)^k >= 1 + k x$ for some $k >= 1$.
+Since $1 + x >= 0$, $(1 + x)^(k + 1) >= (1 + k x)(1 + x) = 1 + (k + 1) x + k x^2$.
+And $1 + (k + 1) x + k x^2 >= 1 + (k + 1) x$.
+So $(1 + x)^(k + 1) >= 1 + (k + 1) x$.
+
+# ------------------------------------------------------ number theory
+
+=== n-cubed-minus-n
+spec: {"hypotheses":["n in ZZ"],"goal":"6 | n^3 - n","domain":"integer"}
+expect: halmos
+We have $n^3 - n = (n - 1) n (n + 1)$, a product of three consecutive integers.
+So $6 | n^3 - n$.
+
+=== fermat-seven
+spec: {"hypotheses":["n in ZZ"],"goal":"n^7 equiv n (mod 7)","domain":"integer"}
+expect: halmos
+By Fermat's little theorem, $n^7 equiv n (mod 7)$.
+
+=== fermat-general
+spec: {"hypotheses":["p in PP","a in ZZ","p !| a"],"goal":"a^(p - 1) equiv 1 (mod p)","domain":"integer"}
+expect: halmos
+By Fermat's little theorem, $a^(p - 1) equiv 1 (mod p)$.
+
+=== wilson-small
+spec: {"hypotheses":[],"goal":"10! equiv -1 (mod 11)","domain":"integer"}
+expect: halmos
+By Wilson's theorem, $10! equiv -1 (mod 11)$.
+
+=== two-squares-mod-four
+spec: {"hypotheses":["a in ZZ","b in ZZ"],"goal":"a^2 + b^2 != 2023","domain":"integer"}
+expect: halmos
+Squares are $0$ or $1$ modulo $4$, so $a^2 + b^2 equiv 0, 1, 2 (mod 4)$.
+Since $2023 equiv 3 (mod 4)$, $a^2 + b^2 != 2023$.
+
+=== power-of-two-mod-seven
+spec: {"hypotheses":["n in NN","n >= 1"],"goal":"7 | 2^(3 n) - 1","domain":"integer"}
+expect: halmos
+Since $2^3 = 8 equiv 1 (mod 7)$, $2^(3 n) = 8^n equiv 1 (mod 7)$.
+So $7 | 2^(3 n) - 1$.
+
+=== power-mod-slip
+spec: {"hypotheses":["n in NN","n >= 1"],"goal":"7 | 2^(3 n) - 1","domain":"integer"}
+expect: partial
+Since $2^3 = 8 equiv 2 (mod 7)$, $2^(3 n) equiv 1 (mod 7)$.
+So $7 | 2^(3 n) - 1$.
+
+=== gcd-consecutive
+spec: {"hypotheses":["n in ZZ"],"goal":"gcd(n, n + 1) = 1","domain":"integer"}
+expect: halmos
+Any common divisor of $n$ and $n + 1$ divides $(n + 1) - n = 1$.
+So $gcd(n, n + 1) = 1$.
+
+=== sqrt-two-irrational
+spec: {"hypotheses":[],"goal":"sqrt(2) notin QQ"}
+expect: halmos
+Suppose, for contradiction, that $sqrt(2) = p/q$ with $p, q$ coprime integers, $q > 0$.
+Then $p^2 = 2 q^2$, so $2 | p^2$, and since $2$ is prime, $2 | p$.
+Write $p = 2 r$. Then $4 r^2 = 2 q^2$, so $q^2 = 2 r^2$ and $2 | q$.
+This contradicts $gcd(p, q) = 1$.
+Hence $sqrt(2) notin QQ$.
+
+=== no-solution-mod-three
+spec: {"hypotheses":["x in ZZ","y in ZZ"],"goal":"x^2 - 3 y^2 != 2","domain":"integer"}
+expect: halmos
+Modulo $3$, $x^2 equiv 2$ has no solution, so $x^2 - 3 y^2 != 2$.
+
+=== divisors-of-twelve
+spec: {"find":["d"],"hypotheses":["d in NN","d | 12"],"domain":"integer"}
+expect: halmos
+The positive divisors of $12$ are $d = 1$ or $d = 2$ or $d = 3$ or $d = 4$ or $d = 6$ or $d = 12$.
+
+# ------------------------------------------------ sequences and sums
+
+=== gauss-sum
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n k = n (n + 1)/2"}
+expect: halmos
+We prove $sum_(k=1)^n k = n (n + 1)/2$ by induction on $n$.
+Base case: for $n = 1$ both sides are $1$.
+Inductive step: assume $sum_(k=1)^m k = m (m + 1)/2$.
+Then $sum_(k=1)^(m + 1) k = m (m + 1)/2 + (m + 1) = (m + 1)(m + 2)/2$.
+
+=== telescoping-fractions
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n 1/(k (k + 1)) = 1 - 1/(n + 1)"}
+expect: halmos
+Since $1/(k (k + 1)) = 1/k - 1/(k + 1)$, the sum telescopes: $sum_(k=1)^n 1/(k (k + 1)) = 1 - 1/(n + 1)$.
+
+=== odd-numbers
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n (2 k - 1) = n^2"}
+expect: halmos
+Since $k^2 - (k - 1)^2 = 2 k - 1$, the sum telescopes: $sum_(k=1)^n (2 k - 1) = n^2$.
+
+=== recurrence-characteristic
+spec: {"hypotheses":["a_0 = 0","a_1 = 1","a_(m+2) = 5 a_(m+1) - 6 a_m"],"goal":"a_n = 3^n - 2^n","functions":["a"],"forall":["m"]}
+expect: halmos
+The characteristic equation $t^2 - 5 t + 6 = 0$ has roots $2$ and $3$.
+So the general solution is $a_n = A 2^n + B 3^n$.
+From $a_0 = 0$ and $a_1 = 1$: $A + B = 0$ and $2 A + 3 B = 1$, so $B = 1$ and $A = -1$.
+Hence $a_n = 3^n - 2^n$.
+
+=== recurrence-wrong-root
+spec: {"hypotheses":["a_0 = 0","a_1 = 1","a_(m+2) = 5 a_(m+1) - 6 a_m"],"goal":"a_n = 3^n - 2^n","functions":["a"],"forall":["m"]}
+expect: wrong_answer
+The characteristic equation $t^2 - 5 t + 6 = 0$ has roots $1$ and $6$.
+So the general solution is $a_n = A + B 6^n$.
+
+=== geometric-series
+spec: {"hypotheses":["n >= 0","n in NN"],"goal":"sum_(k=0)^n 2^k = 2^(n + 1) - 1"}
+expect: halmos
+We prove $sum_(k=0)^n 2^k = 2^(n + 1) - 1$ by induction on $n$.
+Base case: for $n = 0$, $2^0 = 1 = 2^1 - 1$.
+Inductive step: assume $sum_(k=0)^m 2^k = 2^(m + 1) - 1$.
+Then $sum_(k=0)^(m + 1) 2^k = 2^(m + 1) - 1 + 2^(m + 1) = 2^(m + 2) - 1$.
+
+# ---------------------------------------------- functional equations
+
+=== cauchy-zero
+spec: {"hypotheses":["f(x + y) = f(x) + f(y)"],"goal":"f(0) = 0","functions":["f"],"forall":["x","y"]}
+expect: halmos
+Setting $x = y = 0$ gives $f(0) = 2 f(0)$, so $f(0) = 0$.
+
+=== cauchy-odd
+spec: {"hypotheses":["f(x + y) = f(x) + f(y)"],"goal":"f(-x) = -f(x)","functions":["f"],"forall":["x","y"]}
+expect: halmos
+Setting $x = y = 0$ gives $f(0) = 2 f(0)$, so $f(0) = 0$.
+Setting $y = -x$ gives $f(0) = f(x) + f(-x)$, so $f(-x) = -f(x)$.
+
+# --------------------------------------------- trigonometry and logs
+
+=== double-angle
+spec: {"hypotheses":[],"goal":"sin(2 x) = 2 sin(x) cos(x)"}
+expect: halmos
+By the double-angle formula, $sin(2 x) = 2 sin(x) cos(x)$.
+
+=== trig-equation
+spec: {"find":["x"],"hypotheses":["sin(x) = 1/2","0 <= x","x < 2 pi"]}
+expect: halmos
+Since $sin(x) = 1/2$ and $0 <= x < 2 pi$, $x = pi/6$ or $x = 5 pi/6$.
+
+=== log-sum
+spec: {"hypotheses":[],"goal":"log_2 8 + log_2 4 = 5"}
+expect: halmos
+We have $log_2 8 = 3$ and $log_2 4 = 2$, so $log_2 8 + log_2 4 = 5$.
+
+# ------------------------------------------------------------ geometry
+
+=== isosceles-median
+spec: {"geometry":true,"hypotheses":["AB = AC","M = midpoint(B, C)"],"goal":"AM ⊥ BC"}
+expect: halmos
+Since $M$ is the midpoint of $BC$, $BM = MC$.
+Since $AB = AC$ and $AM = AM$, $triangle ABM ≅ triangle ACM$.
+So $angle AMB = angle AMC$, and since they sum to $180°$, $angle AMB = 90°$.
+Therefore $AM ⊥ BC$.
+
+=== thales
+spec: {"geometry":true,"hypotheses":["O = midpoint(A, B)","OC = OA"],"goal":"angle ACB = 90°"}
+expect: halmos
+Since $OA = OB = OC$, the triangles $OAC$ and $OBC$ are isosceles: $angle OAC = angle OCA$ and $angle OBC = angle OCB$.
+The angles of triangle $ABC$ sum to $180°$, so $angle ACB = 90°$.
+
+=== midline
+spec: {"geometry":true,"hypotheses":["M = midpoint(A, B)","N = midpoint(A, C)"],"goal":"MN ∥ BC"}
+expect: halmos
+By the midline theorem, $MN ∥ BC$ and $BC = 2 MN$.
+
+=== midline-wrong-ratio
+spec: {"geometry":true,"hypotheses":["M = midpoint(A, B)","N = midpoint(A, C)"],"goal":"MN ∥ BC"}
+expect: partial
+By the midline theorem, $MN ∥ BC$ and $BC = 3 MN$.
+
+# ---------------------------------------------------------- counting
+
+=== pigeonhole-remainders
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"n + 1 > n"}
+expect: halmos
+By the pigeonhole principle, $n + 1$ integers have only $n$ possible remainders modulo $n$, so two of them have the same remainder.
+So $n + 1 > n$.
+
+=== handshakes
+spec: {"hypotheses":[],"goal":"binom(10, 2) = 45"}
+expect: halmos
+Each handshake is a pair of people, so there are $binom(10, 2) = 10 * 9 / 2 = 45$.
+
+
+# ------------------------------------------------------- harder batch
+
+=== n5-minus-n
+spec: {"hypotheses":["n in ZZ"],"goal":"30 | n^5 - n","domain":"integer"}
+expect: halmos
+We have $n^5 - n = n (n - 1)(n + 1)(n^2 + 1)$.
+By Fermat's little theorem, $n^5 equiv n (mod 5)$, so $5 | n^5 - n$.
+Also $6 | (n - 1) n (n + 1)$, so $6 | n^5 - n$.
+Since $gcd(5, 6) = 1$, $30 | n^5 - n$.
+
+=== product-bound
+spec: {"hypotheses":["a > 0","b > 0","a + b = 1"],"goal":"a b <= 1/4"}
+expect: halmos
+By AM-GM, $a b <= ((a + b)/2)^2 = 1/4$.
+
+=== circle-bound
+spec: {"hypotheses":["x^2 + y^2 = 1"],"goal":"x + y <= sqrt(2)"}
+expect: halmos
+By QM-AM, $(x + y)^2 <= 2 (x^2 + y^2) = 2$.
+So $x + y <= sqrt(2)$.
+
+=== squares-sum-zero
+spec: {"hypotheses":["a + b + c = 0"],"goal":"a^2 + b^2 + c^2 = -2 (a b + b c + c a)"}
+expect: halmos
+Squaring, $(a + b + c)^2 = 0$.
+So $a^2 + b^2 + c^2 + 2 (a b + b c + c a) = 0$, hence $a^2 + b^2 + c^2 = -2 (a b + b c + c a)$.
+
+=== sum-of-squares-induction
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n k^2 = n (n + 1)(2 n + 1)/6"}
+expect: halmos
+We prove $sum_(k=1)^n k^2 = n (n + 1)(2 n + 1)/6$ by induction on $n$.
+Base case: for $n = 1$, both sides are $1$.
+Inductive step: assume $sum_(k=1)^m k^2 = m (m + 1)(2 m + 1)/6$.
+Then $sum_(k=1)^(m + 1) k^2 = m (m + 1)(2 m + 1)/6 + (m + 1)^2 = (m + 1)(m + 2)(2 m + 3)/6$.
+
+=== power-beats-square
+spec: {"hypotheses":["n >= 4","n in NN"],"goal":"2^n >= n^2"}
+expect: halmos
+We prove $2^n >= n^2$ by induction on $n$.
+Base case: for $n = 4$, $2^4 = 16 = 4^2$.
+Inductive step: assume $2^k >= k^2$ for some $k >= 4$.
+Then $2^(k + 1) = 2 * 2^k >= 2 k^2$.
+Since $k >= 4$, $2 k^2 - (k + 1)^2 = k^2 - 2 k - 1 >= 0$.
+So $2^(k + 1) >= (k + 1)^2$.
+
+=== odd-square
+spec: {"hypotheses":["n in ZZ","2 !| n"],"goal":"8 | n^2 - 1","domain":"integer"}
+expect: halmos
+Since $n$ is odd, write $n = 2 k + 1$.
+Then $n^2 - 1 = 4 k (k + 1)$.
+Since $k (k + 1)$ is even, $8 | n^2 - 1$.
+
+=== right-triangle-median
+spec: {"geometry":true,"hypotheses":["angle ACB = 90°","M = midpoint(A, B)"],"goal":"CM = AB/2"}
+expect: halmos
+Since $angle ACB = 90°$, $C$ lies on the circle with diameter $AB$, whose center is $M$.
+So $MC = MA = MB$, and $CM = AB/2$.
+
+=== log-product
+spec: {"hypotheses":["x > 0","y > 0"],"goal":"ln(x y) - ln(x) = ln(y)"}
+expect: halmos
+Since $ln(x y) = ln(x) + ln(y)$, $ln(x y) - ln(x) = ln(y)$.
+
+=== find-integer-divisibility
+spec: {"find":["n"],"hypotheses":["n in ZZ","n + 1 | n^2 + 1"],"domain":"integer"}
+expect: halmos
+Since $n^2 + 1 = (n + 1)(n - 1) + 2$, $n + 1 | 2$.
+So $n + 1 = 1$ or $n + 1 = -1$ or $n + 1 = 2$ or $n + 1 = -2$.
+Hence $n = 0$ or $n = -2$ or $n = 1$ or $n = -3$.
+
+# ------------------------------------------------ typical wrong solutions
+
+=== find-wrong-root
+spec: {"find":["x"],"hypotheses":["x^2 - 7 x + 12 = 0"]}
+expect: wrong_answer
+Factoring, $(x - 3)(x - 4) = 0$.
+So $x = 3$ or $x = 5$.
+
+=== minimum-wrong-value
+spec: {"minimize":"x^2 - 6 x + 10","hypotheses":[]}
+expect: wrong_answer
+We have $x^2 - 6 x + 10 = (x - 3)^2 + 2 >= 2$.
+Equality holds for $x = 3$, so the minimum is $2$.
+
+=== induction-bad-step
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n k = n (n + 1)/2"}
+expect: wrong_answer
+We prove $sum_(k=1)^n k = n (n + 1)/2$ by induction on $n$.
+Base case: for $n = 1$ both sides are $1$.
+Inductive step: assume $sum_(k=1)^m k = m (m + 1)/2$.
+Then $sum_(k=1)^(m + 1) k = m (m + 1)/2 + m = (m + 1)(m + 2)/2$.
+
+# The slip is not needed for the conclusion: a point off.
+=== sign-error-inequality
+spec: {"hypotheses":["a > 0","b > 0"],"goal":"a/b + b/a >= 2"}
+expect: partial
+We have $a/b + b/a - 2 = (a - b)^2 / (a b) + 1$.
+So $a/b + b/a >= 2$.
+
+# Two cases on one line: only the first "if" opens a case, so the false
+# claim is read as the second case's condition (a known limit).
+=== congruence-slip-final
+spec: {"hypotheses":["n in ZZ"],"goal":"n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)","domain":"integer"}
+expect: unproven_goal
+If $n$ is even, $n^2 equiv 0 (mod 4)$; if $n$ is odd, $n^2 equiv 3 (mod 4)$.
+So $n^2 equiv 0 (mod 4)$ or $n^2 equiv 3 (mod 4)$.
+
+# The next step was checked with the false claim among the facts: it
+# rests on it (errors cascade).
+=== geometry-false-claim
+spec: {"geometry":true,"variables":["A","B","C","M"],"hypotheses":["M = midpoint(B, C)"],"goal":"BM = MC"}
+expect: wrong_answer
+Since $M$ is the midpoint of $BC$, $AM ⊥ BC$.
+So $BM = MC$.
+
+=== closed-form-off-by-one
+spec: {"hypotheses":["a_1 = 1","a_(m+1) = 2 a_m + 1"],"goal":"a_n = 2^n - 1","functions":["a"],"forall":["m"]}
+expect: wrong_answer
+The sequence satisfies the general solution, so $a_n = 2^(n + 1) - 1$.
+
+=== missing-case
+spec: {"hypotheses":["x^2 = 4"],"goal":"x = 2"}
+expect: wrong_answer
+Taking square roots, $x = 2$.
+
+=== congruence-slip-cases
+spec: {"hypotheses":["n in ZZ"],"goal":"n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)","domain":"integer"}
+expect: wrong_answer
+Case 1: $n$ is even. Then $n^2 equiv 0 (mod 4)$.
+Case 2: $n$ is odd. Then $n^2 equiv 3 (mod 4)$.
+So $n^2 equiv 0 (mod 4)$ or $n^2 equiv 1 (mod 4)$.
+
+=== congruence-cases
+spec: {"hypotheses":["n in ZZ"],"goal":"n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)","domain":"integer"}
+expect: halmos
+Case 1: $n$ is even. Then $n^2 equiv 0 (mod 4)$.
+Case 2: $n$ is odd. Then $n^2 equiv 1 (mod 4)$.
+So $n^2 equiv 0 (mod 4)$ or $n^2 equiv 1 (mod 4)$.

@@ -780,7 +780,10 @@ sin² + cos² = 1.
 not a multiple of m; it is checked on residues like a congruence. A
 disjunction of congruences, each with its own `(mod m)`, holds when every
 residue class satisfies one alternative (`n^2 ≡ 0 (mod 4) or n^2 ≡ 1
-(mod 4)`); a class where none holds is a counterexample. Math joined by
+(mod 4)`); a class where none holds is a counterexample. Such a
+disjunction may also be the goal: it is reached where a checked claim
+states the same alternatives, also when that claim follows the cases of
+a split. Math joined by
 "or" in words is one disjunction only when both sides are relations:
 "squares are $0$ or $1$ modulo $4$" stays prose.
 
@@ -1053,6 +1056,22 @@ complex-number method of 4l.
   `xy - 6 = x(x + y - 5) - (x^2 - 5x + 6)` (tactic `combination`, checked
   at more points than there are columns, like every combination).
 
+- **Known values of subexpressions.** A fact `E = c` with E compound
+  (`x + 1/x = 3`) is put in for E wherever E appears in another equation,
+  so `x^3 + 1/x^3 = (x + 1/x)^3 - 3(x + 1/x)` becomes `x^3 + 1/x^3 = 27 - 9`
+  and the step `x^3 + 1/x^3 = 27 - 9 = 18` checks. `E = 0` is used as it
+  is.
+- **Exact fallbacks.** An equation the field evaluation cannot settle is
+  compared as two exact rational functions, where roots of constants
+  simplify (`2 sqrt(a/b * b/a) = 2`), and an equation of numbers is
+  evaluated exactly (`gcd(5, 6) = 1`).
+- **Refuted by the facts.** When no counterexample is found, an equation
+  whose two sides the facts force to differ by a nonzero constant is wrong
+  ("false: the facts make the two sides differ by a nonzero constant").
+  That catches `xy = -1` for the roots of `t^2 - 4t + 1`, which are
+  irrational and so have no small rational counterexample. Facts that give
+  `1 = 0` refute nothing.
+
 ## 4x. Linear recurrences and closed forms
 
 A recurrence is a hypothesis for all m, `a_(m+k) = G(a_(m+k-1), ..., a_m)`
@@ -1073,6 +1092,31 @@ among the hypotheses.
   follow as ordinary steps. A form that does not satisfy the recurrence is
   wrong.
 - As for sums, the goal stated with nothing shown goes to review.
+
+## 4y. The benchmark of solutions
+
+`engine-cpp/tests/corpus.txt` holds olympiad-style problems with full
+solutions written as students write them, each with the verdict the judge
+must give, and `tests/test_corpus.cpp` runs them with the unit tests (so on
+every build and in CI). The runner prints a summary such as
+
+```
+corpus   71 solutions: 71 as expected, 71 settled by the judge (halmos 55, ...)
+```
+
+- Correct solutions expect `halmos`; solutions with a planted mistake
+  expect `wrong_answer`, or `partial` when the next step holds without the
+  mistake (a slip the proof does not need, section 6); a step that divides by
+  something that can be zero expects `domain_error`.
+- `review` marks a known gap: right, but not checked yet. When a gap
+  closes, the entry fails until it is updated, so the file is also the list
+  of what is left.
+- Known limits are written next to their entries, for example two cases
+  on one line ("If n is even, ...; if n is odd, ...": only the first `if`
+  opens a case).
+
+New checks should come with entries here: the corpus is the measure of how
+much of a real solution the judge settles on its own.
 
 ## 5. Problem setup
 

@@ -390,6 +390,12 @@ struct Checker {
   Fact goal_ord;
   // A goal that is a != claim or a membership (sqrt(2) notin QQ).
   bool goal_is_fact = false;
+  // The goal is a disjunction of congruences, n^2 equiv 0 (mod 4) or
+  // n^2 equiv 1 (mod 4): reached in a branch where a verified claim states
+  // the same alternatives.
+  bool goal_is_cong_or = false;
+  std::string goal_cong_or_key;
+  std::set<int> cong_or_done;
   Fact goal_fact;
   std::vector<Form> goal_eq;   // an equation goal (its disjuncts)
   std::set<std::string> rats;  // variables known to be rational
@@ -2152,8 +2158,36 @@ struct Checker {
     return ch.terms.size() >= 2;
   }
 
+  // The alternatives of a disjunction of congruences, order-free; empty
+  // when st is not one.
+  std::string cong_or_key(const Statement& st) {
+    if (st.kind != S_CHAIN || st.any.size() < 2) {
+      return "";
+    }
+    std::vector<std::string> alts;
+    for (auto& c : st.any) {
+      if (c.terms.size() != 2 || !c.has_mod ||
+          (c.ops[0] != R_CONG && c.ops[0] != R_NCONG)) {
+        return "";
+      }
+      alts.push_back(std::to_string(c.ops[0]) + ":" +
+                     canon_rec(c.terms[0], c.terms[0].root) + "|" +
+                     canon_rec(c.terms[1], c.terms[1].root) + "|" +
+                     canon_rec(c.modulus, c.modulus.root));
+    }
+    std::sort(alts.begin(), alts.end());
+    std::string key;
+    for (auto& a : alts) {
+      key += a + ";";
+    }
+    return key;
+  }
+
   bool goal_stated(int b, const std::vector<Form>& goal) {
     if (vacuous(b)) {
+      return true;
+    }
+    if (goal_is_cong_or && cong_or_done.count(b)) {
       return true;
     }
     Scope s = scope(b);
@@ -4113,6 +4147,90 @@ struct Checker {
       "could not check this geometry step: too few configurations satisfy "
       "the facts, or the claim is undefined in one";
 
+  // ------------------------------------ known values of subexpressions
+  //
+  // A fact E = c with E compound (x + 1/x = 3) is put in for E wherever E
+  // appears in another equation: x^3 + 1/x^3 = (x + 1/x)^3 - 3 (x + 1/x)
+  // becomes x^3 + 1/x^3 = 3^3 - 3 * 3 (docs/proof-engine.md, 4w).
+
+  std::set<std::pair<int, size_t>> subst_done;  // branch, facts seen
+
+  int replace_rec(const Expr& e, int id, const std::string& want,
+                  const Expr& repl, Expr& out, bool& hit) {
+    if (canon_rec(e, id) == want) {
+      hit = true;
+      return copy_rec(repl, repl.root, out);
+    }
+    const Node& x = e.n[id];
+    std::vector<int> kids;
+    for (int k : x.kids) {
+      kids.push_back(replace_rec(e, k, want, repl, out, hit));
+    }
+    out.n.push_back(Node{x.k, x.text, kids});
+    return (int)out.n.size() - 1;
+  }
+
+  bool substituted_facts(int b) {
+    Scope s = scope(b);
+    if (!subst_done.insert({b, s.facts.size()}).second) {
+      return false;
+    }
+    std::vector<const Fact*> eqs;
+    for (auto* f : s.facts) {
+      if (f->kind == F_EQ && f->forms.size() == 1 && eqs.size() < 16) {
+        eqs.push_back(f);
+      }
+    }
+    std::vector<Fact> found;
+    for (auto* h : eqs) {
+      for (int side = 0; side < 2; side++) {
+        const Expr& big = *(side == 0 ? h->forms[0].l : h->forms[0].r);
+        const Expr& val = *(side == 0 ? h->forms[0].r : h->forms[0].l);
+        int k = big.n[big.root].k;
+        const Node& vr = val.n[val.root];
+        if (k == N_VAR || k == N_NUM || k == N_NEG ||
+            (vr.k == N_NUM && vr.text == "0")) {
+          continue;  // E = 0 is used as it is
+        }
+        std::set<std::string> bv, vv;
+        vars_rec(big, big.root, bv);
+        vars_rec(val, val.root, vv);
+        bool simpler = vv.size() < bv.size();
+        for (auto& v : vv) {
+          simpler = simpler && bv.count(v);
+        }
+        if (!simpler) {
+          continue;
+        }
+        std::string want = canon_rec(big, big.root);
+        for (auto* o : eqs) {
+          if (o == h) {
+            continue;
+          }
+          bool hit = false;
+          Expr l, r;
+          l.root = replace_rec(*o->forms[0].l, o->forms[0].l->root, want, val,
+                               l, hit);
+          r.root = replace_rec(*o->forms[0].r, o->forms[0].r->root, want, val,
+                               r, hit);
+          if (!hit) {
+            continue;
+          }
+          Fact d;
+          d.kind = F_EQ;
+          d.forms = {Form{own(l), own(r)}};
+          d.line = std::max(h->line, o->line);
+          d.taint = std::max(h->taint, o->taint);
+          found.push_back(d);
+        }
+      }
+    }
+    for (auto& d : found) {
+      add_fact(b, d);
+    }
+    return !found.empty();
+  }
+
   // ------------------------------------- distinct roots of one equation
   //
   // P(x) = 0, P(y) = 0 and x != y give (P(x) - P(y))/(x - y) = 0, and with
@@ -4211,6 +4329,91 @@ struct Checker {
       any = true;
     }
     return any;
+  }
+
+  // The facts force L - R to a nonzero constant: the claim L = R is false
+  // wherever the facts hold, with no counterexample needed (roots that are
+  // irrational have none among the small rationals). The combination may
+  // multiply facts by a variable, as below; facts that give 1 = 0 refute
+  // nothing.
+  bool refuted_by_facts(int b, const Form& target) {
+    Scope s = scope(b);
+    for (uint64_t p : {p1, p2}) {
+      std::vector<const Fact*> facts = premises(s, p, 12);
+      if (facts.empty()) {
+        return false;
+      }
+      std::set<std::string> vs;
+      vars_of(target, vs);
+      for (auto* f : facts) {
+        for (auto& fm : f->forms) {
+          vars_of(fm, vs);
+        }
+      }
+      std::vector<std::string> mult;
+      for (auto& v : vs) {
+        if (!params.count(v) && mult.size() < 6) {
+          mult.push_back(v);
+        }
+      }
+      std::vector<Term> terms;
+      for (auto* f : facts) {
+        terms.push_back(Term{f->forms, nullptr});
+        for (auto& v : mult) {
+          terms.push_back(Term{f->forms, var_expr(v)});
+        }
+      }
+      size_t cc = terms.size();  // the constant column
+      terms.push_back(Term{{}, num_expr(1)});
+      terms.push_back(Term{{target}, nullptr});
+      size_t n = terms.size() - 1;
+      std::vector<std::vector<uint64_t>> a;
+      if (!table(s, p, terms, (int)n + 16, a)) {
+        return false;
+      }
+      std::vector<int> pivot_col;
+      size_t r = 0;
+      for (size_t c = 0; c < n && r < a.size(); c++) {
+        size_t piv = r;
+        while (piv < a.size() && a[piv][c] == 0) {
+          piv++;
+        }
+        if (piv == a.size()) {
+          if (c == cc) {
+            return false;  // 1 is a combination of the facts: 1 = 0
+          }
+          continue;
+        }
+        std::swap(a[piv], a[r]);
+        uint64_t inv = minv(a[r][c], p);
+        for (auto& v : a[r]) {
+          v = mmul(v, inv, p);
+        }
+        for (size_t i = 0; i < a.size(); i++) {
+          if (i != r && a[i][c] != 0) {
+            uint64_t f = a[i][c];
+            for (size_t j = 0; j <= n; j++) {
+              a[i][j] = msub(a[i][j], mmul(f, a[r][j], p), p);
+            }
+          }
+        }
+        pivot_col.push_back((int)c);
+        r++;
+      }
+      for (size_t i = r; i < a.size(); i++) {
+        if (a[i][n] != 0) {
+          return false;  // not even with a constant
+        }
+      }
+      bool constant = false;
+      for (size_t i = 0; i < pivot_col.size(); i++) {
+        constant = constant || ((size_t)pivot_col[i] == cc && a[i][n] != 0);
+      }
+      if (!constant) {
+        return false;
+      }
+    }
+    return true;
   }
 
   // A combination of the facts in which a fact may also be multiplied by a
@@ -5829,6 +6032,17 @@ struct Checker {
       st.status = ST_OK;
       st.tactic = T_RESIDUES;
       st.mod = w;
+      if (goal_is_cong_or && cong_or_key(cl.stmt) == goal_cong_or_key) {
+        cong_or_done.insert(b);
+        // "So ..." after the cases still sits in the last case: the goal
+        // holds wherever the same check passes without the case's
+        // conditions, up to the root.
+        int up = g.branches[b].parent;
+        if (up >= 0 && !cong_or_done.count(up)) {
+          Step outer;
+          cong_disjunction(up, cl, outer);
+        }
+      }
       return true;
     }
     // An integer point where no alternative holds.
@@ -10340,8 +10554,34 @@ struct Checker {
         c.size = 0;  // Vieta's relations, a named step
       }
     }
+    if (c.tactic == T_NONE && !over_budget && substituted_facts(b)) {
+      c = verify(b, {f}, cl.line);
+    }
     if (c.tactic == T_NONE && !over_budget) {
       multiplied_combination(b, f, c);
+    }
+    if (c.tactic == T_NONE && !over_budget) {
+      // Numbers only, evaluated exactly: gcd(5, 6) = 1, which the field
+      // evaluation sees as an unknown function.
+      std::set<std::string> vs;
+      vars_of(f, vs);
+      Rat x, y;
+      if (vs.empty() && rat_eval(*f.l, {}, x) == 1 &&
+          rat_eval(*f.r, {}, y) == 1 && rat_cmp(x, y) == 0) {
+        c.tactic = T_IDENTITY;
+      }
+    }
+    if (c.tactic == T_NONE && !over_budget) {
+      // Both sides as exact rational functions, where roots of constants
+      // simplify: 2 sqrt(a/b * b/a) = 2.
+      Scope s = scope(b);
+      PolyScope ps;
+      poly_scope(s, ps);
+      RatFun lf, rf, df;
+      if (ratfun_of(*f.l, pv, ps.sub, lf) && ratfun_of(*f.r, pv, ps.sub, rf) &&
+          ratfun_sub(lf, rf, df) && poly_is_zero(df.num)) {
+        c.tactic = T_IDENTITY;
+      }
     }
     if (c.tactic == T_NONE && !over_budget &&
         recurrence_closed_form(f, c, st) == 0) {
@@ -10404,6 +10644,12 @@ struct Checker {
     }
     if (counterexample(b, forms, st)) {
       st.status = ST_WRONG;
+      return;
+    }
+    if (forms.size() == 1 && refuted_by_facts(b, forms[0])) {
+      st.status = ST_WRONG;
+      st.reason =
+          "false: the facts make the two sides differ by a nonzero constant";
       return;
     }
     st.status = ST_REVIEW;
@@ -11538,6 +11784,9 @@ struct Checker {
           find_tuple.push_back({find_var, &c.terms[1]});
         }
       }
+    } else if (!cong_or_key(goal).empty()) {
+      goal_is_cong_or = true;
+      goal_cong_or_key = cong_or_key(goal);
     } else {
       return error(
           "the goal must be an equation, a disjunction of equations, a "
