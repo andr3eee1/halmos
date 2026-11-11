@@ -240,7 +240,8 @@ static const char* const kAssume[] = {
     "plugging",      "letting", "inlocuind",  "inlocuim",
     "luand",         "luam",    "punand",     "punem",
     "substitute",    "wlog",    "generality", "generalitatea",
-    "generalitatii", nullptr};
+    "generalitatii", "write",   "writing",    "scriem",
+    "scriind",       nullptr};
 
 static const char* const kCite[] = {"by",       "using",   "from", "via",
                                     "applying", "conform", "din",  "folosind",
@@ -269,7 +270,15 @@ static Connector read_connector(const std::string& folded,
   int cite_at = -1;
   for (size_t i = from; i < ws.size(); i++) {
     const std::string& w = ws[i].w;
-    if (in_list(w, kDerive)) {
+    // "Taking $x = 2$" picks a value, "taking square roots" does an
+    // operation: words after the verb make it a deduction ("in", as in
+    // "plugging in $x = 0$", does not).
+    bool operation = (w == "taking" || w == "setting" || w == "putting" ||
+                      w == "plugging" || w == "substituting" || w == "luand") &&
+                     i + 1 < ws.size() && ws[i + 1].w != "in" &&
+                     ws[i + 1].w != "that" && ws[i + 1].w != "now" &&
+                     ws[i + 1].w != "again";
+    if (in_list(w, kDerive) || operation) {
       c.role = PR_DERIVE;
     } else if (in_list(w, kAssume)) {
       c.role = PR_ASSUME;

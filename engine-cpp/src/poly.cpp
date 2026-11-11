@@ -345,7 +345,26 @@ bool rf_call(const Expr& e, int id, PolyVars& vars,
     out = RatFun{poly_var(atom(vars, name, side)), {}};
     return true;
   }
-  const RatFun& arg = args.back();
+  RatFun arg = args.back();
+  {
+    // A fraction that is a constant, a/b * b/a: its value, so that
+    // sqrt(a/b * b/a) = 1.
+    Poly d = poly_const(Rat{1, 1});
+    bool ok = !arg.den.empty();
+    for (auto& f : arg.den) {
+      ok = ok && poly_mul(d, f, d);
+    }
+    if (ok && !d.t.empty() && !arg.num.t.empty()) {
+      const auto& lead = *d.t.begin();
+      auto it = arg.num.t.find(lead.first);
+      Rat ratio;
+      Poly scaled;
+      if (it != arg.num.t.end() && rat_div(it->second, lead.second, ratio) &&
+          poly_scale(d, ratio, scaled) && poly_equal(scaled, arg.num)) {
+        arg = RatFun{poly_const(ratio), {}};
+      }
+    }
+  }
   if (x.text == "sqrt" || x.text == "root" || x.text == "abs") {
     int64_t deg = 2;
     if (x.text == "root") {

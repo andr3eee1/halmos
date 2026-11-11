@@ -55,8 +55,11 @@ add_executable(halmos_tests
   tests/test_judge.cpp
   tests/test_proof.cpp
   tests/test_check.cpp
+  tests/test_corpus.cpp
 )
 target_link_libraries(halmos_tests PRIVATE halmos_core)
+target_compile_definitions(halmos_tests
+  PRIVATE HALMOS_CORPUS="${CMAKE_CURRENT_SOURCE_DIR}/tests/corpus.txt")
 add_test(NAME unit COMMAND halmos_tests)
 
 # Proof checker benchmark (not a test): timings and report fingerprints.

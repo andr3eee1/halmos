@@ -54,3 +54,4 @@ void test_params();
 void test_judge();
 void test_proof();
 void test_check();
+void test_corpus();
