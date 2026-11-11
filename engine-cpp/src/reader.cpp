@@ -166,7 +166,7 @@ std::string http_post(const std::string& host, const std::string& port,
 
 // "previous\nsentence": the previous line is context; only the last line
 // is translated.
-std::string reader_prompt(const std::string& sentence) {
+std::string reader_prompt(const std::string& sentence, int variant) {
   size_t nl = sentence.rfind('\n');
   std::string user =
       nl == std::string::npos
@@ -174,22 +174,33 @@ std::string reader_prompt(const std::string& sentence) {
           : "Previous sentence (context only, do not translate it): " +
                 sentence.substr(0, nl) +
                 "\nSentence: " + sentence.substr(nl + 1);
-  return std::string("<|im_start|>system\n") + kSystem +
+  // The second reading words the task differently, so that a misreading
+  // of the first is unlikely to repeat.
+  std::string system =
+      variant == 0
+          ? std::string(kSystem)
+          : std::string(
+                "Rewrite the statement made by the LAST sentence below as "
+                "formulas, exactly as the student wrote it, even if it is "
+                "false. Do not correct the student.\n") +
+                kSystem;
+  return std::string("<|im_start|>system\n") + system +
          "<|im_end|>\n<|im_start|>user\n" + user +
          "<|im_end|>\n<|im_start|>assistant\n";
 }
 
-std::string reader_translate(const ReaderCfg& cfg,
-                             const std::string& sentence) {
+std::string reader_translate(const ReaderCfg& cfg, const std::string& sentence,
+                             int variant) {
   std::string host, port;
   if (cfg.url.empty() || sentence.size() > 600 ||
       !split_url(cfg.url, host, port)) {
     return "";
   }
-  std::string body = "{\"prompt\":" + json_quote(reader_prompt(sentence)) +
-                     ",\"grammar\":" + json_quote(kGrammar) +
-                     ",\"temperature\":0,\"seed\":1,\"n_predict\":200,"
-                     "\"cache_prompt\":true}";
+  std::string body =
+      "{\"prompt\":" + json_quote(reader_prompt(sentence, variant)) +
+      ",\"grammar\":" + json_quote(kGrammar) +
+      ",\"temperature\":0,\"seed\":1,\"n_predict\":200,"
+      "\"cache_prompt\":true}";
   std::string resp = http_post(host, port, "/completion", body, cfg.timeout_ms);
   JVal v;
   std::string err;

@@ -37,7 +37,7 @@ struct JudgeIn {
   std::string review_note;
   std::string reviewer;  // handle
   // proof: the optional reader (docs/proof-reader.md); empty = off.
-  std::function<std::string(const std::string&)> reader;
+  std::function<std::string(const std::string&, int)> reader;
 };
 
 struct JudgeOut {

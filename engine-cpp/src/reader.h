@@ -16,9 +16,11 @@ struct ReaderCfg {
 // The claims of one sentence as {"claims":[{"role":...,"math":...}]}, or ""
 // (no reader, a timeout, an error). Deterministic: temperature 0, fixed
 // seed, output held to that JSON by a grammar.
-std::string reader_translate(const ReaderCfg& cfg, const std::string& sentence);
+// variant 1 asks with a differently worded prompt, for a second reading.
+std::string reader_translate(const ReaderCfg& cfg, const std::string& sentence,
+                             int variant = 0);
 
 // The prompt sent for a sentence (exposed for tests).
-std::string reader_prompt(const std::string& sentence);
+std::string reader_prompt(const std::string& sentence, int variant = 0);
 
 }  // namespace hm

@@ -250,8 +250,8 @@ static int process(Db& db, Rq& rq, const Cfg& c, int64_t id) {
     in.trials = c.trials;
     if (!c.reader.url.empty()) {
       ReaderCfg rc2 = c.reader;
-      in.reader = [rc2](const std::string& s) {
-        return reader_translate(rc2, s);
+      in.reader = [rc2](const std::string& s, int variant) {
+        return reader_translate(rc2, s, variant);
       };
     }
     out = judge_run(in);
@@ -689,8 +689,8 @@ int main(int argc, char** argv) {
     ReaderCfg rcfg;
     rcfg.url = env_s("READER_URL", "");
     if (!rcfg.url.empty()) {
-      pc.reader = [rcfg](const std::string& s) {
-        return reader_translate(rcfg, s);
+      pc.reader = [rcfg](const std::string& s, int variant) {
+        return reader_translate(rcfg, s, variant);
       };
     }
     ProofCheckOut o = proof_check(pc);

@@ -51,10 +51,30 @@ on the internal `backend` network. A translation takes about one second.
    `{"claims":[{"role":"derive"|"assume","math":"..."}]}`. It runs at
    temperature 0 with a fixed seed, so a rejudge reads the same way.
 4. The line is rewritten from the claims ("Then $…$." or "Assume $…$.") and
-   the whole proof is checked again. The rewrite is kept only if:
-   - every step on that line checks;
-   - no line becomes wrong (or invalid, gap, …) that was not;
-   - fewer steps are left undecided, or the goal is now reached.
+   the whole proof is checked again. **Each claim is judged on its own:**
+   - a claim that checks is kept;
+   - a false claim is kept, as the student's own mistake, only if the model
+     read it faithfully: every number and one-letter name in it appears in
+     the sentence (or its context), and a second, differently worded prompt
+     ("exactly as the student wrote it, even if it is false") reads the
+     same claim. Graded like any false step: a slip the conclusion does not
+     need costs a point (partial), a step the rest needs sinks it;
+   - any other claim (false and not confirmed, or one the checker cannot
+     decide) is dropped and shown as a hint.
+5. The line rewritten from the kept claims is kept only if the proof makes
+   progress (a higher score, fewer undecided steps, or the goal reached)
+   and **the score never drops** below the proof as read so far (a review
+   counts as below any score). The reader can therefore add points, never
+   take them away.
+6. If a false claim was dropped unconfirmed and the rest of the line reaches
+   the goal, the proof goes to **review** instead of HALMOS: the model may
+   have misread, or the student may have erred, and only a person can tell.
+   The report names the line (`"review_line"`).
+
+So "$n$ is odd so it can have only 1, 5 and 7 remainders when divided by 8.
+So when squared it has only remainder 1" gets **partial (6/7)**: "only 1, 5
+and 7" forgets 3 (false, read the same twice, all its numbers in the text),
+and the conclusion still follows from n odd.
 
 Lines that are wrong or structure (cases, induction labels) are never sent.
 A kept line is marked in the report: `"via":"reader","original":"<the
@@ -70,9 +90,7 @@ amber too, so a step that did check (say "$n$ is odd") does not show the
 line as green while the rest of it is unchecked. The verdict never
 changes because of a rejected translation: the model may have misread.
 
-A translation is kept whole or not at all: if one of its claims is false
-the line is not rewritten, even when another claim would reach the goal,
-because the false claim may be the student's own mistake.
+
 
 ## Safety
 

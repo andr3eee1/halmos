@@ -81,7 +81,9 @@ struct ProofCheckIn {
   // in, its claims out as {"claims":[{"role":"derive","math":"..."}]}, or
   // "" when it has none. Lines the checker leaves undecided are rewritten
   // from it, and a rewrite is kept only if the checker verifies it.
-  std::function<std::string(const std::string&)> reader;
+  // variant 0 is the reading; variant 1, a differently worded prompt,
+  // confirms a false claim before it counts as the student's own.
+  std::function<std::string(const std::string&, int)> reader;
   int reader_lines = 6;  // at most this many lines go to the reader
   // Lines rewritten by the reader: line -> the sentence as written.
   std::map<int, std::string> read_lines;

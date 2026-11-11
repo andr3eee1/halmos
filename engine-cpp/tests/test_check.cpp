@@ -534,7 +534,7 @@ Run read_run(const std::string& text, const ProofSpec& spec,
   ProofCheckIn in;
   in.text = text;
   in.spec = spec;
-  in.reader = [replies](const std::string& sentence) {
+  in.reader = [replies](const std::string& sentence, int) {
     auto it = replies.find(sentence);
     return it == replies.end() ? std::string() : it->second;
   };
@@ -593,7 +593,7 @@ void test_reader() {
       "$n$ is odd so it can have only 1, 3, 5 and 7 remainders when divided "
       "by 8. So when squared it has only remainder 1\n";
   two.spec = odd;
-  two.reader = [&asked](const std::string& s) {
+  two.reader = [&asked](const std::string& s, int) {
     asked.push_back(s);
     if (s.find("squared") != std::string::npos) {
       return claims_of("n^2 equiv 1 (mod 8)");
@@ -605,6 +605,48 @@ void test_reader() {
   CHECK_EQ(asked.size(), (size_t)2);
   CHECK(asked.size() == 2 && asked[1].find('\n') != std::string::npos &&
         asked[1].find("remainders") < asked[1].find('\n'));
+  // Claims are judged one by one. "Only 1, 5 and 7" forgets 3: false, but
+  // read the same by both prompts and made of the student's own numbers,
+  // so it is the student's slip, and the conclusion still holds: partial.
+  const std::string slip =
+      "$n$ is odd so it can have only 1, 5 and 7 remainders when divided by "
+      "8. So when squared it has only remainder 1\n";
+  auto both = [](int second_differs) {
+    return [second_differs](const std::string& s, int variant) {
+      if (s.find("squared") != std::string::npos &&
+          s.find('\n') != std::string::npos) {
+        return claims_of("n^2 equiv 1 (mod 8)");
+      }
+      if (variant == 1 && second_differs) {
+        return claims_of("n equiv 1, 3, 5, 7 (mod 8)");
+      }
+      return claims_of("n equiv 1, 5, 7 (mod 8)");
+    };
+  };
+  ProofCheckIn agree;
+  agree.text = slip;
+  agree.spec = odd;
+  agree.reader = both(0);
+  ProofCheckOut agree_out = proof_check(agree);
+  CHECK_EQ(agree_out.verdict, std::string("partial"));
+  CHECK(!agree_out.review && agree_out.score > 0 && agree_out.score < 7);
+  // The second reading differs: the false claim may be a misreading. The
+  // rest reaches the goal, so a person decides: never full marks alone.
+  ProofCheckIn differ = agree;
+  differ.reader = both(1);
+  ProofCheckOut differ_out = proof_check(differ);
+  CHECK(differ_out.review);
+  CHECK(differ_out.report.find("\"review_line\":1") != std::string::npos);
+  // A false claim with a number not in the text is never the student's.
+  ProofCheckIn invented = agree;
+  invented.reader = [](const std::string& s, int) {
+    if (s.find("squared") != std::string::npos &&
+        s.find('\n') != std::string::npos) {
+      return claims_of("n^2 equiv 1 (mod 8)");
+    }
+    return claims_of("n equiv 9 (mod 8)");
+  };
+  CHECK(proof_check(invented).review);
   // Without a reader, nothing is sent and the report has no reader field.
   CHECK(!plain.has("\"reader\":"));
 }
