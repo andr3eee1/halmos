@@ -206,8 +206,24 @@ function StepNote({ s }: { s: ProofStep }) {
       {s.reason && s.status !== "ok" && (
         <span className="basis-full">{s.reason}</span>
       )}
+      {s.via === "reader" && (
+        <span className="basis-full">
+          Read by the model from "{s.original}", then checked
+        </span>
+      )}
     </div>
   );
+}
+
+// What the checker said of a translation it did not accept.
+function rejectedText(c: { status: string; witness?: string }): string {
+  if (c.status === "wrong") {
+    return c.witness ? "false (for example " + c.witness + ")" : "false";
+  }
+  if (c.status === "ok") {
+    return "true, but it does not help the proof";
+  }
+  return "it could not be checked";
 }
 
 export function ProofReport({
@@ -227,6 +243,14 @@ export function ProofReport({
     }
     return m;
   }, [report]);
+  // Translations of the reader the checker did not accept, by line.
+  const rejected = new Map<
+    number,
+    { math: string; status: string; witness?: string }[]
+  >();
+  for (const r of report.reader?.rejected ?? []) {
+    rejected.set(r.line, r.claims);
+  }
   const miles = new Map<number, number>();
   for (const m of report.milestones ?? []) {
     miles.set(m.line, (miles.get(m.line) ?? 0) + m.points);
@@ -394,7 +418,16 @@ export function ProofReport({
               !w || STATUS[s.status].rank > STATUS[w.status].rank ? s : w,
             null,
           );
-          const meta = worst ? STATUS[worst.status] : null;
+          // A line whose words were read and not accepted is unchecked in
+          // part: amber, not the green of the steps that did check.
+          const unread =
+            rejected.has(n) &&
+            (!worst || worst.status === "ok" || worst.status === "note");
+          const meta = unread
+            ? STATUS.review
+            : worst
+              ? STATUS[worst.status]
+              : null;
           const Icon = meta?.icon;
           const flagged = steps.some((s) =>
             [
@@ -443,6 +476,22 @@ export function ProofReport({
                   .map((s, k) => (
                     <StepNote key={k} s={s} />
                   ))}
+                {rejected.has(n) && (
+                  <div className="text-warn text-xs">
+                    {rejected.get(n)!.map((c, k) => (
+                      <span key={k} className="block">
+                        The model read this as{" "}
+                        <span
+                          dangerouslySetInnerHTML={{
+                            __html: renderInline("$" + c.math + "$"),
+                          }}
+                        />
+                        : {rejectedText(c)}. Not accepted, so this part of the
+                        line is unchecked.
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2 pt-0.5">
                 {miles.has(n) && (

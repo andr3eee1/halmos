@@ -20,6 +20,8 @@
 // Otherwise the claim goes to human review.
 #pragma once
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -75,6 +77,16 @@ struct ProofCheckIn {
   // Lines a reviewer accepted: steps there that would go to review count as
   // verified instead.
   std::vector<int> accepted_lines;
+  // The optional reader (docs/proof-reader.md): one sentence of the proof
+  // in, its claims out as {"claims":[{"role":"derive","math":"..."}]}, or
+  // "" when it has none. Lines the checker leaves undecided are rewritten
+  // from it, and a rewrite is kept only if the checker verifies it.
+  // variant 0 is the reading; variant 1, a differently worded prompt,
+  // confirms a false claim before it counts as the student's own.
+  std::function<std::string(const std::string&, int)> reader;
+  int reader_lines = 6;  // at most this many lines go to the reader
+  // Lines rewritten by the reader: line -> the sentence as written.
+  std::map<int, std::string> read_lines;
 };
 
 struct ProofCheckOut {

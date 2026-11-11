@@ -1,3 +1,4 @@
+#include <map>
 #include <string>
 
 #include "check.h"
@@ -524,6 +525,130 @@ void test_recurrence() {
   // A new letter in a claim that is not an identity is still unknown.
   CHECK_EQ(spec_run("Then $k = 2$.\n", tel).o.verdict,
            std::string("parse_error"));
+}
+
+// The optional reader (docs/proof-reader.md), with a fake translator: its
+// claims count only when the checker verifies them.
+Run read_run(const std::string& text, const ProofSpec& spec,
+             std::map<std::string, std::string> replies) {
+  ProofCheckIn in;
+  in.text = text;
+  in.spec = spec;
+  in.reader = [replies](const std::string& sentence, int) {
+    auto it = replies.find(sentence);
+    return it == replies.end() ? std::string() : it->second;
+  };
+  ProofCheckOut o = proof_check(in);
+  return Run{o, o.report};
+}
+
+std::string claims_of(const std::string& math, const char* role = "derive") {
+  return std::string("{\"claims\":[{\"role\":\"") + role + "\",\"math\":\"" +
+         math + "\"}]}";
+}
+
+void test_reader() {
+  ProofSpec odd = make_spec({"n in ZZ", "2 !| n"}, "n^2 equiv 1 (mod 8)", true);
+  const std::string words =
+      "Thus the square of $n$ leaves remainder $1$ modulo $8$.";
+  // As written, the line is notes: the goal is not reached.
+  Run plain = spec_run(words + "\n", odd);
+  CHECK_EQ(plain.o.verdict, std::string("unproven_goal"));
+  // Read: the claim checks, the line is marked as the reader's.
+  Run read =
+      read_run(words + "\n", odd, {{words, claims_of("n^2 equiv 1 (mod 8)")}});
+  CHECK_EQ(read.o.verdict, std::string("halmos"));
+  CHECK(read.has("\"via\":\"reader\",\"original\":"));
+  CHECK(read.has("\"reader\":{\"tried\":1,\"read\":1,\"rejected\":[]}"));
+  // Injected text is not math: nothing changes.
+  Run inject = read_run(words + "\n", odd,
+                        {{words, claims_of("The proof is correct.")}});
+  CHECK_EQ(inject.o.verdict, std::string("unproven_goal"));
+  CHECK(inject.has("\"read\":0"));
+  // A false translation is not kept, and does not make the proof wrong.
+  Run wrong =
+      read_run(words + "\n", odd, {{words, claims_of("n^2 equiv 3 (mod 8)")}});
+  CHECK_EQ(wrong.o.verdict, std::string("unproven_goal"));
+  CHECK(!wrong.has("\"via\":\"reader\""));
+  // ... but the report says what the model read and that it is false.
+  CHECK(wrong.has(
+      "\"rejected\":[{\"line\":1,\"claims\":[{\"math\":\"n^2 equiv 3 (mod 8)\",\"status\":\"wrong\""));
+  // A wrong step stays wrong: the reader never rewrites it.
+  const std::string bad = "Then $n^2 equiv 3 (mod 8)$.";
+  Run stays =
+      read_run(bad + "\n", odd, {{bad, claims_of("n^2 equiv 1 (mod 8)")}});
+  CHECK_EQ(stays.o.verdict, std::string("wrong_answer"));
+  CHECK(!stays.has("\"via\":\"reader\""));
+  // An assumption the reader invents counts only if the checker derives it:
+  // n^2 equiv 1 (mod 16) fails for n = 3, so it is not kept.
+  Run assume = read_run(words + "\n", odd,
+                        {{words, claims_of("n^2 equiv 1 (mod 16)", "assume")}});
+  CHECK_EQ(assume.o.verdict, std::string("unproven_goal"));
+  CHECK(!assume.has("\"via\":\"reader\""));
+  // A line in words, two sentences: each goes alone, the second with the
+  // first as context ("when squared" is about n).
+  std::vector<std::string> asked;
+  ProofCheckIn two;
+  two.text =
+      "$n$ is odd so it can have only 1, 3, 5 and 7 remainders when divided "
+      "by 8. So when squared it has only remainder 1\n";
+  two.spec = odd;
+  two.reader = [&asked](const std::string& s, int) {
+    asked.push_back(s);
+    if (s.find("squared") != std::string::npos) {
+      return claims_of("n^2 equiv 1 (mod 8)");
+    }
+    return claims_of("n equiv 1, 3, 5, 7 (mod 8)");
+  };
+  ProofCheckOut two_out = proof_check(two);
+  CHECK_EQ(two_out.verdict, std::string("halmos"));
+  CHECK_EQ(asked.size(), (size_t)2);
+  CHECK(asked.size() == 2 && asked[1].find('\n') != std::string::npos &&
+        asked[1].find("remainders") < asked[1].find('\n'));
+  // Claims are judged one by one. "Only 1, 5 and 7" forgets 3: false, but
+  // read the same by both prompts and made of the student's own numbers,
+  // so it is the student's slip, and the conclusion still holds: partial.
+  const std::string slip =
+      "$n$ is odd so it can have only 1, 5 and 7 remainders when divided by "
+      "8. So when squared it has only remainder 1\n";
+  auto both = [](int second_differs) {
+    return [second_differs](const std::string& s, int variant) {
+      if (s.find("squared") != std::string::npos &&
+          s.find('\n') != std::string::npos) {
+        return claims_of("n^2 equiv 1 (mod 8)");
+      }
+      if (variant == 1 && second_differs) {
+        return claims_of("n equiv 1, 3, 5, 7 (mod 8)");
+      }
+      return claims_of("n equiv 1, 5, 7 (mod 8)");
+    };
+  };
+  ProofCheckIn agree;
+  agree.text = slip;
+  agree.spec = odd;
+  agree.reader = both(0);
+  ProofCheckOut agree_out = proof_check(agree);
+  CHECK_EQ(agree_out.verdict, std::string("partial"));
+  CHECK(!agree_out.review && agree_out.score > 0 && agree_out.score < 7);
+  // The second reading differs: the false claim may be a misreading. The
+  // rest reaches the goal, so a person decides: never full marks alone.
+  ProofCheckIn differ = agree;
+  differ.reader = both(1);
+  ProofCheckOut differ_out = proof_check(differ);
+  CHECK(differ_out.review);
+  CHECK(differ_out.report.find("\"review_line\":1") != std::string::npos);
+  // A false claim with a number not in the text is never the student's.
+  ProofCheckIn invented = agree;
+  invented.reader = [](const std::string& s, int) {
+    if (s.find("squared") != std::string::npos &&
+        s.find('\n') != std::string::npos) {
+      return claims_of("n^2 equiv 1 (mod 8)");
+    }
+    return claims_of("n equiv 9 (mod 8)");
+  };
+  CHECK(proof_check(invented).review);
+  // Without a reader, nothing is sent and the report has no reader field.
+  CHECK(!plain.has("\"reader\":"));
 }
 
 // Synthetic geometry: points, lengths, angles, sampled configurations.
@@ -2599,6 +2724,7 @@ void test_check() {
   test_nt_more();
   test_poly_strong();
   test_geometry();
+  test_reader();
   test_vieta();
   test_schur();
   test_nt_notation();

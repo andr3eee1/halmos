@@ -209,6 +209,7 @@ static JudgeOut check_proof(const JudgeIn& in, const JVal& params) {
   pc.milestones = in.milestones;
   pc.accepted_lines = in.accepted_lines;
   pc.seed = in.sample_seed;
+  pc.reader = in.reader;
   ProofCheckOut r = proof_check(pc);
   JudgeOut o;
   o.review = r.review;

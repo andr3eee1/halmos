@@ -130,6 +130,8 @@ services:
       RATING_QUEUE_KEY: halmos:rating:queue
       EVENTS_CHANNEL: halmos:events
       HALMOSD_WORKERS: ${HALMOSD_WORKERS:-3}
+      # The optional proof reader (docs/proof-reader.md): empty = off.
+      READER_URL: ${HALMOS_READER_URL:-}
     healthcheck:
       test: ["CMD", "/usr/local/bin/halmosd", "--health"]
       interval: 15s
@@ -141,6 +143,45 @@ services:
         limits:
           cpus: "2.00"
           memory: 2g
+          pids: 128
+    networks: [backend]
+    logging: *logging
+
+  # Optional proof reader (issue #35, docs/proof-reader.md): a small open
+  # model on CPU that translates sentences the rule-based reader misses into
+  # claims, which the checker then verifies. Off by default: start it with
+  # `--profile reader` after docker/scripts/fetch-reader-model.sh.
+  judge-reader:
+    <<: *hardening
+    profiles: [reader]
+    image: ghcr.io/ggml-org/llama.cpp@sha256:086942d6ac097c894d9d5bbaf8085c53af85e113fbb9d6d61b3748863c86aa5f
+    restart: unless-stopped
+    command:
+      - --model
+      - /models/qwen2.5-1.5b-instruct-q4_k_m.gguf
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "2048"
+      - --threads
+      - "4"
+      - --parallel
+      - "2"
+    volumes:
+      - readermodels:/models:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: "4.00"
+          memory: 3g
           pids: 128
     networks: [backend]
     logging: *logging
@@ -245,3 +286,4 @@ volumes:
   pgdata:
   redisdata:
   uploads:
+  readermodels:

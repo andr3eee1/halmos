@@ -40,6 +40,7 @@ add_library(halmos_core STATIC
   src/proof_infer.cpp
   src/rules.cpp
   src/geometry.cpp
+  src/reader.cpp
 )
 target_include_directories(halmos_core PUBLIC src)
 target_compile_definitions(halmos_core PUBLIC HALMOS_VERSION="${PROJECT_VERSION}")

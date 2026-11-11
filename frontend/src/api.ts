@@ -321,6 +321,9 @@ export interface ProofStep {
   rhs?: string;
   reason?: string;
   needs?: number; // invalid: the wrong step it needs
+  // The optional reader translated this line (docs/proof-reader.md).
+  via?: "reader";
+  original?: string;
 }
 
 // Points off under a built-in grading rule (docs/proof-engine.md, section 6;
@@ -356,6 +359,16 @@ export interface ProofReport {
     reason?: string;
   };
   deductions?: ProofDeduction[];
+  // The optional reader (docs/proof-reader.md): lines it tried, read, and
+  // the translations the checker did not accept (a hint, not a verdict).
+  reader?: {
+    tried: number;
+    read: number;
+    rejected?: {
+      line: number;
+      claims: { math: string; status: string; witness?: string }[];
+    }[];
+  };
   rules?: string; // version of the grading rules, e.g. "olympiad/1"
   // The problem has no proof setup: the claim was read from its statement.
   spec_from_statement?: {

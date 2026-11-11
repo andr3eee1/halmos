@@ -12621,6 +12621,11 @@ struct Checker {
            ",\"col\":" + std::to_string(st.col) +
            ",\"math\":" + json_quote(st.math) +
            ",\"status\":" + json_quote(status_text(st.status));
+      auto rl = in.read_lines.find(st.line);
+      if (rl != in.read_lines.end()) {
+        // The claim is the reader's translation of the line as written.
+        r += ",\"via\":\"reader\",\"original\":" + json_quote(rl->second);
+      }
       if (st.tactic != T_NONE) {
         r += ",\"tactic\":" + json_quote(tactic_text(st.tactic));
       }
@@ -12812,9 +12817,445 @@ bool proof_spec_from_json(const std::string& json, ProofSpec& s,
   return true;
 }
 
-ProofCheckOut proof_check(const ProofCheckIn& in) {
+namespace {
+
+ProofCheckOut check_once(const ProofCheckIn& in) {
   Checker c(in);
   return c.run();
+}
+
+// Per line of the report: whether some step is undecided (review, parse),
+// and whether one is structure or wrong, which the reader leaves alone.
+struct LineState {
+  int open = 0;        // steps in review or with a parse error
+  int undecided = 0;   // those and the steps left unchecked after them
+  bool fixed = false;  // case, wrong, domain, invalid, circular, gap
+  bool all_ok = true;  // every step ok or a note
+  int notes = 0, steps = 0;
+};
+
+std::map<int, LineState> line_states(const std::string& report) {
+  std::map<int, LineState> out;
+  JVal v;
+  std::string err;
+  if (!json_parse(report, v, err)) {
+    return out;
+  }
+  const JVal* steps = json_get(v, "steps");
+  if (!steps || steps->t != J_ARR) {
+    return out;
+  }
+  for (auto& s : steps->arr) {
+    const JVal* line = json_get(s, "line");
+    const JVal* status = json_get(s, "status");
+    int64_t l = 0;
+    if (!line || !status || status->t != J_STR || !json_int(*line, l)) {
+      continue;
+    }
+    LineState& ls = out[(int)l];
+    const std::string& st = status->s;
+    if (st == "review" || st == "parse" || st == "unchecked") {
+      ls.undecided++;
+      ls.open += st != "unchecked";
+    } else if (st != "ok" && st != "note") {
+      ls.fixed = true;
+    }
+    ls.all_ok = ls.all_ok && (st == "ok" || st == "note");
+    ls.notes += st == "note";
+    ls.steps++;
+  }
+  return out;
+}
+
+// What the checker said of a rejected translation's claims on line lno, as
+// JSON: [{"math":..,"status":..,"witness":"n = 1"}]. A hint for the reader
+// of the report; it changes no verdict, since the translation may be the
+// model's mistake.
+std::string rejected_claims(const std::string& report, int lno) {
+  JVal v;
+  std::string err;
+  if (!json_parse(report, v, err)) {
+    return "[]";
+  }
+  const JVal* steps = json_get(v, "steps");
+  std::string out = "[";
+  bool first = true;
+  if (steps && steps->t == J_ARR) {
+    for (auto& s : steps->arr) {
+      const JVal* line = json_get(s, "line");
+      const JVal* math = json_get(s, "math");
+      const JVal* status = json_get(s, "status");
+      int64_t l = 0;
+      if (!line || !math || !status || !json_int(*line, l) || l != lno ||
+          math->t != J_STR || status->t != J_STR) {
+        continue;
+      }
+      out += (first ? "" : ",") + std::string("{\"math\":") +
+             json_quote(math->s) + ",\"status\":" + json_quote(status->s);
+      const JVal* w = json_get(s, "witness");
+      if (w && w->t == J_OBJ && !w->obj.empty()) {
+        std::string at;
+        for (auto& kv : w->obj) {
+          if (kv.second.t == J_STR) {
+            at += (at.empty() ? "" : ", ") + kv.first + " = " + kv.second.s;
+          }
+        }
+        out += ",\"witness\":" + json_quote(at);
+      }
+      out += "}";
+      first = false;
+    }
+  }
+  return out + "]";
+}
+
+// The reader's claims as (role, math), or none if the reply is not claims
+// of plain math.
+std::vector<std::pair<std::string, std::string>> parse_claims(
+    const std::string& reply) {
+  std::vector<std::pair<std::string, std::string>> out;
+  JVal v;
+  std::string err;
+  if (reply.empty() || !json_parse(reply, v, err)) {
+    return out;
+  }
+  const JVal* claims = json_get(v, "claims");
+  if (!claims || claims->t != J_ARR || claims->arr.size() > 6) {
+    return out;
+  }
+  for (auto& c : claims->arr) {
+    const JVal* role = json_get(c, "role");
+    const JVal* math = json_get(c, "math");
+    if (!role || !math || role->t != J_STR || math->t != J_STR ||
+        math->s.empty() || math->s.size() > 200 ||
+        math->s.find_first_of("$\n\\") != std::string::npos) {
+      return {};
+    }
+    out.push_back({role->s == "assume" ? "assume" : "derive", math->s});
+  }
+  return out;
+}
+
+// A claim's math without spaces, to match a claim with its step.
+std::string claim_key(const std::string& math) {
+  std::string k;
+  for (char c : math) {
+    if (c != ' ') {
+      k += c;
+    }
+  }
+  return k;
+}
+
+// The result of each claim on line lno: claim key -> step status.
+std::map<std::string, std::string> claim_status(const std::string& report,
+                                                int lno) {
+  std::map<std::string, std::string> out;
+  JVal v;
+  std::string err;
+  if (!json_parse(report, v, err)) {
+    return out;
+  }
+  const JVal* steps = json_get(v, "steps");
+  if (!steps || steps->t != J_ARR) {
+    return out;
+  }
+  for (auto& s : steps->arr) {
+    const JVal* line = json_get(s, "line");
+    const JVal* math = json_get(s, "math");
+    const JVal* status = json_get(s, "status");
+    int64_t l = 0;
+    if (line && math && status && json_int(*line, l) && l == lno &&
+        math->t == J_STR && status->t == J_STR) {
+      out[claim_key(math->s)] = status->s;
+    }
+  }
+  return out;
+}
+
+// Every number and one-letter name of the claim appears in the text it was
+// read from: the model did not bring in a value of its own.
+bool anchored(const std::string& math, const std::string& text) {
+  auto tokens = [](const std::string& s) {
+    std::set<std::string> out;
+    std::string cur;
+    for (size_t i = 0; i <= s.size(); i++) {
+      char c = i < s.size() ? s[i] : ' ';
+      if (isalnum((unsigned char)c)) {
+        cur += c;
+        continue;
+      }
+      bool number = !cur.empty() &&
+                    cur.find_first_not_of("0123456789") == std::string::npos;
+      if (number || cur.size() == 1) {
+        out.insert(cur);
+      }
+      cur.clear();
+    }
+    return out;
+  };
+  std::set<std::string> have = tokens(text);
+  for (auto& t : tokens(math)) {
+    if (!have.count(t)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::vector<std::string> split_lines(const std::string& text) {
+  std::vector<std::string> out;
+  size_t b = 0;
+  while (b <= text.size()) {
+    size_t e = text.find('\n', b);
+    if (e == std::string::npos) {
+      e = text.size();
+    }
+    out.push_back(text.substr(b, e - b));
+    b = e + 1;
+  }
+  return out;
+}
+
+}  // namespace
+
+// docs/proof-reader.md: the check as written, then each undecided line
+// rewritten from the reader's claims and checked again. A rewrite is kept
+// only when every step of that line checks, no line becomes wrong that was
+// not, and fewer steps are left undecided, so the reader can add verified
+// steps but never turn a wrong step into a right one.
+ProofCheckOut proof_check(const ProofCheckIn& in) {
+  ProofCheckOut best = check_once(in);
+  if (!in.reader || (!best.review && best.verdict == "halmos")) {
+    return best;
+  }
+  ProofCheckIn cur = in;
+  cur.reader = nullptr;
+  std::vector<std::string> lines = split_lines(in.text);
+  std::map<int, LineState> states = line_states(best.report);
+  std::vector<int> candidates;
+  for (auto& kv : states) {
+    // A line with notes ("since $n$ is odd, the square of $n$ leaves
+    // remainder $1$ modulo $8$": n, 1 and 8 are bare math) says something
+    // the parser did not read.
+    bool words = kv.second.notes > 0;
+    // Words outside the math ("$n$ is odd so it can have only 1, 3, 5 and
+    // 7 remainders ...") may say more than the steps read from it.
+    if (!words && kv.first >= 1 && kv.first <= (int)lines.size()) {
+      bool in_math = false;
+      int letters = 0;
+      for (char ch : lines[kv.first - 1]) {
+        in_math = ch == '$' ? !in_math : in_math;
+        letters += !in_math && isalpha((unsigned char)ch);
+      }
+      words = letters > 12;  // more than a connector ("so", "then")
+    }
+    if ((kv.second.open > 0 || words) && !kv.second.fixed && kv.first >= 1 &&
+        kv.first <= (int)lines.size()) {
+      candidates.push_back(kv.first);
+    }
+  }
+  // A line of words only ("So when squared it has only remainder 1") has
+  // no steps at all: it may carry the conclusion.
+  for (size_t i = 0; i < lines.size(); i++) {
+    int lno = (int)i + 1;
+    bool letters = false;
+    for (char ch : lines[i]) {
+      letters = letters || isalpha((unsigned char)ch);
+    }
+    if (!states.count(lno) && letters) {
+      candidates.push_back(lno);
+    }
+  }
+  std::sort(candidates.begin(), candidates.end());
+  int tried = 0, read = 0;
+  int doubt_line = 0;    // a line sent to review for a doubtful reading
+  std::string rejected;  // JSON objects, comma separated
+  for (int lno : candidates) {
+    if (tried >= in.reader_lines) {
+      break;
+    }
+    tried++;
+    // The previous line goes along as context ("when squared" is about the
+    // n of the line before); only the last line is translated.
+    std::string context;
+    for (int p = lno - 2; p >= 0 && context.empty(); p--) {
+      if (lines[p].find_first_not_of(" \t") != std::string::npos) {
+        context = lines[p];
+      }
+    }
+    // One sentence at a time ("... divided by 8. So when squared ..."), each
+    // with the one before it as context; their claims make the new line.
+    std::vector<std::string> sentences;
+    {
+      const std::string& l = lines[lno - 1];
+      std::string cur_s;
+      bool in_math = false;
+      for (size_t k = 0; k < l.size(); k++) {
+        in_math = l[k] == '$' ? !in_math : in_math;
+        cur_s += l[k];
+        bool end = !in_math && (l[k] == '.' || l[k] == ';') &&
+                   (k + 1 == l.size() || l[k + 1] == ' ');
+        if (end && cur_s.find_first_not_of(" .;") != std::string::npos) {
+          sentences.push_back(cur_s);
+          cur_s.clear();
+        }
+      }
+      if (cur_s.find_first_not_of(" .;") != std::string::npos) {
+        sentences.push_back(cur_s);
+      }
+    }
+
+    // Each sentence's claims, with the text they were read from (the
+    // sentence and its context), for the faithfulness check below.
+    struct Read {
+      std::string role, math, text;
+    };
+
+    std::vector<Read> reads;
+    for (size_t k = 0; k < sentences.size() && k < 4; k++) {
+      std::string before = k == 0 ? context : sentences[k - 1];
+      std::string ask =
+          before.empty() ? sentences[k] : before + "\n" + sentences[k];
+      for (auto& c : parse_claims(in.reader(ask, 0))) {
+        reads.push_back({c.first, c.second, ask});
+      }
+    }
+    if (reads.empty()) {
+      continue;
+    }
+    auto rewrite = [&](const std::vector<Read>& rs) {
+      std::string line;
+      for (auto& r : rs) {
+        line += (line.empty() ? "" : " ") +
+                std::string(r.role == "assume" ? "Assume" : "Then") + " $" +
+                r.math + "$.";
+      }
+      std::vector<std::string> trial_lines = split_lines(cur.text);
+      trial_lines[lno - 1] = line;
+      ProofCheckIn t = cur;
+      t.text.clear();
+      for (size_t i = 0; i < trial_lines.size(); i++) {
+        t.text += (i ? "\n" : "") + trial_lines[i];
+      }
+      t.read_lines[lno] = lines[lno - 1];
+      return t;
+    };
+    ProofCheckIn trial = rewrite(reads);
+    ProofCheckOut out = check_once(trial);
+    // Each claim on its own: kept if it checks; kept if it is false but the
+    // model read it faithfully (every number and letter of it is in the
+    // text, and a second, differently worded prompt reads the same claim),
+    // since it is then the student's own mistake; dropped otherwise.
+    std::map<std::string, std::string> status = claim_status(out.report, lno);
+    std::map<std::string, std::string> second;  // text -> second reading
+    std::vector<Read> keep;
+    std::string dropped;  // JSON claims, comma separated
+    bool faithful_wrong = false;
+    bool doubtful = false;  // a false claim dropped: misread, or a mistake
+    for (auto& r : reads) {
+      std::string st = status.count(claim_key(r.math))
+                           ? status[claim_key(r.math)]
+                           : std::string("unchecked");
+      bool kept = st == "ok" || st == "note";
+      if (st == "wrong" && anchored(r.math, r.text)) {
+        if (!second.count(r.text)) {
+          second[r.text] = in.reader(r.text, 1);
+        }
+        for (auto& c : parse_claims(second[r.text])) {
+          if (claim_key(c.second) == claim_key(r.math)) {
+            kept = true;
+            faithful_wrong = true;
+          }
+        }
+      }
+      if (kept) {
+        keep.push_back(r);
+      } else {
+        doubtful = doubtful || st == "wrong";
+        dropped += (dropped.empty() ? "" : ",") + std::string("{\"math\":") +
+                   json_quote(r.math) + ",\"status\":" + json_quote(st) + "}";
+      }
+    }
+    auto hint = [&](const std::string& claims) {
+      if (claims.empty()) {
+        return;
+      }
+      rejected += (rejected.empty() ? "" : ",") + std::string("{\"line\":") +
+                  std::to_string(lno) + ",\"claims\":[" + claims + "]}";
+    };
+    if (keep.empty()) {
+      hint(dropped);
+      continue;
+    }
+    if (keep.size() != reads.size()) {
+      trial = rewrite(keep);
+      out = check_once(trial);
+    }
+    std::map<std::string, std::string> kept_status =
+        claim_status(out.report, lno);
+    std::map<int, LineState> after = line_states(out.report);
+    // The line: every kept claim checks, or is a faithful false one.
+    bool line_ok = after.count(lno) && after[lno].open == 0;
+    for (auto& r : keep) {
+      const std::string& st = kept_status[claim_key(r.math)];
+      line_ok = line_ok && (st == "ok" || st == "note" ||
+                            (st == "wrong" && faithful_wrong));
+    }
+    bool no_new_wrong = true;
+    int undecided_before = 0, undecided_after = 0;
+    for (auto& a : after) {
+      undecided_after += a.second.undecided;
+      bool was_fixed = states.count(a.first) && states[a.first].fixed;
+      no_new_wrong =
+          no_new_wrong && (a.first == lno || !a.second.fixed || was_fixed);
+    }
+    for (auto& s : states) {
+      undecided_before += s.second.undecided;
+    }
+    // Never below the proof as read so far: the score may only rise (a
+    // review counts as below any score), so the reader cannot cost points.
+    int s0 = best.review ? -1 : best.score;
+    int s1 = out.review ? -1 : out.score;
+    bool reached_now = !out.review && out.verdict == "halmos" &&
+                       (best.review || best.verdict != "halmos");
+    bool progress =
+        s1 > s0 || undecided_after < undecided_before || reached_now;
+    if (line_ok && (no_new_wrong || faithful_wrong) && s1 >= s0 && progress) {
+      cur = trial;
+      best = out;
+      states = after;
+      read++;
+      hint(dropped);
+      // The rest reaches the goal, but a false claim of the line was not
+      // confirmed: the model may have misread it, or the student erred. Not
+      // full marks without a person.
+      if (doubtful && !best.review && best.verdict == "halmos") {
+        best.review = true;
+        doubt_line = lno;
+      }
+    } else {
+      // Not kept: every claim of the line, with what the checker said.
+      std::string all = rejected_claims(out.report, lno);
+      std::string claims = all.size() > 2 ? all.substr(1, all.size() - 2) : "";
+      if (!dropped.empty()) {
+        claims += (claims.empty() ? "" : ",") + dropped;
+      }
+      hint(claims);
+    }
+  }
+  // How much the reader read, for the report.
+  if (tried > 0 && best.report.size() >= 2 && best.report.back() == '}') {
+    best.report.pop_back();
+    best.report +=
+        ",\"reader\":{\"tried\":" + std::to_string(tried) +
+        ",\"read\":" + std::to_string(read) + ",\"rejected\":[" + rejected +
+        "]" +
+        (doubt_line ? ",\"review_line\":" + std::to_string(doubt_line)
+                    : std::string()) +
+        "}}";
+  }
+  return best;
 }
 
 }  // namespace hm
