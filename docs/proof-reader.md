@@ -39,9 +39,9 @@ on the internal `backend` network. A translation takes about one second.
 ## How a proof is read
 
 1. The proof is checked as written.
-2. Each line with a step in review or a parse error, or made only of notes
-   (math the parser kept as bare expressions, like "the square of $n$
-   leaves remainder $1$ modulo $8$"), goes to the reader: at most 6 lines,
+2. Each line with a step in review or a parse error, or with notes (math
+   the parser kept as bare expressions, like "since $n$ is odd, the square
+   of $n$ leaves remainder $1$ modulo $8$"), goes to the reader: at most 6 lines,
    one sentence at a time, never the whole proof.
 3. The reader answers with claims, held by a grammar (llama.cpp GBNF) to
    `{"claims":[{"role":"derive"|"assume","math":"..."}]}`. It runs at

@@ -12928,9 +12928,10 @@ ProofCheckOut proof_check(const ProofCheckIn& in) {
   std::map<int, LineState> states = line_states(best.report);
   std::vector<int> candidates;
   for (auto& kv : states) {
-    // A line of notes only ("the square of $n$ leaves remainder $1$
-    // modulo $8$") says something the parser did not read.
-    bool words = kv.second.steps > 0 && kv.second.notes == kv.second.steps;
+    // A line with notes ("since $n$ is odd, the square of $n$ leaves
+    // remainder $1$ modulo $8$": n, 1 and 8 are bare math) says something
+    // the parser did not read.
+    bool words = kv.second.notes > 0;
     if ((kv.second.open > 0 || words) && !kv.second.fixed && kv.first >= 1 &&
         kv.first <= (int)lines.size()) {
       candidates.push_back(kv.first);
