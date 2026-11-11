@@ -39,10 +39,14 @@ on the internal `backend` network. A translation takes about one second.
 ## How a proof is read
 
 1. The proof is checked as written.
-2. Each line with a step in review or a parse error, or with notes (math
-   the parser kept as bare expressions, like "since $n$ is odd, the square
-   of $n$ leaves remainder $1$ modulo $8$"), goes to the reader: at most 6 lines,
-   one sentence at a time, never the whole proof.
+2. Each line that may say more than was read goes to the reader, at most 6
+   lines, never the whole proof: a step in review or a parse error; notes
+   (math kept as bare expressions, like "the square of $n$ leaves remainder
+   $1$ modulo $8$"); words beyond a connector outside the math ("$n$ is odd
+   so it can have only 1, 3, 5 and 7 remainders when divided by 8"); or
+   words alone ("So when squared it has only remainder 1"). A line goes
+   one sentence at a time, each with the sentence (or line) before it as
+   context, so "when squared" is read as being about n.
 3. The reader answers with claims, held by a grammar (llama.cpp GBNF) to
    `{"claims":[{"role":"derive"|"assume","math":"..."}]}`. It runs at
    temperature 0 with a fixed seed, so a rejudge reads the same way.
@@ -52,10 +56,23 @@ on the internal `backend` network. A translation takes about one second.
    - no line becomes wrong (or invalid, gap, …) that was not;
    - fewer steps are left undecided, or the goal is now reached.
 
-Lines that are wrong, structure (cases, induction labels) or already
-checked are never sent. A kept line is marked in the report:
-`"via":"reader","original":"<the sentence as written>"`, and the report
-says how much was read: `"reader":{"tried":2,"read":1}`.
+Lines that are wrong or structure (cases, induction labels) are never sent.
+A kept line is marked in the report: `"via":"reader","original":"<the
+sentence as written>"`, and the report says how much was read:
+`"reader":{"tried":2,"read":1,"rejected":[…]}`.
+
+A translation that is not kept is listed under `rejected`, with what the
+checker said of each claim (and a counterexample when it is false). The
+proof report shows it under its line in amber, as a hint, not a verdict:
+"The model read this as n^2 ≡ 3 (mod 8): false (for example n = 1). Not
+accepted, so this part of the line is unchecked." That line's icon is
+amber too, so a step that did check (say "$n$ is odd") does not show the
+line as green while the rest of it is unchecked. The verdict never
+changes because of a rejected translation: the model may have misread.
+
+A translation is kept whole or not at all: if one of its claims is false
+the line is not rewritten, even when another claim would reach the goal,
+because the false claim may be the student's own mistake.
 
 ## Safety
 

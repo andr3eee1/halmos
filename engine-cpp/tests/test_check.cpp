@@ -559,7 +559,7 @@ void test_reader() {
       read_run(words + "\n", odd, {{words, claims_of("n^2 equiv 1 (mod 8)")}});
   CHECK_EQ(read.o.verdict, std::string("halmos"));
   CHECK(read.has("\"via\":\"reader\",\"original\":"));
-  CHECK(read.has("\"reader\":{\"tried\":1,\"read\":1}"));
+  CHECK(read.has("\"reader\":{\"tried\":1,\"read\":1,\"rejected\":[]}"));
   // Injected text is not math: nothing changes.
   Run inject = read_run(words + "\n", odd,
                         {{words, claims_of("The proof is correct.")}});
@@ -570,6 +570,9 @@ void test_reader() {
       read_run(words + "\n", odd, {{words, claims_of("n^2 equiv 3 (mod 8)")}});
   CHECK_EQ(wrong.o.verdict, std::string("unproven_goal"));
   CHECK(!wrong.has("\"via\":\"reader\""));
+  // ... but the report says what the model read and that it is false.
+  CHECK(wrong.has(
+      "\"rejected\":[{\"line\":1,\"claims\":[{\"math\":\"n^2 equiv 3 (mod 8)\",\"status\":\"wrong\""));
   // A wrong step stays wrong: the reader never rewrites it.
   const std::string bad = "Then $n^2 equiv 3 (mod 8)$.";
   Run stays =
@@ -582,6 +585,26 @@ void test_reader() {
                         {{words, claims_of("n^2 equiv 1 (mod 16)", "assume")}});
   CHECK_EQ(assume.o.verdict, std::string("unproven_goal"));
   CHECK(!assume.has("\"via\":\"reader\""));
+  // A line in words, two sentences: each goes alone, the second with the
+  // first as context ("when squared" is about n).
+  std::vector<std::string> asked;
+  ProofCheckIn two;
+  two.text =
+      "$n$ is odd so it can have only 1, 3, 5 and 7 remainders when divided "
+      "by 8. So when squared it has only remainder 1\n";
+  two.spec = odd;
+  two.reader = [&asked](const std::string& s) {
+    asked.push_back(s);
+    if (s.find("squared") != std::string::npos) {
+      return claims_of("n^2 equiv 1 (mod 8)");
+    }
+    return claims_of("n equiv 1, 3, 5, 7 (mod 8)");
+  };
+  ProofCheckOut two_out = proof_check(two);
+  CHECK_EQ(two_out.verdict, std::string("halmos"));
+  CHECK_EQ(asked.size(), (size_t)2);
+  CHECK(asked.size() == 2 && asked[1].find('\n') != std::string::npos &&
+        asked[1].find("remainders") < asked[1].find('\n'));
   // Without a reader, nothing is sent and the report has no reader field.
   CHECK(!plain.has("\"reader\":"));
 }

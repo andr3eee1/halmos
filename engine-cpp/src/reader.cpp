@@ -43,7 +43,18 @@ const char* kSystem =
     "{\"claims\":[{\"role\":\"assume\",\"math\":\"p in PP\"},{\"role\":"
     "\"assume\",\"math\":\"2 !| p\"}]}\n"
     "Sentence: Deci $n^2$ da restul $1$ la impartirea cu $4$.\n"
-    "{\"claims\":[{\"role\":\"derive\",\"math\":\"n^2 equiv 1 (mod 4)\"}]}";
+    "{\"claims\":[{\"role\":\"derive\",\"math\":\"n^2 equiv 1 (mod 4)\"}]}\n"
+    "Previous sentence (context only, do not translate it): Let $m$ be a "
+    "multiple of $3$.\n"
+    "Sentence: Then its cube is a multiple of 27.\n"
+    "{\"claims\":[{\"role\":\"derive\",\"math\":\"27 | m^3\"}]}\n"
+    "Sentence: $m$ is even so it leaves only remainders 0, 2 and 4 when "
+    "divided by 6, and so its square leaves remainder 0 or 4.\n"
+    "{\"claims\":[{\"role\":\"derive\",\"math\":\"m equiv 0, 2, 4 (mod "
+    "6)\"},{\"role\":\"derive\",\"math\":\"m^2 equiv 0, 4 (mod 6)\"}]}\n"
+    "A line can name numbers in words or without $...$: \"remainder 1\" is "
+    "the number 1. \"Leaves remainder r when divided by d\" is "
+    "x equiv r (mod d), never a divisibility.";
 
 // http://host:port -> host, port.
 bool split_url(const std::string& url, std::string& host, std::string& port) {
@@ -153,9 +164,18 @@ std::string http_post(const std::string& host, const std::string& port,
 
 }  // namespace
 
+// "previous\nsentence": the previous line is context; only the last line
+// is translated.
 std::string reader_prompt(const std::string& sentence) {
+  size_t nl = sentence.rfind('\n');
+  std::string user =
+      nl == std::string::npos
+          ? "Sentence: " + sentence
+          : "Previous sentence (context only, do not translate it): " +
+                sentence.substr(0, nl) +
+                "\nSentence: " + sentence.substr(nl + 1);
   return std::string("<|im_start|>system\n") + kSystem +
-         "<|im_end|>\n<|im_start|>user\nSentence: " + sentence +
+         "<|im_end|>\n<|im_start|>user\n" + user +
          "<|im_end|>\n<|im_start|>assistant\n";
 }
 

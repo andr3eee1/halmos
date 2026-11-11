@@ -12896,6 +12896,48 @@ std::string line_of_claims(const std::string& reply) {
   return line;
 }
 
+// What the checker said of a rejected translation's claims on line lno, as
+// JSON: [{"math":..,"status":..,"witness":"n = 1"}]. A hint for the reader
+// of the report; it changes no verdict, since the translation may be the
+// model's mistake.
+std::string rejected_claims(const std::string& report, int lno) {
+  JVal v;
+  std::string err;
+  if (!json_parse(report, v, err)) {
+    return "[]";
+  }
+  const JVal* steps = json_get(v, "steps");
+  std::string out = "[";
+  bool first = true;
+  if (steps && steps->t == J_ARR) {
+    for (auto& s : steps->arr) {
+      const JVal* line = json_get(s, "line");
+      const JVal* math = json_get(s, "math");
+      const JVal* status = json_get(s, "status");
+      int64_t l = 0;
+      if (!line || !math || !status || !json_int(*line, l) || l != lno ||
+          math->t != J_STR || status->t != J_STR) {
+        continue;
+      }
+      out += (first ? "" : ",") + std::string("{\"math\":") +
+             json_quote(math->s) + ",\"status\":" + json_quote(status->s);
+      const JVal* w = json_get(s, "witness");
+      if (w && w->t == J_OBJ && !w->obj.empty()) {
+        std::string at;
+        for (auto& kv : w->obj) {
+          if (kv.second.t == J_STR) {
+            at += (at.empty() ? "" : ", ") + kv.first + " = " + kv.second.s;
+          }
+        }
+        out += ",\"witness\":" + json_quote(at);
+      }
+      out += "}";
+      first = false;
+    }
+  }
+  return out + "]";
+}
+
 std::vector<std::string> split_lines(const std::string& text) {
   std::vector<std::string> out;
   size_t b = 0;
@@ -12932,18 +12974,79 @@ ProofCheckOut proof_check(const ProofCheckIn& in) {
     // remainder $1$ modulo $8$": n, 1 and 8 are bare math) says something
     // the parser did not read.
     bool words = kv.second.notes > 0;
+    // Words outside the math ("$n$ is odd so it can have only 1, 3, 5 and
+    // 7 remainders ...") may say more than the steps read from it.
+    if (!words && kv.first >= 1 && kv.first <= (int)lines.size()) {
+      bool in_math = false;
+      int letters = 0;
+      for (char ch : lines[kv.first - 1]) {
+        in_math = ch == '$' ? !in_math : in_math;
+        letters += !in_math && isalpha((unsigned char)ch);
+      }
+      words = letters > 12;  // more than a connector ("so", "then")
+    }
     if ((kv.second.open > 0 || words) && !kv.second.fixed && kv.first >= 1 &&
         kv.first <= (int)lines.size()) {
       candidates.push_back(kv.first);
     }
   }
+  // A line of words only ("So when squared it has only remainder 1") has
+  // no steps at all: it may carry the conclusion.
+  for (size_t i = 0; i < lines.size(); i++) {
+    int lno = (int)i + 1;
+    bool letters = false;
+    for (char ch : lines[i]) {
+      letters = letters || isalpha((unsigned char)ch);
+    }
+    if (!states.count(lno) && letters) {
+      candidates.push_back(lno);
+    }
+  }
+  std::sort(candidates.begin(), candidates.end());
   int tried = 0, read = 0;
+  std::string rejected;  // JSON objects, comma separated
   for (int lno : candidates) {
     if (tried >= in.reader_lines) {
       break;
     }
     tried++;
-    std::string rewritten = line_of_claims(in.reader(lines[lno - 1]));
+    // The previous line goes along as context ("when squared" is about the
+    // n of the line before); only the last line is translated.
+    std::string context;
+    for (int p = lno - 2; p >= 0 && context.empty(); p--) {
+      if (lines[p].find_first_not_of(" \t") != std::string::npos) {
+        context = lines[p];
+      }
+    }
+    // One sentence at a time ("... divided by 8. So when squared ..."), each
+    // with the one before it as context; their claims make the new line.
+    std::vector<std::string> sentences;
+    {
+      const std::string& l = lines[lno - 1];
+      std::string cur_s;
+      bool in_math = false;
+      for (size_t k = 0; k < l.size(); k++) {
+        in_math = l[k] == '$' ? !in_math : in_math;
+        cur_s += l[k];
+        bool end = !in_math && (l[k] == '.' || l[k] == ';') &&
+                   (k + 1 == l.size() || l[k + 1] == ' ');
+        if (end && cur_s.find_first_not_of(" .;") != std::string::npos) {
+          sentences.push_back(cur_s);
+          cur_s.clear();
+        }
+      }
+      if (cur_s.find_first_not_of(" .;") != std::string::npos) {
+        sentences.push_back(cur_s);
+      }
+    }
+    std::string rewritten;
+    for (size_t k = 0; k < sentences.size() && k < 4; k++) {
+      std::string before = k == 0 ? context : sentences[k - 1];
+      std::string ask =
+          before.empty() ? sentences[k] : before + "\n" + sentences[k];
+      std::string part = line_of_claims(in.reader(ask));
+      rewritten += (rewritten.empty() || part.empty() ? "" : " ") + part;
+    }
     if (rewritten.empty()) {
       continue;
     }
@@ -12977,13 +13080,18 @@ ProofCheckOut proof_check(const ProofCheckIn& in) {
       best = out;
       states = after;
       read++;
+    } else {
+      rejected += (rejected.empty() ? "" : ",") + std::string("{\"line\":") +
+                  std::to_string(lno) +
+                  ",\"claims\":" + rejected_claims(out.report, lno) + "}";
     }
   }
   // How much the reader read, for the report.
   if (tried > 0 && best.report.size() >= 2 && best.report.back() == '}') {
     best.report.pop_back();
     best.report += ",\"reader\":{\"tried\":" + std::to_string(tried) +
-                   ",\"read\":" + std::to_string(read) + "}}";
+                   ",\"read\":" + std::to_string(read) + ",\"rejected\":[" +
+                   rejected + "]}}";
   }
   return best;
 }
