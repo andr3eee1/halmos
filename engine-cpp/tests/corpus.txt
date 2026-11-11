@@ -467,3 +467,178 @@ expect: halmos
 Case 1: $n$ is even. Then $n^2 equiv 0 (mod 4)$.
 Case 2: $n$ is odd. Then $n^2 equiv 1 (mod 4)$.
 So $n^2 equiv 0 (mod 4)$ or $n^2 equiv 1 (mod 4)$.
+
+# ============================================ worded proofs (issue #35)
+#
+# The ten problems of the issue, each three ways: correct (halmos), a true
+# step with no reason (gap: review), a false step (wrong_answer).
+
+# 1. Cases in words: n(n + 1) is even.
+=== w01-cases-correct
+spec: {"hypotheses":["n in ZZ"],"goal":"2 | n (n + 1)","domain":"integer"}
+expect: halmos
+If $n$ is even, then $n = 2 k$ and $n (n + 1) = 2 k (n + 1)$, which is even.
+Otherwise $n$ is odd, so $n + 1$ is even and $n (n + 1)$ is even.
+In both cases $2 | n (n + 1)$.
+
+# One case only: the goal is never reached at the root.
+=== w01-cases-one-case
+spec: {"hypotheses":["n in ZZ"],"goal":"2 | n (n + 1)","domain":"integer"}
+expect: unproven_goal
+If $n$ is even, then $n = 2 k$ and $n (n + 1) = 2 k (n + 1)$, which is even.
+So $2 | n (n + 1)$.
+
+=== w01-cases-wrong
+spec: {"hypotheses":["n in ZZ"],"goal":"2 | n (n + 1)","domain":"integer"}
+expect: wrong_answer
+If $n$ is odd, then $n + 1$ is odd too, so $n (n + 1)$ is odd.
+
+# 2. Claims in words: sqrt(2) is irrational.
+# "a^2 is even, hence a is even" without "2 is prime": Euclid's lemma
+# used without its reason is a lemma gap (2 points), the olympiad rule.
+=== w02-irrational-correct
+spec: {"hypotheses":[],"goal":"sqrt(2) notin QQ"}
+expect: partial
+Assume for contradiction that $sqrt(2) = a/b$ where $a$ and $b$ are coprime integers and $b > 0$.
+Then $a^2 = 2 b^2$, so $a^2$ is even, hence $a$ is even.
+Write $a = 2 c$. Then $2 b^2 = 4 c^2$, so $b^2 = 2 c^2$ is even, and $b$ is even.
+So $a$ and $b$ are both even, contradicting that they are coprime.
+Therefore $sqrt(2)$ is irrational.
+
+=== w02-irrational-gap
+spec: {"hypotheses":[],"goal":"sqrt(2) notin QQ"}
+expect: review
+Assume for contradiction that $sqrt(2) = a/b$ where $a$ and $b$ are coprime integers and $b > 0$.
+Clearly $a$ is even.
+Write $a = 2 c$. Then $2 b^2 = 4 c^2$, so $b^2 = 2 c^2$ is even, and $b$ is even.
+So $a$ and $b$ are both even, contradicting that they are coprime.
+Therefore $sqrt(2)$ is irrational.
+
+# A known limit: refuting a^2 = 3 b^2 needs a^2 = 2 b^2 from sqrt(2) = a/b,
+# which the proof never states.
+=== w02-irrational-wrong
+spec: {"hypotheses":[],"goal":"sqrt(2) notin QQ"}
+expect: review
+Assume for contradiction that $sqrt(2) = a/b$ where $a$ and $b$ are coprime integers and $b > 0$.
+Then $a^2 = 3 b^2$, so $a^2$ is divisible by $3$.
+
+# 3. Pigeonhole: among 5 integers two share a remainder mod 4.
+=== w03-pigeonhole-correct
+spec: {"hypotheses":[],"goal":"5 > 4"}
+expect: halmos
+There are only $4$ possible remainders modulo $4$ and we have $5$ integers, so by the pigeonhole principle two of them leave the same remainder.
+
+# No reason given: nothing checkable, the goal is not reached.
+=== w03-pigeonhole-gap
+spec: {"hypotheses":[],"goal":"5 > 4"}
+expect: unproven_goal
+Two of the $5$ integers must leave the same remainder modulo $4$.
+
+=== w03-pigeonhole-wrong
+spec: {"hypotheses":[],"goal":"5 > 4"}
+expect: wrong_answer
+There are $4$ possible remainders modulo $4$ and we have $4$ integers, so by the pigeonhole principle two of them leave the same remainder.
+
+# 4. WLOG: max(a, b) >= (a + b)/2.
+=== w04-wlog-correct
+spec: {"hypotheses":[],"goal":"max(a, b) >= (a + b)/2"}
+expect: halmos
+Without loss of generality $a >= b$, so $max(a, b) = a$.
+Then $a - (a + b)/2 = (a - b)/2 >= 0$, so $max(a, b) >= (a + b)/2$.
+
+# A small step the checker proves on its own.
+=== w04-wlog-gap
+spec: {"hypotheses":[],"goal":"max(a, b) >= (a + b)/2"}
+expect: halmos
+Clearly $max(a, b) >= (a + b)/2$ since the maximum is at least the average.
+
+=== w04-wlog-wrong
+spec: {"hypotheses":[],"goal":"max(a, b) >= (a + b)/2"}
+expect: wrong_answer
+Without loss of generality $a >= b$, so $max(a, b) = b$.
+
+# 5. Find all: x^2 - 5x + 6 = 0.
+=== w05-findall-correct
+spec: {"find":["x"],"hypotheses":["x^2 - 5 x + 6 = 0"]}
+expect: halmos
+The equation factors as $(x - 2)(x - 3) = 0$, so $x = 2$ or $x = 3$, and both values satisfy it.
+
+# The values are checked by putting them in, and the answer follows from
+# the equation in one step (zero product), so nothing is missing.
+=== w05-findall-gap
+spec: {"find":["x"],"hypotheses":["x^2 - 5 x + 6 = 0"]}
+expect: halmos
+We check that $x = 2$ and $x = 3$ work, so the solutions are $x = 2$ or $x = 3$.
+
+=== w05-findall-wrong
+spec: {"find":["x"],"hypotheses":["x^2 - 5 x + 6 = 0"]}
+expect: wrong_answer
+The equation factors as $(x - 1)(x - 6) = 0$, so $x = 1$ or $x = 6$.
+
+# 6. Induction in words: 1 + 3 + ... + (2n - 1) = n^2.
+=== w06-induction-correct
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n (2 k - 1) = n^2"}
+expect: halmos
+We use induction on $n$.
+For $n = 1$ the sum is $1 = 1^2$.
+Assume that $sum_(k=1)^m (2 k - 1) = m^2$.
+Adding the next odd number, $sum_(k=1)^(m + 1) (2 k - 1) = m^2 + 2 m + 1 = (m + 1)^2$, which completes the induction.
+
+# No base case: a point off, the olympiad rule.
+=== w06-induction-no-base
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n (2 k - 1) = n^2"}
+expect: partial
+We use induction on $n$.
+Assume that $sum_(k=1)^m (2 k - 1) = m^2$.
+Adding the next odd number, $sum_(k=1)^(m + 1) (2 k - 1) = m^2 + 2 m + 1 = (m + 1)^2$, which completes the induction.
+
+=== w06-induction-wrong
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n (2 k - 1) = n^2"}
+expect: wrong_answer
+We use induction on $n$.
+For $n = 1$ the sum is $1 = 1^2$.
+Assume that $sum_(k=1)^m (2 k - 1) = m^2$.
+Adding the next odd number, $sum_(k=1)^(m + 1) (2 k - 1) = m^2 + 2 m = (m + 1)^2$.
+
+# 7. Smallest counterexample: every n >= 2 has a prime divisor.
+=== w07-minimal-correct
+spec: {"hypotheses":["n >= 2","n in NN"],"goal":"1 = 1"}
+expect: review
+Suppose some $n >= 2$ has no prime divisor and take the smallest such $n$.
+Then $n$ is not prime, so $n = a b$ with $1 < a < n$.
+By minimality $a$ has a prime divisor $p$, and $p$ divides $n$, a contradiction.
+
+# 8. Fermat in words.
+=== w08-fermat-correct
+spec: {"hypotheses":["p in PP","a in ZZ","p !| a"],"goal":"p | a^(p - 1) - 1","domain":"integer"}
+expect: halmos
+Since $p$ is prime and $p$ does not divide $a$, Fermat's little theorem gives $a^(p - 1) equiv 1 (mod p)$.
+So $p | a^(p - 1) - 1$.
+
+=== w08-fermat-wrong
+spec: {"hypotheses":["p in PP","a in ZZ"],"goal":"p | a^(p - 1) - 1","domain":"integer"}
+expect: wrong_answer
+Since $p$ is prime, Fermat's little theorem gives $a^(p - 1) equiv 1 (mod p)$.
+So $p | a^(p - 1) - 1$.
+
+# 9. Inequality in words: a/b + b/a >= 2.
+=== w09-amgm-correct
+spec: {"hypotheses":["a > 0","b > 0"],"goal":"a/b + b/a >= 2"}
+expect: halmos
+Bringing to a common denominator, $a/b + b/a - 2 = (a^2 + b^2 - 2 a b)/(a b) = (a - b)^2/(a b)$.
+The numerator is a square and the denominator is positive, so $(a - b)^2/(a b) >= 0$.
+Hence $a/b + b/a >= 2$.
+
+# A false conclusion after real progress (the common denominator).
+=== w09-amgm-wrong
+spec: {"hypotheses":["a > 0","b > 0"],"goal":"a/b + b/a >= 2"}
+expect: partial
+Bringing to a common denominator, $a/b + b/a - 2 = (a - b)^2/(a b) >= 0$.
+Hence $a/b + b/a >= 3$.
+
+# 10. Contradiction in words: no largest even integer.
+=== w10-contradiction-correct
+spec: {"hypotheses":["N in ZZ","2 | N"],"goal":"N + 2 > N","domain":"integer"}
+expect: halmos
+Suppose $N$ is the largest even integer.
+Then $N + 2$ is even and $N + 2 > N$, which contradicts the choice of $N$.
