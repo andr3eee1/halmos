@@ -1389,6 +1389,26 @@ written only by the judge. The report then carries
 shows. Admins can rejudge single submissions, a selection, or every
 submission of a problem, for example after fixing its proof spec.
 
+**Hints.** A proof sent to review carries `hints` in its report, worked out
+by the judge with no model, and the review page shows them in a
+**Suggestions** panel:
+
+- per line to review, the rule it most likely falls under and what to do:
+  a true step that only rewrites too much at once (`step_too_large`:
+  suggest accepting), an assumption the problem does not give
+  (`unsupported_assumption`: suggest rejecting), a contradiction not shown,
+  cases that miss values, a step nothing decides (`unverified`: read it),
+  or a reading of the optional model it could not confirm (`reader_doubt`,
+  docs/proof-reader.md);
+- what the judge gives if the reviewer **accepts** those lines
+  (`if_accepted`, the same as ticking them) and if they **reject** them
+  (`if_rejected`: the steps count as wrong, so what needs them falls too,
+  `ProofCheckIn::rejected_lines`).
+
+Each outcome is one button ("Accept lines 3, 5 → HALMOS 7/7", "Reject →
+partial 4/7"); rejecting records that grade with a note naming the lines.
+Nothing changes until the reviewer chooses.
+
 ## 7. Worked example
 
 Problem: hypothesis `x^2 - 5x + 6 = 0`, goal `x = 2 or x = 3`, milestone 1

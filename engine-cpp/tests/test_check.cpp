@@ -651,6 +651,31 @@ void test_reader() {
   CHECK(!plain.has("\"reader\":"));
 }
 
+// Review hints: what each step to review likely is, and what accepting or
+// rejecting those lines would give.
+void test_hints() {
+  // True, only larger than the step limit: suggest accepting it.
+  Run big = check(
+      "Then $(a + b)^3 = a^3 + 3 a^2 b + 3 a b^2 + b^3$.\n", {},
+      "(a + b)^3 = a^3 + 3 a^2 b + 3 a b^2 + b^3", {}, false, 4);
+  CHECK(big.o.review);
+  CHECK(big.has("\"hints\":{\"lines\":[{\"line\":1,\"rule\":\"step_too_"
+                "large\",\"suggest\":\"accept\""));
+  CHECK(big.has("\"if_accepted\":{\"verdict\":\"halmos\",\"score\":7}"));
+  // An assumption the problem does not give: suggest rejecting it, and
+  // rejecting it does not give the proof full marks.
+  Run assume = check("Assume $x > 5$. Then $x > 3$.\n", {"x > 0"}, "x > 3");
+  CHECK(assume.o.review);
+  CHECK(assume.has("\"rule\":\"unsupported_assumption\",\"suggest\":"
+                   "\"reject\""));
+  CHECK(!assume.has("\"if_rejected\":{\"verdict\":\"halmos\""));
+  // Accepting a line is the same as the reviewer's accept (accepted_lines).
+  Run settled = check("Assume $x > 5$. Then $x > 3$.\n", {"x > 0"}, "x > 3");
+  CHECK(settled.has("\"if_accepted\":{\"verdict\":\"halmos\""));
+  // A proof the judge decides alone has no hints.
+  CHECK(!check("Then $x + x = 2 x$.\n", {}, "x + x = 2 x").has("\"hints\""));
+}
+
 // Synthetic geometry: points, lengths, angles, sampled configurations.
 ProofSpec geo(std::vector<std::string> hyps, const std::string& goal) {
   ProofSpec s = make_spec(std::move(hyps), goal);
@@ -1054,9 +1079,9 @@ void test_find_all() {
       spec_run("Then $x = sqrt(2)$.\n", find({"x^2 = 2", "x > 0"})).o.verdict,
       std::string("halmos"));
   // A missing value: the answer does not follow.
-  CHECK(!spec_run("Then $(x - 2)(x - 3) = 0$, so $x = 2$.\n",
-                  find({"x^2 - 5 x + 6 = 0"}))
-             .has("\"verdict\":\"halmos\""));
+  CHECK(spec_run("Then $(x - 2)(x - 3) = 0$, so $x = 2$.\n",
+                 find({"x^2 - 5 x + 6 = 0"}))
+            .o.verdict != std::string("halmos"));
   // No answer stated.
   CHECK(spec_run("The answer is 2 and 3.\n", find({"x^2 - 5 x + 6 = 0"}))
             .o.review);
@@ -1098,10 +1123,10 @@ void test_find_all() {
           .o.verdict,
       std::string("wrong_answer"));
   // Cases that do not follow from anything do not settle the answer.
-  CHECK(!spec_run("Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
-                  "Case 2: $x = 3$. Then $y = 5 - x = 2$.\n",
-                  two)
-             .has("\"verdict\":\"halmos\""));
+  CHECK(spec_run("Case 1: $x = 2$. Then $y = 5 - x = 3$.\n"
+                 "Case 2: $x = 3$. Then $y = 5 - x = 2$.\n",
+                 two)
+            .o.verdict != std::string("halmos"));
   CHECK_EQ(spec_run("Case 1: $x >= 0$. Then $x = abs(x) = 2$.\n"
                     "Case 2: $x < 0$. Then $x = -abs(x) = -2$.\n",
                     find({"abs(x) = 2"}))
@@ -2158,9 +2183,9 @@ void test_inequalities() {
                "x^2 >= 1")
                .o.verdict,
            std::string("halmos"));
-  CHECK(!ord("Since $x^2 >= 1$, $x <= -1$ or $x >= 2$.\n", {"x^2 >= 1"},
-             "x^2 >= 1")
-             .has("\"verdict\":\"halmos\""));
+  CHECK(ord("Since $x^2 >= 1$, $x <= -1$ or $x >= 2$.\n", {"x^2 >= 1"},
+            "x^2 >= 1")
+            .o.verdict != std::string("halmos"));
   // Dividing by a positive fact: x > 0 and x^2 >= x give x >= 1.
   CHECK_EQ(ord("Since $x > 0$ and $x^2 >= x$, $x >= 1$.\n",
                {"x > 0", "x^2 >= x"}, "x >= 1")
@@ -2724,6 +2749,7 @@ void test_check() {
   test_nt_more();
   test_poly_strong();
   test_geometry();
+  test_hints();
   test_reader();
   test_vieta();
   test_schur();

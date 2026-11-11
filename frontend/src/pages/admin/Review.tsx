@@ -102,6 +102,27 @@ const GRADES: { verdict: Verdict; min: number; max: number }[] = [
   { verdict: "plagiarism", min: 0, max: 0 },
 ];
 
+// The judge's names for what a line to review likely is.
+const HINT_RULE: Record<string, string> = {
+  step_too_large: "Step too large",
+  unsupported_assumption: "Assumption the problem does not give",
+  contradiction_not_shown: "Contradiction not shown",
+  incomplete_cases: "Cases that miss values",
+  unverified: "Step the judge cannot check",
+  reader_doubt: "Model reading not confirmed",
+};
+
+const SUGGEST: Record<string, string> = {
+  accept: "suggest accepting",
+  reject: "suggest rejecting",
+  check: "read it",
+};
+
+function outcomeText(o: { verdict: string; score: number }): string {
+  const label = VERDICT_LABEL[o.verdict as Verdict] ?? o.verdict;
+  return o.verdict === "review" ? "still to review" : `${label} ${o.score}/7`;
+}
+
 export function ReviewDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
@@ -166,6 +187,34 @@ export function ReviewDetailPage() {
       setAccept(new Set());
       reload();
       return "Accepted. The judge is checking the proof again.";
+    });
+  }
+
+  // The lines the hints are about (the reader's doubtful line is no step
+  // to accept), and the two outcomes the judge worked out.
+  const hints = report?.hints;
+  const hintLines = (hints?.lines ?? [])
+    .filter((h) => h.rule !== "reader_doubt")
+    .map((h) => h.line);
+
+  async function acceptHinted() {
+    await acceptAction.run(async () => {
+      await api.post(`/admin/reviews/${s!.id}`, { accept_lines: hintLines });
+      reload();
+      return "Accepted. The judge is checking the proof again.";
+    });
+  }
+
+  async function rejectHinted() {
+    const o = hints!.if_rejected!;
+    await gradeAction.run(async () => {
+      await api.post(`/admin/reviews/${s!.id}`, {
+        verdict: o.verdict,
+        score: o.score,
+        note: `Rejected line${hintLines.length === 1 ? "" : "s"} ${hintLines.join(", ")} (the judge's hint).`,
+      });
+      reload();
+      return "Graded.";
     });
   }
 
@@ -289,6 +338,51 @@ export function ReviewDetailPage() {
               <p className="text-sm">The judge is checking this proof…</p>
             </Panel>
           )}
+          {hints && s.status === "review" && (
+            <Panel title="Suggestions">
+              <ul className="mb-3 grid gap-2 text-sm">
+                {hints.lines.map((h, k) => (
+                  <li key={k}>
+                    <span className="font-medium">
+                      Line {h.line} · {HINT_RULE[h.rule] ?? h.rule}
+                    </span>
+                    <span className="text-muted-foreground block">
+                      {h.why}: {SUGGEST[h.suggest]}.
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {hintLines.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {hints.if_accepted && (
+                    <Button
+                      size="sm"
+                      onClick={acceptHinted}
+                      disabled={acceptAction.busy}
+                    >
+                      Accept line{hintLines.length === 1 ? "" : "s"}{" "}
+                      {hintLines.join(", ")} → {outcomeText(hints.if_accepted)}
+                    </Button>
+                  )}
+                  {hints.if_rejected &&
+                    hints.if_rejected.verdict !== "review" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={rejectHinted}
+                        disabled={gradeAction.busy}
+                      >
+                        Reject → {outcomeText(hints.if_rejected)}
+                      </Button>
+                    )}
+                </div>
+              )}
+              <p className="text-muted-foreground mt-3 text-xs">
+                Hints only: nothing changes until you choose.
+              </p>
+            </Panel>
+          )}
+
           {report?.steps && s.status === "review" && (
             <Panel title="Accept steps">
               <p className="text-muted-foreground mb-3 text-sm">
