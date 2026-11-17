@@ -107,7 +107,7 @@ printf '%s\n' 'Fie $x$ cu $x^2 = 4$.' 'Deci $(x - 2)(x + 2) = 0$, so $x = 2$ sau
 
 Tuning (optional env): `HALMOSD_WORKERS` (3), `HALMOSD_SZ_TRIALS` (24), `HALMOSD_PLAG_MIN_NODES` (15), `HALMOSD_PLAG_SIMILARITY` (0.9), `HALMOSD_PLAG_WINDOW` (300), `HALMOSD_ELO_BETA` (200), `HALMOSD_ELO_SIG_LIMIT` (80).
 
-End-to-end test: `bash engine-cpp/tests/integration.sh`. This suite, `backend/tests/e2e.sh` and `frontend/tests/ui.sh` run against their own stack, Compose project `halmos-test` (`docker/docker-compose.test.yml`: own volumes, no published ports), so test data never reaches the dev database. `scripts/verify.sh` starts it empty and removes it afterwards (`--keep-stack` keeps it).
+End-to-end test: `bash engine-cpp/tests/integration.sh`. This suite, `backend/tests/e2e.sh` and `frontend/tests/ui.sh` run against their own stack, Compose project `halmos-test` (`docker/docker-compose.test.yml`: own volumes, no published ports), so test data never reaches the dev database. `scripts/verify.sh` starts it empty and removes it afterwards (`--keep-stack` keeps it). `scripts/coverage.sh` writes the judge coverage report (terminal summary and a PDF, docs/coverage.md).
 
 ## API (`backend/`)
 

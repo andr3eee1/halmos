@@ -647,6 +647,21 @@ void test_reader() {
     return claims_of("n equiv 9 (mod 8)");
   };
   CHECK(proof_check(invented).review);
+  // Nor one whose relation the text never names: every number is there,
+  // but the sentence speaks of no remainder (corpus w07-minimal-correct,
+  // found by scripts/coverage.sh --reader).
+  ProofCheckIn unnamed = agree;
+  unnamed.text =
+      "$n$ is odd and not one of 1 and 8. So when squared it has only "
+      "remainder 1\n";
+  unnamed.reader = [](const std::string& s, int) {
+    if (s.find("squared") != std::string::npos &&
+        s.find('\n') != std::string::npos) {
+      return claims_of("n^2 equiv 1 (mod 8)");
+    }
+    return claims_of("n nequiv 1 (mod 8)");
+  };
+  CHECK(proof_check(unnamed).review);
   // Without a reader, nothing is sent and the report has no reader field.
   CHECK(!plain.has("\"reader\":"));
 }

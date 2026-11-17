@@ -13011,6 +13011,68 @@ bool anchored(const std::string& math, const std::string& text) {
   return true;
 }
 
+// The kind of relation the claim states is named in the text it was read
+// from: a congruence by "mod", "remainder", ...; a negation by "not", "no",
+// ...; an order by "<", "less", "positive", .... "Then $n$ is not prime, so
+// $n = a b$" read as "n nequiv 1 (mod a)" has all its letters in the text
+// but speaks of no remainder: a misreading, not the student's claim.
+bool relation_named(const std::string& math, const std::string& text) {
+  std::string t;
+  for (char c : text) {
+    t += (char)tolower((unsigned char)c);
+  }
+  auto any = [&t](std::initializer_list<const char*> cues) {
+    for (const char* c : cues) {
+      if (t.find(c) != std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  };
+  auto has = [&math](const char* s) {
+    return math.find(s) != std::string::npos;
+  };
+  if ((has("equiv") || has("mod")) &&
+      !any({"mod", "remainder", "residue", "equiv", "congruen", "\xe2\x89\xa1",
+            "divid", "leave", "multiple"})) {
+    return false;
+  }
+  if ((has("nequiv") || has("!=") || has("neq") || has("notin") || has("!|")) &&
+      !any({"not", "no ", "never", "neither", "nor", "isn", "doesn", "can't",
+            "cannot", "!=", "neq", "nequiv", "\xe2\x89\xa0", "differ",
+            "nonzero", "non-zero", "odd", "except"})) {
+    return false;
+  }
+  if ((has("<") || has(">")) && !any({"<",
+                                      ">",
+                                      "less",
+                                      "greater",
+                                      "more",
+                                      "at least",
+                                      "at most",
+                                      "positive",
+                                      "negative",
+                                      "larger",
+                                      "smaller",
+                                      "bigger",
+                                      "exceed",
+                                      "above",
+                                      "below",
+                                      "\xe2\x89\xa4",
+                                      "\xe2\x89\xa5",
+                                      "le ",
+                                      "ge ",
+                                      "bound",
+                                      "max",
+                                      "min"})) {
+    return false;
+  }
+  if (has("PP") && !any({"prime"})) {
+    return false;
+  }
+  return true;
+}
+
 std::vector<std::string> split_lines(const std::string& text) {
   std::vector<std::string> out;
   size_t b = 0;
@@ -13168,7 +13230,8 @@ ProofCheckOut read_proof(const ProofCheckIn& in, ProofCheckIn& used) {
                            ? status[claim_key(r.math)]
                            : std::string("unchecked");
       bool kept = st == "ok" || st == "note";
-      if (st == "wrong" && anchored(r.math, r.text)) {
+      if (st == "wrong" && anchored(r.math, r.text) &&
+          relation_named(r.math, r.text)) {
         if (!second.count(r.text)) {
           second[r.text] = in.reader(r.text, 1);
         }
