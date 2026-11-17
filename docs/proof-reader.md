@@ -55,7 +55,10 @@ on the internal `backend` network. A translation takes about one second.
    - a claim that checks is kept;
    - a false claim is kept, as the student's own mistake, only if the model
      read it faithfully: every number and one-letter name in it appears in
-     the sentence (or its context), and a second, differently worded prompt
+     the sentence (or its context), the kind of relation it states is named
+     there too (a congruence needs "mod", "remainder", ...; a negation
+     "not", "no", ...; an order "less", "positive", ...), and a second,
+     differently worded prompt
      ("exactly as the student wrote it, even if it is false") reads the
      same claim. Graded like any false step: a slip the conclusion does not
      need costs a point (partial), a step the rest needs sinks it;
@@ -108,6 +111,9 @@ changes because of a rejected translation: the model may have misread.
   ```bash
   bash scripts/reader-gate.sh
   ```
+
+  `bash scripts/coverage.sh --reader` runs the same gate and adds the full
+  report (docs/coverage.md): how many lines the model read, per solution.
 
   Today: 95 solutions, 0 differ, 0 false HALMOS. The reader tried 8 lines
   there (wrong steps and real gaps such as "Clearly $a$ is even") and kept

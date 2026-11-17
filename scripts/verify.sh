@@ -6,8 +6,9 @@
 #   bash scripts/verify.sh --keep-stack  # leave the test stack up after
 #
 # Phase 1 runs at once: engine unit tests (ASan/UBSan, -Werror), clang-format,
-# backend gofmt/vet/tests, frontend types/format/tests, shellcheck, and the
-# stack build (which compiles the release engine and runs its unit tests).
+# backend gofmt/vet/tests, frontend types/format/tests, shellcheck, the judge's
+# coverage report (scripts/coverage.sh: summary at the end, PDF in
+# .verify/coverage/), and the stack build (which compiles the release engine and runs its unit tests).
 # Phase 2 starts when the stack is up: engine integration, API end-to-end and
 # browser tests, at once against the same stack (each uses its own run
 # suffix). Logs go to .verify/<job>.log; a summary ends the run.
@@ -114,6 +115,7 @@ job engine-format engine_format
 job backend backend
 job frontend frontend
 job shellcheck shellcheck_all
+job coverage bash "$ROOT/scripts/coverage.sh"
 [[ $STACK == 1 ]] && job stack stack_up
 
 if [[ $STACK == 1 ]]; then
@@ -148,6 +150,11 @@ for name in "${ORDER[@]}"; do
     tail -n 30 "$LOGS/$name.log"
   fi
 done
+if [[ -f "$LOGS/coverage/coverage.txt" && ${RESULT[coverage]} == 0 ]]; then
+  echo
+  cat "$LOGS/coverage/coverage.txt"
+  echo "  report          .verify/coverage/coverage.pdf"
+fi
 if [[ $STACK == 1 && $KEEP == 0 ]]; then
   "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1
 fi
