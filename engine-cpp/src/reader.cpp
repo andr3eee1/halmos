@@ -52,9 +52,28 @@ const char* kSystem =
     "divided by 6, and so its square leaves remainder 0 or 4.\n"
     "{\"claims\":[{\"role\":\"derive\",\"math\":\"m equiv 0, 2, 4 (mod "
     "6)\"},{\"role\":\"derive\",\"math\":\"m^2 equiv 0, 4 (mod 6)\"}]}\n"
+    "Previous sentence (context only, do not translate it): Fie $m$ un "
+    "multiplu de $3$.\n"
+    "Sentence: Atunci cubul său este divizibil cu 27.\n"
+    "{\"claims\":[{\"role\":\"derive\",\"math\":\"27 | m^3\"}]}\n"
+    "Sentence: Fie $p$ un număr prim mai mare decât $3$.\n"
+    "{\"claims\":[{\"role\":\"assume\",\"math\":\"p in PP\"},{\"role\":"
+    "\"assume\",\"math\":\"p > 3\"}]}\n"
+    "Sentence: Rezultă că $a$ și $b$ sunt ambele pare, deci nu sunt prime "
+    "între ele.\n"
+    "{\"claims\":[{\"role\":\"derive\",\"math\":\"2 | a\"},{\"role\":"
+    "\"derive\",\"math\":\"2 | b\"}]}\n"
     "A line can name numbers in words or without $...$: \"remainder 1\" is "
     "the number 1. \"Leaves remainder r when divided by d\" is "
-    "x equiv r (mod d), never a divisibility.";
+    "x equiv r (mod d), never a divisibility.\n"
+    "Sentences may be in Romanian: par/pară = even, impar = odd, prim = "
+    "prime, divizibil cu = divisible by, divide = divides, restul = the "
+    "remainder, la împărțirea cu d / când îl împărțim la d = when divided "
+    "by d, pătratul său / pătratul lui x / x la pătrat = x^2 (its square: x "
+    "is the number the sentence is about), cubul său = x^3, cel puțin = at "
+    "least, cel mult = at most, mai mare decât = greater than, mai mic decât "
+    "= less than, pozitiv = positive, fie / presupunem = let / suppose "
+    "(assume), deci / rezultă / avem = so (derive).";
 
 // http://host:port -> host, port.
 bool split_url(const std::string& url, std::string& host, std::string& port) {

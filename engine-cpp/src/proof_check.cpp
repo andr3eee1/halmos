@@ -13034,13 +13034,24 @@ bool relation_named(const std::string& math, const std::string& text) {
   };
   if ((has("equiv") || has("mod")) &&
       !any({"mod", "remainder", "residue", "equiv", "congruen", "\xe2\x89\xa1",
-            "divid", "leave", "multiple"})) {
+            "divid", "leave", "multiple", "rest", "impar",
+            "\xc3\xaemp\xc4\x83r", "multiplu"})) {
     return false;
   }
   if ((has("nequiv") || has("!=") || has("neq") || has("notin") || has("!|")) &&
-      !any({"not", "no ", "never", "neither", "nor", "isn", "doesn", "can't",
-            "cannot", "!=", "neq", "nequiv", "\xe2\x89\xa0", "differ",
-            "nonzero", "non-zero", "odd", "except"})) {
+      !any({"not",          "no ",
+            "never",        "neither",
+            "nor",          "isn",
+            "doesn",        "can't",
+            "cannot",       "!=",
+            "neq",          "nequiv",
+            "\xe2\x89\xa0", "differ",
+            "nonzero",      "non-zero",
+            "odd",          "except",
+            "nu ",          "nici",
+            "fara",         "f\xc4\x83r\xc4\x83",
+            "impar",        "diferit",
+            "nenul"})) {
     return false;
   }
   if ((has("<") || has(">")) && !any({"<",
@@ -13064,10 +13075,17 @@ bool relation_named(const std::string& math, const std::string& text) {
                                       "ge ",
                                       "bound",
                                       "max",
-                                      "min"})) {
+                                      "min",
+                                      "mai mic",
+                                      "mai mare",
+                                      "pozitiv",
+                                      "negativ",
+                                      "cel pu",
+                                      "cel mult",
+                                      "strict"})) {
     return false;
   }
-  if (has("PP") && !any({"prime"})) {
+  if (has("PP") && !any({"prim"})) {
     return false;
   }
   return true;

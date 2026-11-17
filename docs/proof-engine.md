@@ -1147,8 +1147,27 @@ the checker decides them as always.
   `max(a, b) >= (a + b)/2` is symmetric in a and b though `|a − b|` and
   `|b − a|` differ as text.
 
+- **Remainders in words**, in English and Romanian, become congruences:
+  "$n^2$ leaves remainder $1$ when divided by $8$" and "$n^2$ dă restul $1$
+  la împărțirea cu $8$" read `(n^2) equiv 1 (mod 8)`; "the remainder of $n$
+  modulo $8$ is $1$, $3$, $5$ or $7$" and "restul împărțirii lui $n$ la $8$
+  este $1$, $3$, $5$ sau $7$" read `(n) equiv 1, 3, 5, 7 (mod 8)`. The
+  residues must be numbers. Math that is the object of "of" or "lui" ("the
+  square of $n$ leaves ...", "pătratul lui $n$ dă ...") is never read this
+  way, since the remainder would be that of the square.
+- **"In each case" after a list.** "În fiecare caz ..." / "In each case ..."
+  right after a list of residues or an "or" refers to those cases: it closes
+  nothing, and the claim after it is checked like any other. With no such
+  list before it, it is still an error.
+- **Romanian forms**: "fiind" / "being" as a copula ("$n$ fiind impar"),
+  the genitive "conform principiului cutiei", and "la împărțirea cu $4$" as
+  a modulus in a pigeonhole sentence.
+
 The issue's ten problems, each correct, with a gap and with a false step,
-are in the benchmark (4y, the "worded proofs" section). Every one gets the
+are in the benchmark (4y, the "worded proofs" section), and again in
+Romanian (the "Romanian proofs" section: 28 solutions, plus everyday
+phrasings such as labelled cases, a system, a functional equation and the
+AM-GM inequality, 41 in all). Every one gets the
 verdict written there; the comments say why where it is not the obvious
 one, and two known limits are marked: two cases on one line, and a false
 step whose refutation needs a fact the proof never states.

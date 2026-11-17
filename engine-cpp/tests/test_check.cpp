@@ -666,6 +666,68 @@ void test_reader() {
   CHECK(!plain.has("\"reader\":"));
 }
 
+// Romanian (and English) remainders in words, "fiind" as a copula, the
+// genitive "principiului cutiei", and "in each case" after a list of
+// residues; the reader's guard knows Romanian words too.
+void test_romanian() {
+  ProofSpec odd = make_spec({"n in ZZ", "2 !| n"}, "n^2 equiv 1 (mod 8)", true);
+  // "The remainder of A divided by M is r...", both languages.
+  Run ro = spec_run(
+      "Numărul $n$ fiind impar, restul împărțirii lui $n$ la $8$ este $1$, "
+      "$3$, $5$ sau $7$.\n"
+      "În fiecare caz $n^2$ dă restul $1$ la împărțirea cu $8$.\n",
+      odd);
+  CHECK_EQ(ro.o.verdict, std::string("halmos"));
+  CHECK(ro.has("\"math\":\"2 !| (n)\""));
+  CHECK(ro.has("\"math\":\"(n) equiv 1, 3, 5, 7 (mod 8)\""));
+  CHECK(ro.has("\"math\":\"(n^2) equiv 1 (mod 8)\""));
+  Run en = spec_run(
+      "Since $n$ is odd, the remainder of $n$ modulo $8$ is $1$, $3$, $5$ or "
+      "$7$.\nIn each case $n^2$ leaves remainder $1$ when divided by $8$.\n",
+      odd);
+  CHECK_EQ(en.o.verdict, std::string("halmos"));
+  // A false remainder is a wrong step, with a counterexample.
+  Run bad = spec_run(
+      "Cum $n$ este impar, $n^2$ dă restul $3$ la împărțirea cu $8$.\n", odd);
+  CHECK_EQ(bad.o.verdict, std::string("wrong_answer"));
+  // "Pătratul lui $n$ dă restul ...": the remainder of the square, which
+  // the math does not say; never read as one of n.
+  Run sq =
+      spec_run("Pătratul lui $n$ dă restul $1$ la împărțirea cu $8$.\n", odd);
+  CHECK(!sq.has("(n) equiv"));
+  CHECK(sq.o.verdict != "wrong_answer");
+  // Numbers that are not a list of residues are left alone.
+  Run none = spec_run("Restul lui $n$ la $8$ este $k$.\n", odd);
+  CHECK(!none.has("equiv k"));
+  // The pigeonhole principle, genitive, with the modulus "la împărțirea cu".
+  ProofSpec five = make_spec({}, "5 > 4", false);
+  Run box = spec_run(
+      "Există doar $4$ resturi posibile la împărțirea cu $4$ și avem $5$ "
+      "numere, deci conform principiului cutiei două dintre ele dau același "
+      "rest.\n",
+      five);
+  CHECK_EQ(box.o.verdict, std::string("halmos"));
+  // "In each case" with no list before it still has nothing to close.
+  Run lone = spec_run("În fiecare caz $n^2 equiv 1 (mod 8)$.\n", odd);
+  CHECK_EQ(lone.o.verdict, std::string("parse_error"));
+  // The reader's guard: a Romanian slip read the same twice ("doar
+  // resturile 1, 5 și 7" forgets 3) is the student's: partial, not review.
+  ProofCheckIn slip;
+  slip.text =
+      "$n$ este impar, deci are doar resturile 1, 5 și 7 la împărțirea cu 8. "
+      "Deci pătratul său dă mereu restul 1\n";
+  slip.spec = odd;
+  slip.reader = [](const std::string& s, int) {
+    if (s.find("pătratul") != std::string::npos &&
+        s.find('\n') != std::string::npos) {
+      return claims_of("n^2 equiv 1 (mod 8)");
+    }
+    return claims_of("n equiv 1, 5, 7 (mod 8)");
+  };
+  ProofCheckOut slip_out = proof_check(slip);
+  CHECK_EQ(slip_out.verdict, std::string("partial"));
+}
+
 // Review hints: what each step to review likely is, and what accepting or
 // rejecting those lines would give.
 void test_hints() {
@@ -2767,6 +2829,7 @@ void test_check() {
   test_geometry();
   test_hints();
   test_reader();
+  test_romanian();
   test_vieta();
   test_schur();
   test_nt_notation();
