@@ -1694,6 +1694,20 @@ struct Checker {
   }
 
   // The goal as one fact, if it is one.
+  // A minimal-counterexample block whose conditions only name its numbers
+  // ("let $n$ be the smallest counterexample"): it assumes the contrary.
+  bool names_only(int b) {
+    if (g.branches[b].minimal.empty()) {
+      return false;
+    }
+    for (int ci : branch_conds[b]) {
+      if (!facts_of(g.claims[ci].stmt, g.claims[ci].line).empty()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   bool goal_as_fact(Fact& out) {
     if (goal_is_cong) {
       out = goal_cong;
@@ -1717,7 +1731,7 @@ struct Checker {
     if (pb.parent < 0) {
       return;
     }
-    if (pb.kind == B_CONTRA && branch_conds[b].empty()) {
+    if (pb.kind == B_CONTRA && (branch_conds[b].empty() || names_only(b))) {
       // "Assume the contrary": the negation of the goal.
       Fact gf, nf;
       if (goal_as_fact(gf) && negate(gf, nf)) {
@@ -9076,6 +9090,238 @@ struct Checker {
       intro = old;
       intro.cont = line;
     }
+    minimal_line(first, line);
+  }
+
+  // ------------------------------------------- minimal counterexample
+  //
+  // docs/proof-engine.md, section 4za. "Suppose not, and let $n$ be the
+  // smallest index with $a_n != 2^n - 1$": inside that block the goal
+  // holds at every e < n that meets the problem's conditions on n (by
+  // minimality), and n is no value at which the goal is shown to hold
+  // (base values). Both are facts the block may use; its contradiction
+  // then proves the goal, as for any assumption of the contrary.
+
+  std::map<int, std::string> minimal_note;  // claim -> what minimality gave
+  std::deque<Statement> kept_stmts;         // statements its facts point to
+
+  // The minimal-counterexample block that holds branch b, or -1.
+  int minimal_block(int b) {
+    for (; b > 0; b = g.branches[b].parent) {
+      if (g.branches[b].kind == B_CONTRA && !g.branches[b].minimal.empty()) {
+        return b;
+      }
+    }
+    return -1;
+  }
+
+  // The block assumes the goal fails at its variable n, an integer the goal
+  // is about: then "smallest" means the goal holds below n.
+  bool minimal_ready(int cb, std::string& n, Fact& goal) {
+    n = g.branches[cb].minimal;
+    if (!ints.count(n) || !goal_as_fact(goal)) {
+      return false;
+    }
+    std::set<std::string> gv;
+    for (auto& fm : goal.forms) {
+      vars_of(fm, gv);
+    }
+    if (goal.mod) {
+      vars_rec(*goal.mod, goal.mod->root, gv);
+    }
+    Fact neg;
+    std::string why;
+    return gv.count(n) > 0 && contra_negation(cb, neg, why) &&
+           same_fact(neg, goal);
+  }
+
+  // p (the goal, with variable v) matches t at those nodes, v bound to one
+  // subtree of t.
+  bool unify(const Expr& p, int pi, const Expr& t, int ti, const std::string& v,
+             std::string& bound, int& bound_id) {
+    const Node& a = p.n[pi];
+    if (a.k == N_VAR && a.text == v) {
+      std::string c = canon_rec(t, ti);
+      if (bound.empty()) {
+        bound = c;
+        bound_id = ti;
+        return true;
+      }
+      return c == bound;
+    }
+    const Node& x = t.n[ti];
+    if (a.k != x.k || a.text != x.text || a.kids.size() != x.kids.size()) {
+      return false;
+    }
+    for (size_t k = 0; k < a.kids.size(); k++) {
+      if (!unify(p, a.kids[k], t, x.kids[k], v, bound, bound_id)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // e is an integer constant (no variables).
+  bool int_value(const Expr& e, int64_t& out) {
+    Rat r;
+    if (rat_eval(e, {}, r) != 1 || r.d != 1) {
+      return false;
+    }
+    out = r.n;
+    return true;
+  }
+
+  // The subtree at id contains the variable v.
+  bool expr_has_var(const Expr& e, int id, const std::string& v) {
+    const Node& x = e.n[id];
+    if (x.k == N_VAR && x.text == v) {
+      return true;
+    }
+    for (int k : x.kids) {
+      if (expr_has_var(e, k, v)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // The statement at n := e, from a fact of the problem.
+  Fact at_value(const Fact& f, const std::string& n, const Expr* e, int line) {
+    return subst_fact(f, {{n, e}}, line);
+  }
+
+  void minimal_line(size_t first, int line) {
+    int b = g.claims[first].branch;
+    int cb = minimal_block(b);
+    std::string n;
+    Fact goal;
+    if (cb < 0 || !minimal_ready(cb, n, goal)) {
+      return;
+    }
+    // The problem's conditions on n (n >= 1, n in NN), to hold at e.
+    std::vector<Fact> conds;
+    // Facts point into their statements, which must outlive them.
+    for (auto& h : in.spec.hypotheses) {
+      kept_stmts.emplace_back();
+      Statement& st = kept_stmts.back();
+      std::string err;
+      std::set<std::string> hv;
+      if (parse_spec(h, "hypothesis", st, err)) {
+        stmt_vars(st, hv);
+      }
+      if (hv.count(n)) {
+        for (auto& f : facts_of(st, 0)) {
+          conds.push_back(f);
+        }
+      }
+    }
+    auto order = [&](const std::string& src, Fact& out) {
+      kept_stmts.emplace_back();
+      Statement& st = kept_stmts.back();
+      std::string err;
+      if (!parse_spec(src, "condition", st, err)) {
+        return false;
+      }
+      std::vector<Fact> fs = facts_of(st, line);
+      if (fs.size() != 1) {
+        return false;
+      }
+      out = fs[0];
+      return true;
+    };
+    for (size_t i = first; i < g.claims.size() && g.claims[i].line == line;
+         i++) {
+      const Statement& sm = g.claims[i].stmt;
+      std::string& note = minimal_note[(int)i];
+      if (sm.kind != S_CHAIN) {
+        continue;
+      }
+      // Base values: "so $n >= 2$" when the goal holds at 1.
+      if (sm.any.size() == 1 && sm.any[0].terms.size() == 2 &&
+          (sm.any[0].ops[0] == R_GE || sm.any[0].ops[0] == R_GT)) {
+        const Expr& l = sm.any[0].terms[0];
+        const Expr& r = sm.any[0].terms[1];
+        int64_t c;
+        if (l.n[l.root].k == N_VAR && l.n[l.root].text == n &&
+            int_value(r, c)) {
+          int64_t want = sm.any[0].ops[0] == R_GT ? c + 1 : c;
+          int64_t lo = want;
+          for (int64_t v = want - 1; v >= want - 8; v--) {
+            Fact f;
+            if (order(n + " >= " + std::to_string(v), f) && prove_fact(b, f)) {
+              lo = v;
+              break;
+            }
+          }
+          bool all = lo < want;
+          for (int64_t v = lo; all && v < want; v++) {
+            all = prove_fact(0, at_value(goal, n, num_expr(v), 0));
+          }
+          Fact f;
+          if (all && order(n + " >= " + std::to_string(want), f)) {
+            add_fact(b, f);
+            note = "the goal holds at " + n + " = " + std::to_string(lo) +
+                   (want - lo > 1 ? " to " + std::to_string(want - 1) : "") +
+                   ", and " + n + " is a counterexample";
+          }
+        }
+      }
+      // By minimality: values e of n at which the goal appears in the claim.
+      std::vector<const Expr*> pats, cand;
+      std::set<std::string> seen;
+      for (auto& fm : goal.forms) {
+        pats.push_back(fm.l);
+        pats.push_back(fm.r);
+      }
+      if (goal.mod) {
+        pats.push_back(goal.mod);
+      }
+      for (auto& ch : sm.any) {
+        std::vector<const Expr*> ts;
+        for (auto& t : ch.terms) {
+          ts.push_back(&t);
+        }
+        if (ch.has_mod) {
+          ts.push_back(&ch.modulus);
+        }
+        for (const Expr* t : ts) {
+          for (const Expr* p : pats) {
+            for (int pi = 0; pi < (int)p->n.size(); pi++) {
+              if ((p->n[pi].k == N_VAR && p->n[pi].text == n) ||
+                  !expr_has_var(*p, pi, n)) {
+                continue;
+              }
+              for (int ti = 0; ti < (int)t->n.size() && cand.size() < 6; ti++) {
+                std::string bound;
+                int bid = -1;
+                if (unify(*p, pi, *t, ti, n, bound, bid) && bound != n &&
+                    seen.insert(bound).second) {
+                  cand.push_back(own(expr_sub(*t, bid)));
+                }
+              }
+            }
+          }
+        }
+      }
+      for (const Expr* e : cand) {
+        Fact lt;
+        if (!integral(b, *e, e->root) ||
+            !order("(" + infix(*e) + ") < " + n, lt) || !prove_fact(b, lt)) {
+          continue;
+        }
+        bool ok = true;
+        for (auto& cf : conds) {
+          ok = ok && prove_fact(b, at_value(cf, n, e, line));
+        }
+        if (!ok) {
+          continue;
+        }
+        Fact inst = at_value(goal, n, e, line);
+        add_fact(b, inst);
+        note += std::string(note.empty() ? "" : "; ") + "by minimality " +
+                fact_text(inst) + ", since " + infix(*e) + " < " + n;
+      }
+    }
   }
 
   void find_intro(size_t first, int line) {
@@ -9630,6 +9876,11 @@ struct Checker {
         }
       }
       before.insert(vs.begin(), vs.end());
+    }
+    // "Let $n$ be the smallest counterexample": only a name is chosen, and
+    // what it fails is the goal.
+    if (all.empty() && !g.branches[cb].minimal.empty() && goal_as_fact(out)) {
+      return true;
     }
     if (all.size() == 1 && negate(all[0], out)) {
       return true;
@@ -12347,6 +12598,12 @@ struct Checker {
           st.status = ST_WRONG;
           st.reason = "rejected by a reviewer";
         }
+        // What minimality gave the claim (4za), when the step holds.
+        auto mn = minimal_note.find(st.claim);
+        if (mn != minimal_note.end() && !mn->second.empty() &&
+            st.status == ST_OK && st.reason.empty()) {
+          st.reason = mn->second;
+        }
         cascade(cl, st, fm, bm);
         push(std::move(st), &cl);
       } else {
@@ -13276,6 +13533,26 @@ ProofCheckOut read_proof(const ProofCheckIn& in, ProofCheckIn& used) {
                   std::to_string(lno) + ",\"claims\":[" + claims + "]}";
     };
     if (keep.empty()) {
+      hint(dropped);
+      continue;
+    }
+    // The reader reads words; it never drops a step of the student's that
+    // was not verified. "By minimality $a_(n - 1) = ...$" (a step to
+    // review) read as "n > 1" would replace it with a step the student did
+    // not make, and fill their gap. Verified steps and notes may go: losing
+    // them can only cost.
+    bool keeps_formulas = true;
+    for (auto& kv : claim_status(best.report, lno)) {
+      if (kv.second == "note" || kv.second == "ok" || kv.second == "case") {
+        continue;
+      }
+      bool found = false;
+      for (auto& r : keep) {
+        found = found || claim_key(r.math) == kv.first;
+      }
+      keeps_formulas = keeps_formulas && found;
+    }
+    if (!keeps_formulas) {
       hint(dropped);
       continue;
     }

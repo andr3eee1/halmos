@@ -428,11 +428,11 @@ expect: partial
 We have $a/b + b/a - 2 = (a - b)^2 / (a b) + 1$.
 So $a/b + b/a >= 2$.
 
-# Two cases on one line: only the first "if" opens a case, so the false
-# claim is read as the second case's condition (a known limit).
+# Two cases on one line: the second "if" opens the second case, whose
+# false claim (n^2 equiv 3) is wrong, and so is the conclusion after it.
 === congruence-slip-final
 spec: {"hypotheses":["n in ZZ"],"goal":"n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)","domain":"integer"}
-expect: unproven_goal
+expect: wrong_answer
 If $n$ is even, $n^2 equiv 0 (mod 4)$; if $n$ is odd, $n^2 equiv 3 (mod 4)$.
 So $n^2 equiv 0 (mod 4)$ or $n^2 equiv 3 (mod 4)$.
 
@@ -461,12 +461,78 @@ Case 1: $n$ is even. Then $n^2 equiv 0 (mod 4)$.
 Case 2: $n$ is odd. Then $n^2 equiv 3 (mod 4)$.
 So $n^2 equiv 0 (mod 4)$ or $n^2 equiv 1 (mod 4)$.
 
+=== congruence-cases-one-line
+spec: {"hypotheses":["n in ZZ"],"goal":"n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)","domain":"integer"}
+expect: halmos
+If $n$ is even, $n^2 equiv 0 (mod 4)$; if $n$ is odd, $n^2 equiv 1 (mod 4)$.
+In both cases $n^2 equiv 0 (mod 4)$ or $n^2 equiv 1 (mod 4)$.
+
+=== congruence-cases-one-line-ro
+spec: {"hypotheses":["n in ZZ"],"goal":"n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)","domain":"integer"}
+expect: halmos
+Dacă $n$ este par, $n^2 equiv 0 (mod 4)$, iar dacă $n$ este impar, $n^2 equiv 1 (mod 4)$.
+În ambele cazuri $n^2 equiv 0 (mod 4)$ sau $n^2 equiv 1 (mod 4)$.
+
+=== cases-one-line-otherwise
+spec: {"hypotheses":["n in ZZ"],"goal":"2 | n (n + 1)","domain":"integer"}
+expect: halmos
+If $n$ is even, then $2 | n (n + 1)$; otherwise $n + 1$ is even and $2 | n (n + 1)$.
+In both cases $2 | n (n + 1)$.
+
 === congruence-cases
 spec: {"hypotheses":["n in ZZ"],"goal":"n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)","domain":"integer"}
 expect: halmos
 Case 1: $n$ is even. Then $n^2 equiv 0 (mod 4)$.
 Case 2: $n$ is odd. Then $n^2 equiv 1 (mod 4)$.
 So $n^2 equiv 0 (mod 4)$ or $n^2 equiv 1 (mod 4)$.
+
+
+# ------------------------------------------------ minimal counterexample
+#
+# "Let n be the smallest counterexample": inside the block the goal holds
+# below n (by minimality, at values the proof shows are smaller and meet
+# the problem's conditions), and n is no value where the goal is shown.
+
+=== min-recurrence
+spec: {"hypotheses":["n >= 1","n in NN","a_1 = 1","a_(m+1) = 2 a_m + 1"],"goal":"a_n = 2^n - 1","functions":["a"],"forall":["m"]}
+expect: halmos
+Suppose not, and let $n$ be the smallest index with $a_n != 2^n - 1$.
+Since $a_1 = 1 = 2^1 - 1$, we have $n >= 2$.
+By minimality $a_(n - 1) = 2^(n - 1) - 1$.
+Then $a_n = 2 a_(n - 1) + 1 = 2^n - 1$, a contradiction.
+
+# Without "n >= 2", n - 1 may be 0, outside the problem: minimality does
+# not reach it and the step is not shown.
+=== min-recurrence-no-base
+spec: {"hypotheses":["n >= 1","n in NN","a_1 = 1","a_(m+1) = 2 a_m + 1"],"goal":"a_n = 2^n - 1","functions":["a"],"forall":["m"]}
+expect: review
+Suppose not, and let $n$ be the smallest index with $a_n != 2^n - 1$.
+By minimality $a_(n - 1) = 2^(n - 1) - 1$.
+Then $a_n = 2 a_(n - 1) + 1 = 2^n - 1$, a contradiction.
+
+# Minimality says nothing about n + 1, which is larger.
+=== min-recurrence-upward
+spec: {"hypotheses":["n >= 1","n in NN","a_1 = 1","a_(m+1) = 2 a_m + 1"],"goal":"a_n = 2^n - 1","functions":["a"],"forall":["m"]}
+expect: review
+Suppose not, and let $n$ be the smallest index with $a_n != 2^n - 1$.
+By minimality $a_(n + 1) = 2^(n + 1) - 1$.
+Then $a_n = (a_(n + 1) - 1)/2 = 2^n - 1$, a contradiction.
+
+=== min-inequality
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"2^n >= n + 1","domain":"integer"}
+expect: halmos
+Let $n$ be the smallest counterexample, so $2^n < n + 1$.
+As $2^1 >= 1 + 1$, $n >= 2$.
+By minimality $2^(n - 1) >= n$.
+So $2^n = 2 * 2^(n - 1) >= 2 n >= n + 1$, a contradiction.
+
+=== min-recurenta
+spec: {"hypotheses":["n >= 1","n in NN","a_1 = 1","a_(m+1) = 2 a_m + 1"],"goal":"a_n = 2^n - 1","functions":["a"],"forall":["m"]}
+expect: halmos
+Presupunem prin absurd că afirmația este falsă și fie $n$ cel mai mic indice pentru care $a_n != 2^n - 1$.
+Cum $a_1 = 1 = 2^1 - 1$, avem $n >= 2$.
+Din minimalitatea lui $n$, $a_(n - 1) = 2^(n - 1) - 1$.
+Atunci $a_n = 2 a_(n - 1) + 1 = 2^n - 1$, contradicție.
 
 # ============================================ worded proofs (issue #35)
 #

@@ -68,7 +68,11 @@ on the internal `backend` network. A translation takes about one second.
    progress (a higher score, fewer undecided steps, or the goal reached)
    and **the score never drops** below the proof as read so far (a review
    counts as below any score). The reader can therefore add points, never
-   take them away.
+   take them away. Nor may it **drop a step of the student's that was not
+   verified**: "By minimality $a_(n - 1) = ...$" (a step to review) read
+   as "n > 1" would replace it with a step the student did not make and
+   fill their gap, so such a reading is not kept. Verified steps and notes
+   may be left out, since losing them can only cost.
 6. If a false claim was dropped unconfirmed and the rest of the line reaches
    the goal, the proof goes to **review** instead of HALMOS: the model may
    have misread, or the student may have erred, and only a person can tell.
