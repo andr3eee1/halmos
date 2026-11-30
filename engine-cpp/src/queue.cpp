@@ -213,6 +213,10 @@ bool rq_lrem(Rq& q, const std::string& key, const std::string& val,
   return simple(q, {"LREM", key, "1", val}, err);
 }
 
+bool rq_expire(Rq& q, const std::string& key, int seconds, std::string& err) {
+  return simple(q, {"EXPIRE", key, std::to_string(seconds)}, err);
+}
+
 bool rq_publish(Rq& q, const std::string& ch, const std::string& msg,
                 std::string& err) {
   return simple(q, {"PUBLISH", ch, msg}, err);

@@ -2,7 +2,16 @@ import { ArrowLeft, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
-import { api, type Checkpoint, type Problem } from "@/api";
+import {
+  api,
+  type Checkpoint,
+  type Problem,
+  type ProofReport as ProofReportData,
+  type Verdict,
+} from "@/api";
+import { ProofReport } from "@/components/ProofReport";
+import { VERDICT_LABEL } from "@/format";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/auth";
 import {
   Empty,
@@ -123,6 +132,116 @@ const list = (s: string, sep: RegExp) =>
     .filter(Boolean);
 
 // Creates (/admin/problems/new) or edits (/admin/problems/:slug) a problem.
+// The proof spec the form describes, as saved (null: read the goal from
+// the statement, or not a proof problem).
+function specOf(f: Form) {
+  if (f.kind !== "proof" || !f.auto) {
+    return null;
+  }
+  return {
+    variables: list(f.variables, /,/),
+    hypotheses: list(f.hypotheses, /\n/),
+    goal: f.goal.trim(),
+    ...(f.integers ? { domain: "integer" } : {}),
+    ...(f.geometry ? { geometry: true } : {}),
+    ...(f.max_terms !== "4" ? { max_terms: Number(f.max_terms) } : {}),
+    ...(f.complex.trim() ? { complex: list(f.complex, /,/) } : {}),
+    ...(f.find.trim() ? { find: list(f.find, /,/) } : {}),
+    ...(f.minimize.trim() ? { minimize: f.minimize.trim() } : {}),
+    ...(f.maximize.trim() ? { maximize: f.maximize.trim() } : {}),
+    ...(f.functions.trim() ? { functions: list(f.functions, /,/) } : {}),
+    ...(f.forall.trim() ? { forall: list(f.forall, /,/) } : {}),
+    ...(f.forall_where.trim()
+      ? { forall_where: list(f.forall_where, /\n/) }
+      : {}),
+  };
+}
+
+interface TrialResult {
+  review: boolean;
+  verdict: Verdict | null;
+  score: number;
+  report: ProofReportData;
+}
+
+// "Try the judge": a sample proof checked against the setup as it stands
+// in the form, saved or not, with the saved milestones. Nothing is stored.
+function TryJudge({ f, slug }: { f: Form; slug: string }) {
+  const [proof, setProof] = useState("");
+  const [result, setResult] = useState<TrialResult | null>(null);
+  const [tried, setTried] = useState("");
+  const action = useAction();
+  async function run() {
+    const text = proof;
+    await action.run(async () => {
+      const r = await api.post<TrialResult>("/admin/try-proof", {
+        slug,
+        proof_spec: specOf(f),
+        statement_typst: f.statement_typst,
+        proof_scoring: f.scoring,
+        proof_max_step: Number(f.max_step),
+        proof: text,
+      });
+      setResult(r);
+      setTried(text);
+      return "";
+    });
+  }
+  const outcome = result
+    ? result.review
+      ? "Goes to review"
+      : `${VERDICT_LABEL[result.verdict as Verdict] ?? result.verdict} ${result.score}/7`
+    : "";
+  const reason = result?.report.error ?? result?.report.reason;
+  return (
+    <Panel title="Try the judge">
+      <p className="text-muted-foreground mb-3 text-sm">
+        Paste a sample proof to see how the judge reads it with the setup above,
+        saved or not. Nothing is stored.
+      </p>
+      <Textarea
+        aria-label="Sample proof"
+        rows={6}
+        className="min-h-32 font-mono"
+        value={proof}
+        onChange={(e) => setProof(e.target.value)}
+        placeholder={
+          "Since $n$ is odd, $n = 2k + 1$.\nThen $n^2 = 4k(k + 1) + 1$."
+        }
+      />
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          onClick={run}
+          disabled={action.busy || proof.trim() === ""}
+        >
+          {action.busy ? "Checking…" : "Check with the judge"}
+        </Button>
+        <Result action={action} />
+        {result && (
+          <span
+            className={cn(
+              "font-medium",
+              result.review ? "text-warn" : `v-${result.verdict ?? ""}`,
+            )}
+            data-testid="trial-outcome"
+          >
+            {outcome}
+          </span>
+        )}
+      </div>
+      {result && reason && !result.report.steps?.length && (
+        <p className="text-muted-foreground mt-3 text-sm">{reason}</p>
+      )}
+      {result && result.report.steps && (
+        <div className="mt-4">
+          <ProofReport source={tried} report={result.report} />
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 export function ProblemEditPage() {
   const { slug } = useParams();
   const isNew = !slug;
@@ -166,30 +285,7 @@ export function ProblemEditPage() {
         template_version: Number(f.template_version),
         time_limit_ms: Number(f.time_limit_ms),
         is_public: f.is_public,
-        proof_spec:
-          f.kind === "proof" && f.auto
-            ? {
-                variables: list(f.variables, /,/),
-                hypotheses: list(f.hypotheses, /\n/),
-                goal: f.goal.trim(),
-                ...(f.integers ? { domain: "integer" } : {}),
-                ...(f.geometry ? { geometry: true } : {}),
-                ...(f.max_terms !== "4"
-                  ? { max_terms: Number(f.max_terms) }
-                  : {}),
-                ...(f.complex.trim() ? { complex: list(f.complex, /,/) } : {}),
-                ...(f.find.trim() ? { find: list(f.find, /,/) } : {}),
-                ...(f.minimize.trim() ? { minimize: f.minimize.trim() } : {}),
-                ...(f.maximize.trim() ? { maximize: f.maximize.trim() } : {}),
-                ...(f.functions.trim()
-                  ? { functions: list(f.functions, /,/) }
-                  : {}),
-                ...(f.forall.trim() ? { forall: list(f.forall, /,/) } : {}),
-                ...(f.forall_where.trim()
-                  ? { forall_where: list(f.forall_where, /\n/) }
-                  : {}),
-              }
-            : null,
+        proof_spec: specOf(f),
         proof_scoring: f.scoring,
         proof_max_step: Number(f.max_step),
       };
@@ -403,6 +499,8 @@ export function ProblemEditPage() {
           <Result action={action} />
         </div>
       </form>
+
+      {f.kind === "proof" && <TryJudge f={f} slug={isNew ? "" : f.slug} />}
 
       {!isNew && p && <Checkpoints problem={p} onChange={loaded.reload} />}
 

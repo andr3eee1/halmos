@@ -16,6 +16,7 @@ type Config struct {
 	DatabaseURL   string
 	RedisURL      string
 	JudgeQueue    string
+	TrialQueue    string
 	RatingQueue   string
 	EventsChannel string
 	SeedKey       []byte
@@ -38,6 +39,7 @@ func Load() (Config, error) {
 		DatabaseURL:   os.Getenv("DATABASE_URL"),
 		RedisURL:      os.Getenv("REDIS_URL"),
 		JudgeQueue:    env("JUDGE_QUEUE_KEY", "halmos:judge:queue"),
+		TrialQueue:    env("TRIAL_QUEUE_KEY", "halmos:judge:trial"),
 		RatingQueue:   env("RATING_QUEUE_KEY", "halmos:rating:queue"),
 		EventsChannel: env("EVENTS_CHANNEL", "halmos:events"),
 		SeedKey:       []byte(os.Getenv("SEED_HMAC_KEY")),

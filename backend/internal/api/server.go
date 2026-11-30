@@ -98,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /api/v1/admin/submissions/{id}/rejudge", s.adminRejudge)
 	route("GET /api/v1/admin/overview", s.adminOverview)
 	route("GET /api/v1/admin/judge-stats", s.adminJudgeStats)
+	route("POST /api/v1/admin/try-proof", s.adminTryProof)
 	route("GET /api/v1/admin/problems", s.adminListProblems)
 	route("DELETE /api/v1/admin/problems/{slug}/checkpoints/{ordinal}", s.adminDeleteCheckpoint)
 	route("POST /api/v1/admin/problems/{slug}/rejudge", s.adminRejudgeProblem)

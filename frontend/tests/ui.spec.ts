@@ -163,6 +163,16 @@ test("admin authors problems and a running contest in the admin panel", async ({
   await page.getByRole("button", { name: "Add milestone" }).click();
   await expect(page.getByText("Milestone 1 saved.")).toBeVisible();
 
+  // Try the judge: a sample proof against the setup, nothing stored.
+  await page
+    .getByLabel("Sample proof")
+    .fill("Factoring, $(x - 2)(x - 3) = 0$.\nSo $x = 2$ or $x = 3$.");
+  await page.getByRole("button", { name: "Check with the judge" }).click();
+  await expect(page.getByTestId("trial-outcome")).toHaveText("HALMOS 7/7", {
+    timeout: 30000,
+  });
+  await expect(page.locator(".proof-report")).toBeVisible();
+
   expect(errors, errors.join(" | ")).toEqual([]);
 });
 

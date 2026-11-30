@@ -33,6 +33,7 @@ bool rq_lrem(Rq& r, const std::string& key, const std::string& val,
 // returns the count or -1.
 long rq_drain(Rq& r, const std::string& src, const std::string& dst,
               std::string& err);
+bool rq_expire(Rq& r, const std::string& key, int seconds, std::string& err);
 bool rq_publish(Rq& r, const std::string& channel, const std::string& msg,
                 std::string& err);
 bool rq_ping(Rq& r, std::string& err);
