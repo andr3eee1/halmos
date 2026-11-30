@@ -50,6 +50,12 @@ struct ProofClaim {
   // p | n and p > 1 describe p, which exists when n > 1; least_divisor is
   // n as written.
   std::string least_divisor;
+  // "$n$ has no prime divisor" (also with "$n >= 2$"): the variable; the
+  // judge keeps the statement as such (docs/proof-engine.md, 4zc).
+  std::string no_prime;
+  // "$a$ has a prime divisor $p$": the claim reads p | a and names the new
+  // prime p.
+  std::string prime_divisor;
   std::string math;  // the math as parsed (ASCII-normalised)
   std::string cite;  // citation hint, e.g. "am-gm"; may be empty
   Statement stmt;

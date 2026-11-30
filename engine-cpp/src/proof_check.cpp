@@ -1669,6 +1669,22 @@ struct Checker {
         }
       }
     }
+    // "n has no prime divisor" next to p | n with p prime, or n prime.
+    std::string np = no_prime_of(b);
+    if (!np.empty()) {
+      for (auto* f : s.facts) {
+        bool divides =
+            f->kind == F_CONG && f->mod && f->mod->n[f->mod->root].k == N_VAR &&
+            prime_vars.count(f->mod->n[f->mod->root].text) &&
+            canon_of(f->forms[0].l) == np && canon_of(f->forms[0].r) == "0";
+        bool prime =
+            f->kind == F_MEM && f->set == "PP" && canon_of(f->forms[0].l) == np;
+        if (divides || prime) {
+          st.contradictory = true;
+          return;
+        }
+      }
+    }
     // A congruence next to its negation, the modulus a variable too ("a | n"
     // and, by minimality, "a !| n").
     for (auto* f : s.facts) {
@@ -6418,6 +6434,156 @@ struct Checker {
     }
   }
 
+  // ------------------------------------------- "no prime divisor" (4zc)
+  //
+  // "Suppose some $n >= 2$ has no prime divisor and take the smallest such
+  // $n$": a contradiction block that assumes the goal exists p in PP: p | n
+  // fails at n. Inside it, n is not prime (a prime divides itself), a prime
+  // dividing n contradicts it, and by minimality each a < n meeting the
+  // problem's conditions has a prime divisor. The block proves the goal.
+
+  std::map<int, std::string> no_prime_at;  // block -> n
+  int exists_contra_line = 0;              // where such a block proved it
+
+  std::string no_prime_of(int b) {
+    for (; b > 0; b = g.branches[b].parent) {
+      auto it = no_prime_at.find(b);
+      if (it != no_prime_at.end()) {
+        return it->second;
+      }
+    }
+    return "";
+  }
+
+  // The goal is "exists p in PP: p | n": n, or "" otherwise.
+  std::string prime_goal_var() {
+    if (!exists_goal || exist_set != "PP" || exist_vars.size() != 1 ||
+        !goal_is_cong || !goal_cong.mod ||
+        canon_of(goal_cong.mod) != exist_vars[0] ||
+        canon_of(goal_cong.forms[0].r) != "0") {
+      return "";
+    }
+    const Expr* l = goal_cong.forms[0].l;
+    return l->n[l->root].k == N_VAR ? l->n[l->root].text : "";
+  }
+
+  // The goal holds by a contradiction block of this kind, at the root.
+  bool exists_by_contradiction(const std::vector<Step>& all) const {
+    if (exists_contra_line == 0) {
+      return false;
+    }
+    for (auto& s : all) {
+      if (s.line == exists_contra_line && s.status == ST_OK &&
+          s.math.find("has a prime divisor") != std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // "$n$ has no prime divisor" as the block's assumption, and "$n$ is not
+  // prime" inside it.
+  bool no_prime_claim(int b, const ProofClaim& cl, Step& st) {
+    const Statement& sm = cl.stmt;
+    if (!cl.no_prime.empty()) {
+      if (cl.role != PR_CASE || g.branches[b].kind != B_CONTRA) {
+        st.status = ST_REVIEW;
+        st.reason = "that " + cl.no_prime +
+                    " has no prime divisor is not checked automatically";
+        return true;
+      }
+      no_prime_at[b] = cl.no_prime;
+      if (sm.kind == S_CHAIN) {
+        return false;  // "$n >= 2$ has no prime divisor": n >= 2 as well
+      }
+      st.status = ST_CASE;
+      st.reason =
+          "assumed for contradiction: " + cl.no_prime + " has no prime divisor";
+      return true;
+    }
+    std::string np = no_prime_of(b);
+    if (np.empty() || sm.kind != S_MEM || !sm.negated || sm.set != "PP" ||
+        canon_of(own(sm.expr)) != np) {
+      return false;
+    }
+    for (auto& f : facts_of(sm, cl.line)) {
+      add_fact(b, f);
+    }
+    st.status = ST_OK;
+    st.tactic = T_FACT;
+    st.reason = np + " has no prime divisor, and a prime divides itself";
+    return true;
+  }
+
+  // e < n and the problem's conditions on n at e: minimality reaches e.
+  bool below_minimal(int b, const std::string& n, const Expr* e, int line) {
+    if (!integral(b, *e, e->root)) {
+      return false;
+    }
+    std::vector<Fact> lt = facts_from("(" + infix(*e) + ") < " + n, line);
+    if (lt.empty() || !prove_fact(b, lt[0], line)) {
+      return false;
+    }
+    for (auto& h : in.spec.hypotheses) {
+      kept_stmts.emplace_back();
+      Statement& hs = kept_stmts.back();
+      std::string err;
+      std::set<std::string> hv;
+      if (!parse_spec(h, "hypothesis", hs, err)) {
+        continue;
+      }
+      stmt_vars(hs, hv);
+      if (!hv.count(n)) {
+        continue;
+      }
+      for (auto& f : facts_of(hs, 0)) {
+        if (!prove_fact(b, subst_fact(f, {{n, e}}, line), line)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  // "By minimality $a$ has a prime divisor $p$": p | a with p a new prime,
+  // when a is below the smallest n with no prime divisor.
+  bool prime_divisor_claim(int b, const ProofClaim& cl, Step& st) {
+    const Statement& sm = cl.stmt;
+    if (sm.kind != S_CHAIN || sm.any.size() != 1 ||
+        sm.any[0].terms.size() != 2 || sm.any[0].ops[0] != R_DIV) {
+      return false;
+    }
+    const std::string& p = cl.prime_divisor;
+    if (allowed.count(p) || params.count(p)) {
+      return false;
+    }
+    const Expr* a = &sm.any[0].terms[1];
+    int cb = minimal_block(b);
+    std::string n = cb < 0 ? "" : g.branches[cb].minimal;
+    bool ok = cb >= 0 && no_prime_at.count(cb) && no_prime_at[cb] == n &&
+              prime_goal_var() == n && below_minimal(b, n, a, cl.line);
+    allowed.insert(p);
+    ints.insert(p);
+    prime_vars.insert(p);
+    written[p] = b;
+    for (auto& f : facts_from(p + " >= 2", cl.line)) {
+      add_fact(b, f);
+    }
+    for (auto& f : facts_of(sm, cl.line)) {
+      add_fact(b, f);
+    }
+    if (!ok) {
+      st.status = ST_REVIEW;
+      st.reason = "that " + infix(*a) + " has a prime divisor is not shown";
+      return true;
+    }
+    st.status = ST_OK;
+    st.tactic = T_KNOWN;
+    st.reason =
+        "by minimality: " + infix(*a) + " < " + n + " has a prime divisor " + p;
+    return true;
+  }
+
   // "Suppose $p$ is not prime. Then $p = a b$": with p >= 2 and p notin
   // PP, new integers a, b with p = a b and 1 < a, b < p. Each divisibility
   // p | X known here gives a | X and b | X.
@@ -10164,6 +10330,31 @@ struct Checker {
     st.line = end;
     st.col = 1;
     st.role = PR_DERIVE;
+    // "Suppose $n$ has no prime divisor ...": the block proves that n has
+    // one (4zc), not the negation of a side condition such as n >= 2.
+    if (no_prime_at.count(cb)) {
+      const std::string& n = no_prime_at[cb];
+      st.math = n + " has a prime divisor";
+      check_contradiction(cb, nullptr);
+      std::string at = std::to_string(g.branches[cb].line);
+      if (state(cb).contradictory) {
+        st.status = ST_OK;
+        st.tactic = T_CONTRADICTION;
+        st.from = {g.branches[cb].line};
+        st.reason =
+            "the assumption on line " + at + " leads to a contradiction";
+        if (gr.parent == 0 && prime_goal_var() == n) {
+          exists_contra_line = end;
+        }
+      } else {
+        st.status = ST_REVIEW;
+        st.reason =
+            "the contradiction is not shown: the facts after the assumption "
+            "on line " +
+            at + " do not visibly conflict";
+      }
+      return;
+    }
     Fact neg;
     std::string why;
     if (!contra_negation(cb, neg, why)) {
@@ -11372,6 +11563,12 @@ struct Checker {
     }
     introduce_parameters(cl);
     if (!cl.least_divisor.empty() && least_divisor_claim(b, cl, st)) {
+      return;
+    }
+    if (!cl.prime_divisor.empty() && prime_divisor_claim(b, cl, st)) {
+      return;
+    }
+    if (no_prime_claim(b, cl, st)) {
       return;
     }
     // "p is not prime, so p = a b with 1 < a < p": new integers a, b.
@@ -13027,7 +13224,11 @@ struct Checker {
     if (!any_parse) {
       hide_tainted = true;
       reached = goal_stated(0, goal_eq);
-      if (reached && exists_goal) {
+      if (exists_goal && exists_by_contradiction(steps)) {
+        // Proved by contradiction (4zc): no witness to name.
+        reached = true;
+        witnesses = "by contradiction";
+      } else if (reached && exists_goal) {
         reached = witnesses_ok(witnesses, witness_why);
       }
       if (find_gid >= 0) {

@@ -1265,8 +1265,37 @@ to its negation, also modulo a variable, is a contradiction.
 The benchmark has both proofs (English and Romanian), the version without
 the primality argument (review), one where n may be 1 (review), and named
 witnesses (7, then 91 and 3). The minimal-counterexample proof that argues
-about "n has no prime divisor" stays in review: a negated existence is not
-a fact the judge uses yet.
+about "n has no prime divisor" is section 4zc.
+
+## 4zc. "No prime divisor"
+
+```
+Suppose some $n >= 2$ has no prime divisor and take the smallest such $n$.
+Then $n$ is not prime, so $n = a b$ with $1 < a < n$.
+By minimality $a$ has a prime divisor $p$, and $p$ divides $n$, a contradiction.
+```
+
+The goal `exists p in PP: p | n` proved by a minimal counterexample. "$n$
+has no prime divisor" (also "has no prime factor", "nu are niciun divizor
+prim") as the assumption of a contradiction block is kept as such, beside
+any condition on the same math (`n >= 2`). Inside the block:
+
+- **n is not prime**: a prime divides itself ("n has no prime divisor, and
+  a prime divides itself"); with n >= 2, "$n = a b$" then gives new
+  integers (4zb).
+- **By minimality**, "$a$ has a prime divisor $p$" (also "are un divizor
+  prim") reads p | a with p a new prime, when the block is minimal on n
+  and the judge proves a < n and the problem's conditions on n at a.
+  "By minimality $n$ has a prime divisor" gets nothing.
+- **The contradiction** is a prime p with p | n (or n shown prime).
+
+The block then proves "n has a prime divisor", which is the goal: it is
+reached with no witness to name (`"witnesses": "by contradiction"`). The
+block never concludes the negation of its side condition (n < 2). Without
+p | n the contradiction is not shown, and the proof stays in review.
+
+"Are" is English "are" and Romanian "has": a prime property is not read
+from "is a prime factor of", "are un divizor prim".
 
 ## 5. Problem setup
 
