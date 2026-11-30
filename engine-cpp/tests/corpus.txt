@@ -724,16 +724,38 @@ For $n = 1$ the sum is $1 = 1^2$.
 Assume that $sum_(k=1)^m (2 k - 1) = m^2$.
 Adding the next odd number, $sum_(k=1)^(m + 1) (2 k - 1) = m^2 + 2 m = (m + 1)^2$.
 
-# 7. Smallest counterexample: every n >= 2 has a prime divisor. The goal
-# can be written now (exists p in PP: p | n, and the smallest-divisor proof
-# is checked: pd-least-divisor), but this proof argues about "n has no
-# prime divisor", a negated existence the judge does not use yet.
+# 7. Smallest counterexample: every n >= 2 has a prime divisor
+# (exists p in PP: p | n). "n has no prime divisor" is the block's
+# assumption: n is not prime, by minimality a < n has a prime divisor,
+# and a prime dividing n contradicts it (docs/proof-engine.md, 4zc).
 === w07-minimal-correct
+spec: {"hypotheses":["n >= 2","n in NN"],"goal":"exists p in PP: p | n","domain":"integer"}
+expect: halmos
+Suppose some $n >= 2$ has no prime divisor and take the smallest such $n$.
+Then $n$ is not prime, so $n = a b$ with $1 < a < n$.
+By minimality $a$ has a prime divisor $p$, and $p$ divides $n$, a contradiction.
+
+=== w07-minim-corect
+spec: {"hypotheses":["n >= 2","n in NN"],"goal":"exists p in PP: p | n","domain":"integer"}
+expect: halmos
+Presupunem că un $n >= 2$ nu are niciun divizor prim și fie $n$ cel mai mic astfel de număr.
+Atunci $n$ nu este prim, deci $n = a b$ cu $1 < a < n$.
+Din minimalitate, $a$ are un divizor prim $p$, iar $p$ divide $n$, contradicție.
+
+# Minimality speaks of numbers below n: n itself is not one.
+=== w07-minimal-circular
+spec: {"hypotheses":["n >= 2","n in NN"],"goal":"exists p in PP: p | n","domain":"integer"}
+expect: review
+Suppose some $n >= 2$ has no prime divisor and take the smallest such $n$.
+By minimality $n$ has a prime divisor $p$, a contradiction.
+
+# The prime divides a, but nothing says it divides n: no contradiction.
+=== w07-minimal-no-link
 spec: {"hypotheses":["n >= 2","n in NN"],"goal":"exists p in PP: p | n","domain":"integer"}
 expect: review
 Suppose some $n >= 2$ has no prime divisor and take the smallest such $n$.
 Then $n$ is not prime, so $n = a b$ with $1 < a < n$.
-By minimality $a$ has a prime divisor $p$, and $p$ divides $n$, a contradiction.
+By minimality $a$ has a prime divisor $p$, a contradiction.
 
 # 8. Fermat in words.
 === w08-fermat-correct

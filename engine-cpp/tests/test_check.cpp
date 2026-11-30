@@ -873,6 +873,54 @@ void test_prime_goals() {
            std::string("halmos"));
 }
 
+// "n has no prime divisor" (4zc): the assumption of a minimal
+// counterexample to "exists p in PP: p | n".
+void test_no_prime() {
+  ProofSpec any =
+      make_spec({"n >= 2", "n in NN"}, "exists p in PP: p | n", true);
+  const std::string open =
+      "Suppose some $n >= 2$ has no prime divisor and take the smallest such "
+      "$n$.\n";
+  Run ok = spec_run(open +
+                        "Then $n$ is not prime, so $n = a b$ with $1 < a < "
+                        "n$.\n"
+                        "By minimality $a$ has a prime divisor $p$, and $p$ "
+                        "divides $n$, a contradiction.\n",
+                    any);
+  CHECK_EQ(ok.o.verdict, std::string("halmos"));
+  CHECK(ok.has("n has no prime divisor, and a prime divides itself"));
+  CHECK(ok.has("by minimality: a < n has a prime divisor p"));
+  CHECK(ok.has("\"math\":\"n has a prime divisor\",\"status\":\"ok\""));
+  CHECK(ok.has("\"witnesses\":\"by contradiction\""));
+  // The block never concludes n < 2 from its side condition n >= 2.
+  CHECK(!ok.has("\"math\":\"n < 2\""));
+  // n itself is not below n.
+  Run self = spec_run(
+      open + "By minimality $n$ has a prime divisor $p$, a contradiction.\n",
+      any);
+  CHECK(self.o.review);
+  CHECK(self.has("that n has a prime divisor is not shown"));
+  // A prime dividing a says nothing about n until p | n is shown.
+  Run loose = spec_run(open +
+                           "Then $n$ is not prime, so $n = a b$ with $1 < a < "
+                           "n$.\n"
+                           "By minimality $a$ has a prime divisor $p$, a "
+                           "contradiction.\n",
+                       any);
+  CHECK(loose.o.review);
+  // Romanian: "nu are niciun divizor prim", "are un divizor prim" (has)
+  // is not "is prime".
+  Run ro = spec_run(
+      "Presupunem că un $n >= 2$ nu are niciun divizor prim și fie $n$ cel "
+      "mai mic astfel de număr.\n"
+      "Atunci $n$ nu este prim, deci $n = a b$ cu $1 < a < n$.\n"
+      "Din minimalitate, $a$ are un divizor prim $p$, iar $p$ divide $n$, "
+      "contradicție.\n",
+      any);
+  CHECK_EQ(ro.o.verdict, std::string("halmos"));
+  CHECK(!ro.has("\"math\":\"a in PP\""));
+}
+
 // Review hints: what each step to review likely is, and what accepting or
 // rejecting those lines would give.
 void test_hints() {
@@ -2977,6 +3025,7 @@ void test_check() {
   test_romanian();
   test_minimal();
   test_prime_goals();
+  test_no_prime();
   test_vieta();
   test_schur();
   test_nt_notation();

@@ -503,6 +503,18 @@ static const char* const kLeastDivisor[] = {
     "cel mai mic divizor al lui", "cel mai mic divizor al",
     "cel mai mic divizor",        nullptr};
 
+// "$n$ has no prime divisor", "$a$ has a prime divisor $p$".
+static const char* const kNoPrimeDivisor[] = {"has no prime divisor",
+                                              "has no prime divisors",
+                                              "has no prime factor",
+                                              "has no prime factors",
+                                              "nu are niciun divizor prim",
+                                              "nu are divizori primi",
+                                              nullptr};
+static const char* const kPrimeDivisor[] = {
+    "has a prime divisor", "has a prime factor", "are un divizor prim",
+    "are un factor prim", nullptr};
+
 // Words that make such a line a counterexample on its own, with no
 // "suppose not" before it.
 static const char* const kCounterexample[] = {
@@ -585,6 +597,13 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
   for (size_t k = i; k < ws.size() && k < i + 2; k++) {
     prime =
         prime || ws[k].w == "prime" || ws[k].w == "prim" || ws[k].w == "prima";
+    // "$a$ are un divizor prim" (Romanian "has"), "is a prime factor of":
+    // about a divisor of the number, not the number.
+    const std::string& x = ws[k].w;
+    if (x == "divisor" || x == "divisors" || x == "divizor" ||
+        x == "divizori" || x == "factor" || x == "factors" || x == "factori") {
+      return false;
+    }
   }
   if (prime) {
     pre = "";
@@ -1573,6 +1592,58 @@ struct Parser {
       }
     }
 
+    // "$n$ has no prime divisor" marks n; "$a$ has a prime divisor $p$"
+    // becomes p | a with p a new prime (4zc).
+    std::vector<std::string> seg_noprime(segs.size()), seg_pdiv(segs.size());
+    for (size_t j = 0; j < segs.size(); j++) {
+      size_t after = segs[j].prose_idx + 1;
+      if (after >= pw.size()) {
+        continue;
+      }
+      const std::string& s = segs[j].n.s;
+      size_t b0 = s.find_first_not_of(' ');
+      size_t e0 = b0 == std::string::npos ? b0 : b0;
+      while (e0 != std::string::npos && e0 < s.size() &&
+             (isalnum((unsigned char)s[e0]) || s[e0] == '_')) {
+        e0++;
+      }
+      std::string name0 =
+          b0 == std::string::npos ? std::string() : s.substr(b0, e0 - b0);
+      if (name0.empty() || !isalpha((unsigned char)name0[0])) {
+        continue;
+      }
+      if (phrase_len(pw[after], 0, kNoPrimeDivisor) > 0) {
+        seg_noprime[j] = name0;
+        continue;
+      }
+      size_t len = phrase_len(pw[after], 0, kPrimeDivisor);
+      if (len > 0 && len == pw[after].size() && !has_rel(s) &&
+          j + 1 < segs.size() && segs[j + 1].prose_idx == after) {
+        std::string p = segs[j + 1].n.s;
+        size_t pb = p.find_first_not_of(' '), pe = p.find_last_not_of(' ');
+        p = pb == std::string::npos ? "" : p.substr(pb, pe - pb + 1);
+        bool name = !p.empty() && isalpha((unsigned char)p[0]);
+        for (char c : p) {
+          name = name && (isalnum((unsigned char)c) || c == '_');
+        }
+        if (!name) {
+          continue;
+        }
+        Norm o;
+        size_t pos = segs[j].n.src.empty() ? 0 : segs[j].n.src[0];
+        for (char c : p + " | (" + s + ")") {
+          o.s += c;
+          o.src.push_back(pos);
+        }
+        o.end = segs[j + 1].n.end;
+        segs[j].n = o;
+        segs.erase(segs.begin() + (long)j + 1);
+        seg_noprime.erase(seg_noprime.begin() + (long)j + 1);
+        seg_pdiv.erase(seg_pdiv.begin() + (long)j + 1);
+        seg_pdiv[j] = p;
+      }
+    }
+
     size_t first_claim = g.claims.size();
     int prev_role = -1;
     for (size_t j = 0; j < segs.size(); j++) {
@@ -1639,6 +1710,10 @@ struct Parser {
       }
       size_t before_claims = g.claims.size();
       add_claims(line, lno, segs[j].n, role, con.cite, prev_role);
+      for (size_t k = before_claims; k < g.claims.size(); k++) {
+        g.claims[k].no_prime = seg_noprime[j];
+        g.claims[k].prime_divisor = seg_pdiv[j];
+      }
       // "$x = 2$ and $x = 3$ work": the words after the list apply to it.
       bool sat = false;
       for (size_t k = j; k < segs.size() && !sat; k++) {
