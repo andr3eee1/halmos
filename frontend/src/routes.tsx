@@ -50,6 +50,7 @@ export const AdminLayout = page(chunks.admin, "AdminLayout");
 export const ContestEditPage = page(chunks.admin, "ContestEditPage");
 export const AdminContestsPage = page(chunks.admin, "AdminContestsPage");
 export const AdminOverviewPage = page(chunks.admin, "AdminOverviewPage");
+export const JudgeStatsPage = page(chunks.admin, "JudgeStatsPage");
 export const PlagiarismPage = page(chunks.admin, "PlagiarismPage");
 export const ProblemEditPage = page(chunks.admin, "ProblemEditPage");
 export const AdminProblemsPage = page(chunks.admin, "AdminProblemsPage");

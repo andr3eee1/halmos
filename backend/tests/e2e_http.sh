@@ -558,6 +558,17 @@ code 200 "admin opens the overview"
 if (( $(field .overview.review) >= 1 )); then pass "the overview counts proofs in review"; else fail "the overview counts proofs in review"; fi
 req bob GET /api/v1/admin/overview
 code 403 "members cannot open the admin panel"
+req alice GET "/api/v1/admin/judge-stats?days=7"
+code 200 "staff open the judge statistics"
+has .days 7 "for the window asked for"
+if (( $(field .totals.submitted) >= 3 )); then pass "they count this run's proofs"; else fail "they count this run's proofs"; fi
+if (( $(field .totals.waiting) >= 1 )); then pass "including the proof in review"; else fail "including the proof in review"; fi
+if (( $(field '.verdicts | map(select(.key == "halmos")) | .[0].count') >= 1 )); then pass "and the verdicts of judged proofs"; else fail "and the verdicts of judged proofs"; fi
+if (( $(field '.tactics | length') >= 1 )); then pass "and how steps were verified"; else fail "and how steps were verified"; fi
+req alice GET "/api/v1/admin/judge-stats?days=0"
+code 200 "all time works too"
+req bob GET /api/v1/admin/judge-stats
+code 403 "members cannot open the judge statistics"
 req alice GET "/api/v1/admin/problems?q=$PA"
 has '.problems[0].slug' "$PA" "problem search finds the proof problem, public or not"
 has '.problems[0].auto_checked' true "and shows that it is checked automatically"

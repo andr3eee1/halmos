@@ -166,3 +166,14 @@ export function ago(iso: string): string {
 
 export const TABLE =
   "w-full text-sm [&_td]:border-b [&_td]:px-3 [&_td]:py-2.5 [&_th]:border-b [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_tr:last-child_td]:border-b-0";
+
+// The judge's names for what a line to review likely is (proof_check.cpp,
+// add_hints): the Review page's suggestions and the judge statistics.
+export const HINT_RULE: Record<string, string> = {
+  step_too_large: "Step too large",
+  unsupported_assumption: "Assumption the problem does not give",
+  contradiction_not_shown: "Contradiction not shown",
+  incomplete_cases: "Cases that miss values",
+  unverified: "Step the judge cannot check",
+  reader_doubt: "Model reading not confirmed",
+};

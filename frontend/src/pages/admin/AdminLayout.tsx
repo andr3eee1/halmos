@@ -1,4 +1,5 @@
 import {
+  ChartColumn,
   ClipboardCheck,
   FileText,
   Inbox,
@@ -57,6 +58,7 @@ export function AdminLayout() {
       icon: ClipboardCheck,
       count: o?.review,
     },
+    { to: "/admin/stats", label: "Judge statistics", icon: ChartColumn },
     {
       to: "/admin/plagiarism",
       label: "Plagiarism",
