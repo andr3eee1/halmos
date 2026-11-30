@@ -63,6 +63,9 @@ struct ProofBranch {
   int line = 0;     // line that opened it; 0 for the root
   int kind = B_CASE;
   std::string label;
+  // B_CONTRA opened by a minimal counterexample ("let $n$ be the smallest
+  // ... with ...", "fie $n$ cel mai mic ..."): the variable chosen least.
+  std::string minimal;
 };
 
 enum GroupKind { G_CASES, G_CONTRA, G_INDUCTION };

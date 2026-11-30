@@ -662,6 +662,25 @@ void test_reader() {
     return claims_of("n nequiv 1 (mod 8)");
   };
   CHECK(proof_check(unnamed).review);
+  // A step to review is never replaced by a different claim of the model's
+  // (corpus min-recurrence-no-base, found by scripts/coverage.sh --reader).
+  ProofSpec rec = make_spec(
+      {"n >= 1", "n in NN", "a_1 = 1", "a_(m+1) = 2 a_m + 1"}, "a_n = 2^n - 1");
+  rec.functions = {"a"};
+  rec.forall = {"m"};
+  ProofCheckIn nobase;
+  nobase.text =
+      "Suppose not, and let $n$ be the smallest index with $a_n != 2^n - 1$.\n"
+      "By minimality $a_(n - 1) = 2^(n - 1) - 1$.\n"
+      "Then $a_n = 2 a_(n - 1) + 1 = 2^n - 1$, a contradiction.\n";
+  nobase.spec = rec;
+  nobase.reader = [](const std::string& s, int) {
+    return s.find("minimality") != std::string::npos ? claims_of("n > 1")
+                                                     : std::string();
+  };
+  ProofCheckOut nobase_out = proof_check(nobase);
+  CHECK(nobase_out.review);
+  CHECK(nobase_out.report.find("\"via\":\"reader\"") == std::string::npos);
   // Without a reader, nothing is sent and the report has no reader field.
   CHECK(!plain.has("\"reader\":"));
 }
@@ -726,6 +745,73 @@ void test_romanian() {
   };
   ProofCheckOut slip_out = proof_check(slip);
   CHECK_EQ(slip_out.verdict, std::string("partial"));
+}
+
+// A minimal counterexample (4za): minimality below n, base values, and the
+// cases where neither applies.
+void test_minimal() {
+  ProofSpec rec = make_spec(
+      {"n >= 1", "n in NN", "a_1 = 1", "a_(m+1) = 2 a_m + 1"}, "a_n = 2^n - 1");
+  rec.functions = {"a"};
+  rec.forall = {"m"};
+  const std::string open =
+      "Suppose not, and let $n$ be the smallest index with $a_n != 2^n - "
+      "1$.\n";
+  Run ok = spec_run(open +
+                        "Since $a_1 = 1 = 2^1 - 1$, we have $n >= 2$.\n"
+                        "By minimality $a_(n - 1) = 2^(n - 1) - 1$.\n"
+                        "Then $a_n = 2 a_(n - 1) + 1 = 2^n - 1$, a "
+                        "contradiction.\n",
+                    rec);
+  CHECK_EQ(ok.o.verdict, std::string("halmos"));
+  CHECK(ok.has("the goal holds at n = 1, and n is a counterexample"));
+  CHECK(ok.has("by minimality a(n - 1) = 2^(n - 1) - 1, since n - 1 < n"));
+  // Upward is not minimality.
+  Run up = spec_run(open +
+                        "By minimality $a_(n + 1) = 2^(n + 1) - 1$.\n"
+                        "Then $a_n = (a_(n + 1) - 1)/2 = 2^n - 1$, a "
+                        "contradiction.\n",
+                    rec);
+  CHECK(up.o.review);
+  CHECK(!up.has("by minimality"));
+  // A false statement: the goal fails at 1, so "n >= 2" is not shown and
+  // nothing below n is known. Never HALMOS.
+  ProofSpec bad = rec;
+  bad.goal = "a_n = 2^n";
+  Run lie = spec_run(
+      "Suppose not, and let $n$ be the smallest index with $a_n != 2^n$.\n"
+      "So $n >= 2$.\n"
+      "By minimality $a_(n - 1) = 2^(n - 1)$.\n"
+      "Then $a_n = 2 a_(n - 1) + 1 = 2^n + 1$, a contradiction.\n",
+      bad);
+  CHECK(lie.o.verdict != "halmos");
+  CHECK(!lie.has("the goal holds at n = 1"));
+  // The smallest n with some other property: minimality says nothing about
+  // the goal below it.
+  Run other = spec_run(
+      "Suppose not, and let $n$ be the smallest index with $a_n > 5$.\n"
+      "By minimality $a_(n - 1) = 2^(n - 1) - 1$.\n",
+      rec);
+  CHECK(!other.has("by minimality"));
+  // "Smallest counterexample" opens the block with no "suppose".
+  // Here nothing but minimality gives 2^(n - 1) >= n.
+  ProofSpec pow = make_spec({"n >= 1", "n in NN"}, "2^n >= n + 1", true);
+  Run ineq = spec_run(
+      "Let $n$ be the smallest counterexample, so $2^n < n + 1$.\n"
+      "As $2^1 >= 1 + 1$, $n >= 2$.\n"
+      "By minimality $2^(n - 1) >= n$.\n"
+      "So $2^n = 2 * 2^(n - 1) >= 2 n >= n + 1$, a contradiction.\n",
+      pow);
+  CHECK_EQ(ineq.o.verdict, std::string("halmos"));
+  CHECK(ineq.has("by minimality 2^(n - 1) >= n - 1 + 1"));
+  // Without the base value, n - 1 may be 0: not reached.
+  Run nobase = spec_run(
+      "Let $n$ be the smallest counterexample, so $2^n < n + 1$.\n"
+      "By minimality $2^(n - 1) >= n$.\n"
+      "So $2^n = 2 * 2^(n - 1) >= 2 n >= n + 1$, a contradiction.\n",
+      pow);
+  CHECK(nobase.o.verdict != "halmos");
+  CHECK(nobase.o.review);
 }
 
 // Review hints: what each step to review likely is, and what accepting or
@@ -2830,6 +2916,7 @@ void test_check() {
   test_hints();
   test_reader();
   test_romanian();
+  test_minimal();
   test_vieta();
   test_schur();
   test_nt_notation();

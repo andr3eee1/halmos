@@ -1169,8 +1169,52 @@ Romanian (the "Romanian proofs" section: 28 solutions, plus everyday
 phrasings such as labelled cases, a system, a functional equation and the
 AM-GM inequality, 41 in all). Every one gets the
 verdict written there; the comments say why where it is not the obvious
-one, and two known limits are marked: two cases on one line, and a false
-step whose refutation needs a fact the proof never states.
+one, and a known limit is marked: a false step whose refutation needs a
+fact the proof never states (inside a contradiction block the facts
+already conflict, so such a step stays in review rather than risk calling
+a right step wrong).
+
+- **Two cases on one line.** "If $n$ is even, ...; if $n$ is odd, ..."
+  opens a case at each "if" (also "otherwise", "dacă", "altfel", and
+  "and if", "iar dacă", "but if") that follows a ";" or ",". In "If A, B"
+  with no "then" on the line, B is what follows from A, not a second
+  condition.
+
+## 4za. Minimal counterexample
+
+```
+Suppose not, and let $n$ be the smallest index with $a_n != 2^n - 1$.
+Since $a_1 = 1 = 2^1 - 1$, we have $n >= 2$.
+By minimality $a_(n - 1) = 2^(n - 1) - 1$.
+Then $a_n = 2 a_(n - 1) + 1 = 2^n - 1$, a contradiction.
+```
+
+A contradiction block whose line says "smallest", "the least", "minimal"
+or "cel mai mic" with a single name in math (`$n$`) is a minimal
+counterexample on n. "Let $n$ be the smallest counterexample" (also
+"fails", "contraexemplu", ...) opens the block on its own; a line that only
+names n assumes the contrary of the goal, as "Assume the contrary" does.
+
+It counts only when n is an integer, the goal is about n, and the block
+assumes exactly that the goal fails at n. Then, inside the block:
+
+- **By minimality.** For a value e at which a claim on the line shows the
+  goal (`a_(n - 1)`, `2^(n - 1)`), the goal at e becomes a fact when the
+  judge proves e < n, e is an integer, and every condition of the problem
+  on n holds at e (`n - 1 >= 1`). "By minimality $a_(n + 1) = ...$" gets
+  nothing (n + 1 is larger), and neither does n - 1 before n >= 2 is shown.
+- **Base values.** A claim `n >= c` (or `n > c`) holds when the problem
+  gives n >= lo and the goal holds at lo, ..., c - 1, since n is a
+  counterexample: "since $a_1 = 1 = 2^1 - 1$, $n >= 2$".
+
+The step's reason says what was used ("by minimality a(n - 1) = 2^(n - 1)
+- 1, since n - 1 < n"; "the goal holds at n = 1, and n is a
+counterexample"). The block's contradiction then proves the goal, as
+in 4e: it is strong induction, written the other way round. The benchmark
+has a recurrence, an inequality (2^n >= n + 1) and a Romanian version
+correct, and two misuses (no base value; upward) that stay in review. Goals
+that are not one statement about n ("every n >= 2 has a prime divisor")
+cannot be written yet, so that proof stays in review.
 
 ## 5. Problem setup
 

@@ -491,6 +491,17 @@ static const char* const kContraAnnounce[] = {
     "by contradiction", "by way of contradiction", "prin reducere la absurd",
     "prin absurd", nullptr};
 
+// A minimal counterexample: "take the smallest such $n$", "let $n$ be the
+// least ...", "fie $n$ cel mai mic ...". ("Least" alone is "at least".)
+static const char* const kExtremal[] = {
+    "smallest", "the least", "minimal", "cel mai mic", "cea mai mica", nullptr};
+// Words that make such a line a counterexample on its own, with no
+// "suppose not" before it.
+static const char* const kCounterexample[] = {
+    "counterexample", "counter example", "contraexemplu", "fails",
+    "does not hold",  "is false",        "nu are loc",    "nu este adevarata",
+    "este falsa",     "nu se verifica",  nullptr};
+
 static const char* const kAux[] = {"must", "also",        "has",  "have",
                                    "to",   "necessarily", "too",  "trebuie",
                                    "sa",   "si",          nullptr};
@@ -1140,10 +1151,11 @@ struct Parser {
     }
     bool contra_open = false;
     bool named = has_phrase(before_math, kContraOpen);
-    bool opens =
-        named ||
-        (assumes && !math.empty() &&
-         (contra_pending || has_phrase(before_math, kContraOpenWithAssume)));
+    bool extremal = has_phrase(all, kExtremal);
+    bool opens = named || (assumes && !math.empty() &&
+                           (contra_pending ||
+                            has_phrase(before_math, kContraOpenWithAssume) ||
+                            (extremal && has_phrase(all, kCounterexample))));
     if (!math.empty() || named) {
       contra_pending = false;
     } else if (has_phrase(all, kContraAnnounce)) {
@@ -1153,6 +1165,25 @@ struct Parser {
       open_contra(lno);
       contra_open = top() != 0 && g.branches[top()].kind == B_CONTRA &&
                     g.branches[top()].line == lno;
+    }
+    // "Let $n$ be the smallest ...": the block's counterexample is chosen
+    // least; the first math that is a single name is the variable.
+    if (extremal && top() != 0 && g.branches[top()].kind == B_CONTRA &&
+        g.branches[top()].minimal.empty()) {
+      for (auto& m : math) {
+        std::string v = line.substr(m.first, m.second - m.first);
+        size_t b0 = v.find_first_not_of(" \t");
+        size_t e0 = v.find_last_not_of(" \t");
+        v = b0 == std::string::npos ? "" : v.substr(b0, e0 - b0 + 1);
+        bool name = !v.empty() && isalpha((unsigned char)v[0]);
+        for (char c : v) {
+          name = name && (isalnum((unsigned char)c) || c == '_');
+        }
+        if (name) {
+          g.branches[top()].minimal = v;
+          break;
+        }
+      }
     }
 
     // "$x = 2$ or $x = 3$": math joined only by "or"/"sau" in prose is one
@@ -1476,11 +1507,51 @@ struct Parser {
         size_t k = segs[j].prose_idx;
         con = read_connector(pf[k], pw[k], 0);
       }
+      // Two cases on one line: "If $n$ is even, ...; if $n$ is odd, ...".
+      // An "if" (or "otherwise") right after a ";" or "," opens the next
+      // case, as one at the start of a line does.
+      size_t ck = segs[j].prose_idx;
+      bool next_case = false;
+      if (case_line && j > 0 && ck > 0 && !pw[ck].empty()) {
+        // "...; and if", "..., iar dacă", "but if".
+        size_t w0i = 0;
+        const std::string& joiner = pw[ck][0].w;
+        if (pw[ck].size() > 1 &&
+            (joiner == "and" || joiner == "but" || joiner == "while" ||
+             joiner == "iar" || joiner == "dar" || joiner == "si" ||
+             joiner == "insa")) {
+          w0i = 1;
+        }
+        const std::string& w = pw[ck][w0i].w;
+        size_t at = pw[ck][0].b;
+        size_t semi = pf[ck].find(';'), comma = pf[ck].find(',');
+        bool opener = w == "if" || w == "daca" || w == "otherwise" ||
+                      w == "altfel" || w == "else";
+        if (opener && (semi < at || comma < at)) {
+          open_case("", lno);
+          next_case = true;
+        }
+      }
+      // "If A, B" with no "then" on the line: B is what follows, not a
+      // second condition.
+      bool then_later = false;
+      for (size_t q = ck; q < pw.size(); q++) {
+        for (auto& w : pw[q]) {
+          then_later = then_later || in_list(w.w, kDerive);
+        }
+      }
+      // The comma comes after the condition's words ("is even, ").
+      size_t after_words = pw[ck].empty() ? 0 : pw[ck].back().e;
+      bool consequence =
+          case_line && j > 0 && !next_case && prev_role == PR_CASE && ck > 0 &&
+          pf[ck].find(',', after_words) != std::string::npos && !then_later;
       int role;
       if (con.role >= 0) {
         role = con.role;
-      } else if (j == 0 && case_line) {
+      } else if ((j == 0 && case_line) || next_case) {
         role = PR_CASE;
+      } else if (consequence) {
+        role = PR_DERIVE;
       } else if (prev_role == PR_ASSUME || prev_role == PR_CASE) {
         role = prev_role;
       } else {
