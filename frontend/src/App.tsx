@@ -19,6 +19,7 @@ import {
   AdminContestsPage,
   AdminLayout,
   AdminOverviewPage,
+  JudgeStatsPage,
   AdminProblemsPage,
   AdminSubmissionsPage,
   AdminUsersPage,
@@ -224,6 +225,7 @@ export function App() {
               <Route path="contests/:slug" element={<ContestEditPage />} />
               <Route path="submissions" element={<AdminSubmissionsPage />} />
               <Route path="review" element={<ReviewQueuePage />} />
+              <Route path="stats" element={<JudgeStatsPage />} />
               <Route path="review/:id" element={<ReviewDetailPage />} />
               <Route path="plagiarism" element={<PlagiarismPage />} />
               <Route path="users" element={<AdminUsersPage />} />

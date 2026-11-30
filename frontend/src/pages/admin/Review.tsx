@@ -24,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime, VERDICT_LABEL } from "@/format";
 
 import {
+  HINT_RULE,
   Field,
   PageHeader,
   Result,
@@ -101,16 +102,6 @@ const GRADES: { verdict: Verdict; min: number; max: number }[] = [
   { verdict: "domain_error", min: 0, max: 0 },
   { verdict: "plagiarism", min: 0, max: 0 },
 ];
-
-// The judge's names for what a line to review likely is.
-const HINT_RULE: Record<string, string> = {
-  step_too_large: "Step too large",
-  unsupported_assumption: "Assumption the problem does not give",
-  contradiction_not_shown: "Contradiction not shown",
-  incomplete_cases: "Cases that miss values",
-  unverified: "Step the judge cannot check",
-  reader_doubt: "Model reading not confirmed",
-};
 
 const SUGGEST: Record<string, string> = {
   accept: "suggest accepting",

@@ -331,6 +331,24 @@ test("staff review proofs, rejudge and manage roles in the admin panel", async (
   await page.getByRole("button", { name: "Rejudge selected" }).click();
   await expect(page.getByText(/re-queued/)).toBeVisible();
 
+  // Judge statistics: the proofs of this run, by who decided them.
+  await page.goto("/admin/stats");
+  await expect(
+    page.getByRole("heading", { name: "Judge statistics" }),
+  ).toBeVisible();
+  await expect(page.getByText("Decided by the judge").first()).toBeVisible();
+  await expect(
+    page.getByRole("img", {
+      name: "Proofs per day, split by who decided them",
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "All time" }).click();
+  await expect(page.getByRole("button", { name: "All time" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByText("Verdicts of judged proofs")).toBeVisible();
+
   // Roles.
   await page.goto("/admin/users");
   await page.getByLabel("Search users").fill(PLAYER);
@@ -339,7 +357,12 @@ test("staff review proofs, rejudge and manage roles in the admin panel", async (
 
   // The admin panel fits a phone: nothing scrolls sideways.
   await page.setViewportSize({ width: 375, height: 812 });
-  for (const path of ["/admin", "/admin/submissions", "/admin/review"]) {
+  for (const path of [
+    "/admin",
+    "/admin/submissions",
+    "/admin/review",
+    "/admin/stats",
+  ]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     const overflow = await page.evaluate(

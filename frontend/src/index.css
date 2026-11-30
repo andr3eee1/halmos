@@ -30,6 +30,9 @@
   --color-ok: var(--ok);
   --color-bad: var(--bad);
   --color-warn: var(--warn);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);
@@ -90,6 +93,10 @@
   --ok: #15803d;
   --bad: #dc2626;
   --warn: #b45309;
+  /* Chart series (categorical slots 1-3, validated as a set): judge stats. */
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
   --statement: #27272a;
   --selection: #e4e4e7;
   --tier-lemma: #71717a;
@@ -123,6 +130,9 @@
   --ok: #4ade80;
   --bad: #f87171;
   --warn: #fbbf24;
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
   --statement: #e4e4e7;
   --selection: #3f3f46;
   --tier-lemma: #a1a1aa;
