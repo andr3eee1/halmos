@@ -630,7 +630,10 @@ struct Checker {
   // of the set's kind (docs/proof-engine.md, section 4h).
   bool exists_goal = false;
   std::vector<std::string> exist_vars;
-  std::string exist_set;  // "ZZ", "NN", "NN*", "QQ", "RR" or empty (RR)
+  std::string exist_set;  // "ZZ", "NN", "NN*", "QQ", "RR", "PP" or empty (RR)
+  // Numbers the proof describes rather than computes ("let $p$ be the
+  // smallest divisor of $n$ greater than $1$"): name -> what they are.
+  std::map<std::string, std::string> described;
 
   static std::string trim_text(const std::string& s) {
     size_t b = s.find_first_not_of(" \t");
@@ -665,8 +668,8 @@ struct Checker {
       exist_set = trim_text(head.substr(in_at + 4));
       head = head.substr(0, in_at);
       if (exist_set != "ZZ" && exist_set != "NN" && exist_set != "NN*" &&
-          exist_set != "QQ" && exist_set != "RR") {
-        err = "the witnesses' set must be ZZ, NN, NN*, QQ or RR";
+          exist_set != "QQ" && exist_set != "RR" && exist_set != "PP") {
+        err = "the witnesses' set must be ZZ, NN, NN*, QQ, RR or PP";
         return false;
       }
     }
@@ -707,6 +710,22 @@ struct Checker {
           bd = x;
         }
       }
+      if (!bd && exist_set == "PP" && described.count(v)) {
+        // A described witness ("the smallest divisor of n greater than
+        // 1"): it exists, and the proof must show it prime.
+        Fact pf;
+        pf.kind = F_MEM;
+        pf.set = "PP";
+        pf.forms = {Form{var_expr(v), zero}};
+        std::string why_mem;
+        if (prove_mem(0, pf, why_mem) == T_NONE && !stated(0, pf)) {
+          why = v + " (" + described[v] + ") is not shown to be prime";
+          return false;
+        }
+        witnesses +=
+            (witnesses.empty() ? "" : ", ") + v + " (" + described[v] + ")";
+        continue;
+      }
       if (!bd) {
         why = "the proof does not say which " + v + " works";
         return false;
@@ -724,6 +743,13 @@ struct Checker {
         }
       } else if (exist_set == "QQ") {
         ok = rational_expr(s, d, d.root, false);
+      } else if (exist_set == "PP") {
+        Fact pf;
+        pf.kind = F_MEM;
+        pf.set = "PP";
+        pf.forms = {Form{&d, zero}};
+        std::string why_mem;
+        ok = prove_mem(0, pf, why_mem) != T_NONE;
       }
       if (!ok) {
         why = v + " = " + infix(d) + " is not shown to be in " + exist_set;
@@ -1643,6 +1669,21 @@ struct Checker {
         }
       }
     }
+    // A congruence next to its negation, the modulus a variable too ("a | n"
+    // and, by minimality, "a !| n").
+    for (auto* f : s.facts) {
+      if (f->kind != F_CONG) {
+        continue;
+      }
+      for (auto* n : s.facts) {
+        Fact pos;
+        if (n->kind == F_NCONG && (!added || f == added || n == added) &&
+            negate(*n, pos) && same_fact(*f, pos)) {
+          st.contradictory = true;
+          return;
+        }
+      }
+    }
     // Inequalities that cannot hold together ("x > 1" in a case "x < 0").
     if ((!added || added->kind == F_ORD) && order_contradiction(b)) {
       st.contradictory = true;
@@ -2216,6 +2257,12 @@ struct Checker {
     return key;
   }
 
+  // A fact with the proof's definitions put in ("p" for "Take $p = 7$").
+  Fact unfold_fact(const Fact& f,
+                   const std::map<std::string, const Expr*>& defs) {
+    return subst_fact(f, defs, f.line);
+  }
+
   bool goal_stated(int b, const std::vector<Form>& goal) {
     if (vacuous(b)) {
       return true;
@@ -2245,11 +2292,19 @@ struct Checker {
       } else if (f->kind == F_OR && disjunction_covers(raw, *f, goal)) {
         return true;
       } else if (goal_is_cong && f->kind == goal_cong.kind &&
-                 same_congruence(*f, goal_cong)) {
+                 (same_congruence(*f, goal_cong) ||
+                  (!defs.empty() &&
+                   same_congruence(*f, unfold_fact(goal_cong, defs))))) {
         return true;
-      } else if (goal_is_ord && f->kind == F_ORD && same_order(*f, goal_ord)) {
+      } else if (goal_is_ord && f->kind == F_ORD &&
+                 (same_order(*f, goal_ord) ||
+                  (!defs.empty() &&
+                   same_order(*f, unfold_fact(goal_ord, defs))))) {
         return true;
-      } else if (goal_is_fact && same_fact(*f, goal_fact)) {
+      } else if (goal_is_fact &&
+                 (same_fact(*f, goal_fact) ||
+                  (!defs.empty() &&
+                   same_fact(*f, unfold_fact(goal_fact, defs))))) {
         return true;
       }
     }
@@ -5832,6 +5887,15 @@ struct Checker {
   int congruence(int b, const Form& f, const Expr* mod, bool negated,
                  int64_t& m, std::string& why) {
     m = const_int(mod);
+    // A modulus named by a definition ("Take $p = 7$. Then $p | 91$.").
+    if (m == 0 && mod->n[mod->root].k == N_VAR) {
+      for (auto* bd : scope(b).binds) {
+        if (bd->var == mod->n[mod->root].text && const_int(bd->def) != 0) {
+          mod = bd->def;
+          m = const_int(mod);
+        }
+      }
+    }
     if (m == 0) {
       // A modulus that is not a number: the algebra of section 4n.
       why.clear();
@@ -6220,6 +6284,205 @@ struct Checker {
       }
     }
     return false;
+  }
+
+  // ------------------------------------------ described numbers, primes
+  //
+  // docs/proof-engine.md, section 4zb. "Let $p$ be the smallest divisor
+  // of $n$ greater than $1$": p exists when n > 1 (n itself is such a
+  // divisor), p | n and p > 1, and no d with 1 < d < p divides n, a fact
+  // given wherever a claim says something about d | n.
+
+  std::map<std::string, std::string> least_of;  // p -> n, as written
+  std::map<std::string, int> least_branch;      // p -> where it was chosen
+  std::map<std::string, bool> least_ok;         // p -> n > 1 was shown
+
+  // Parses src into facts, keeping the statement alive.
+  std::vector<Fact> facts_from(const std::string& src, int line) {
+    kept_stmts.emplace_back();
+    Statement& st = kept_stmts.back();
+    std::string err;
+    if (!parse_spec(src, "claim", st, err)) {
+      return {};
+    }
+    return facts_of(st, line);
+  }
+
+  bool least_divisor_claim(int b, const ProofClaim& cl, Step& st) {
+    const Statement& sm = cl.stmt;
+    if (sm.kind != S_CHAIN || sm.any.size() != 1 ||
+        sm.any[0].terms.size() != 2) {
+      return false;
+    }
+    const Expr& pe = sm.any[0].terms[0];
+    if (pe.n[pe.root].k != N_VAR) {
+      return false;
+    }
+    std::string p = pe.n[pe.root].text;
+    const std::string& n = cl.least_divisor;
+    if (!least_of.count(p)) {
+      if (allowed.count(p) || params.count(p)) {
+        return false;  // a number already known: nothing to describe
+      }
+      std::vector<Fact> big = facts_from("(" + n + ") > 1", cl.line);
+      std::set<std::string> nv;
+      for (auto& f : big) {
+        for (auto& fm : f.forms) {
+          vars_of(fm, nv);
+        }
+      }
+      bool known = !big.empty();
+      for (auto& v : nv) {
+        known = known && (allowed.count(v) > 0 || params.count(v) > 0);
+      }
+      if (!known) {
+        return false;
+      }
+      allowed.insert(p);
+      ints.insert(p);
+      written[p] = b;
+      least_of[p] = n;
+      least_branch[p] = b;
+      least_ok[p] = prove_fact(b, big[0], cl.line);
+      if (b == 0 && least_ok[p]) {
+        described[p] = "the smallest divisor of " + n + " greater than 1";
+      }
+    }
+    for (auto& f : facts_of(sm, cl.line)) {
+      add_fact(b, f);
+    }
+    if (!least_ok[p]) {
+      st.status = ST_REVIEW;
+      st.reason = "the smallest divisor of " + n +
+                  " greater than 1 exists only if " + n +
+                  " > 1, which is not shown";
+      return true;
+    }
+    st.status = ST_OK;
+    st.tactic = T_KNOWN;
+    st.reason = p + " is the smallest divisor of " + n +
+                " greater than 1; it exists since " + n + " > 1";
+    return true;
+  }
+
+  // "$a | n$" with 1 < a < p, p the smallest divisor of n greater than 1:
+  // by minimality a does not divide n, a fact for the line.
+  void least_divisor_line(size_t first, int line) {
+    if (least_of.empty()) {
+      return;
+    }
+    int b = g.claims[first].branch;
+    for (size_t i = first; i < g.claims.size() && g.claims[i].line == line;
+         i++) {
+      const Statement& sm = g.claims[i].stmt;
+      if (sm.kind != S_CHAIN) {
+        continue;
+      }
+      for (auto& ch : sm.any) {
+        for (size_t k = 0; k + 1 < ch.terms.size(); k++) {
+          if (ch.ops[k] != R_DIV && ch.ops[k] != R_NDIV) {
+            continue;
+          }
+          const Expr& d = ch.terms[k];
+          const Expr& m = ch.terms[k + 1];
+          for (auto& kv : least_of) {
+            const std::string& p = kv.first;
+            if (!least_ok[p] || !encloses(least_branch[p], b)) {
+              continue;
+            }
+            std::vector<Fact> same =
+                facts_from("(" + infix(m) + ") = (" + kv.second + ")", line);
+            if (same.empty() || !prove_fact(b, same[0], line)) {
+              continue;
+            }
+            std::string dt = infix(d);
+            if (dt == p || !integral(b, d, d.root)) {
+              continue;
+            }
+            std::vector<Fact> lo = facts_from("(" + dt + ") > 1", line);
+            std::vector<Fact> hi = facts_from("(" + dt + ") < " + p, line);
+            if (lo.empty() || hi.empty() || !prove_fact(b, lo[0], line) ||
+                !prove_fact(b, hi[0], line)) {
+              continue;
+            }
+            for (auto& f :
+                 facts_from("(" + dt + ") !| (" + kv.second + ")", line)) {
+              add_fact(b, f);
+            }
+            minimal_note[(int)i] = "by the minimality of " + p + ", " + dt +
+                                   " does not divide " + kv.second + " (1 < " +
+                                   dt + " < " + p + ")";
+          }
+        }
+      }
+    }
+  }
+
+  // "Suppose $p$ is not prime. Then $p = a b$": with p >= 2 and p notin
+  // PP, new integers a, b with p = a b and 1 < a, b < p. Each divisibility
+  // p | X known here gives a | X and b | X.
+  bool composite_split(int b, const ProofClaim& cl, Step& st) {
+    const Statement& sm = cl.stmt;
+    if (sm.kind != S_CHAIN || sm.any.size() != 1 ||
+        sm.any[0].terms.size() != 2 || sm.any[0].ops[0] != R_EQ) {
+      return false;
+    }
+    const Expr& v = sm.any[0].terms[0];
+    const Expr& e = sm.any[0].terms[1];
+    const Node& r = e.n[e.root];
+    if (v.n[v.root].k != N_VAR || r.k != N_MUL || r.kids.size() != 2) {
+      return false;
+    }
+    std::string p = v.n[v.root].text;
+    const Node& xa = e.n[r.kids[0]];
+    const Node& xb = e.n[r.kids[1]];
+    if (xa.k != N_VAR || xb.k != N_VAR || xa.text == xb.text ||
+        allowed.count(xa.text) || allowed.count(xb.text) || !ints.count(p)) {
+      return false;
+    }
+    Scope s = scope(b);
+    bool composite = false;
+    for (auto* f : s.facts) {
+      if (f->kind == F_NMEM && f->set == "PP" && canon_of(f->forms[0].l) == p) {
+        composite = true;
+      }
+    }
+    std::vector<Fact> two = facts_from(p + " >= 2", cl.line);
+    if (!composite || two.empty() || !prove_fact(b, two[0], cl.line)) {
+      return false;
+    }
+    std::vector<std::string> divides;  // X with p | X known here
+    for (auto* f : s.facts) {
+      if (f->kind == F_CONG && f->mod && canon_of(f->mod) == p &&
+          canon_of(f->forms[0].r) == "0") {
+        divides.push_back(infix(*f->forms[0].l));
+      }
+    }
+    for (const std::string& x : {xa.text, xb.text}) {
+      ints.insert(x);
+      allowed.insert(x);
+      written[x] = b;
+    }
+    for (auto& f : facts_of(sm, cl.line)) {
+      add_fact(b, f);
+    }
+    for (const std::string& x : {xa.text, xb.text}) {
+      for (auto& src : {x + " > 1", x + " < " + p}) {
+        for (auto& f : facts_from(src, cl.line)) {
+          add_fact(b, f);
+        }
+      }
+      for (auto& d : divides) {
+        for (auto& f : facts_from(x + " | (" + d + ")", cl.line)) {
+          add_fact(b, f);
+        }
+      }
+    }
+    st.status = ST_OK;
+    st.tactic = T_WRITE;
+    st.reason = p + " >= 2 is not prime, so " + p + " = " + xa.text + " " +
+                xb.text + " with 1 < " + xa.text + ", " + xb.text + " < " + p;
+    return true;
   }
 
   // "Let n = 3k + 1": a new integer k is legitimate when the branch proves
@@ -9091,6 +9354,7 @@ struct Checker {
       intro.cont = line;
     }
     minimal_line(first, line);
+    least_divisor_line(first, line);
   }
 
   // ------------------------------------------- minimal counterexample
@@ -11028,6 +11292,30 @@ struct Checker {
       st.reason = "the point where the bound is attained";
       return;
     }
+    // "So $p$ is prime" of a described number (4zb) is a claim to check,
+    // not a declaration: the smallest divisor is prime only by an argument.
+    if (cl.stmt.kind == S_DECL && cl.stmt.set == "PP" &&
+        cl.stmt.vars.size() == 1 && least_of.count(cl.stmt.vars[0])) {
+      Fact pf;
+      pf.kind = F_MEM;
+      pf.set = "PP";
+      pf.forms = {Form{var_expr(cl.stmt.vars[0]), zero}};
+      pf.line = cl.line;
+      std::string why;
+      if (prove_mem(b, pf, why) != T_NONE || stated(b, pf)) {
+        st.status = ST_OK;
+        st.tactic = T_FACT;
+        add_fact(b, pf);
+      } else {
+        st.status = ST_REVIEW;
+        st.reason = "that " + cl.stmt.vars[0] +
+                    " is prime is not shown (the smallest divisor of " +
+                    least_of[cl.stmt.vars[0]] +
+                    " greater than 1 is prime, but the proof must say why)";
+        add_fact(b, pf);
+      }
+      return;
+    }
     if (cl.stmt.kind == S_DECL) {
       declare(b, cl.stmt, cl.line);
       st.status = ST_NOTE;
@@ -11083,6 +11371,13 @@ struct Checker {
       }
     }
     introduce_parameters(cl);
+    if (!cl.least_divisor.empty() && least_divisor_claim(b, cl, st)) {
+      return;
+    }
+    // "p is not prime, so p = a b with 1 < a < p": new integers a, b.
+    if (!uses_known_vars(cl.stmt, bad) && composite_split(b, cl, st)) {
+      return;
+    }
     if (!uses_known_vars(cl.stmt, bad) && cl.charac &&
         charac_claim(b, cl, st)) {
       return;

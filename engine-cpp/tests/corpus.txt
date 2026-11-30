@@ -534,6 +534,64 @@ Cum $a_1 = 1 = 2^1 - 1$, avem $n >= 2$.
 Din minimalitatea lui $n$, $a_(n - 1) = 2^(n - 1) - 1$.
 Atunci $a_n = 2 a_(n - 1) + 1 = 2^n - 1$, contradicție.
 
+
+# ------------------------------------------------- primes that exist
+#
+# "exists p in PP: ...": a named prime witness, or a described one ("the
+# smallest divisor of n greater than 1"), which must be shown prime.
+
+=== pd-least-divisor
+spec: {"hypotheses":["n >= 2","n in NN"],"goal":"exists p in PP: p | n","domain":"integer"}
+expect: halmos
+Let $p$ be the smallest divisor of $n$ greater than $1$.
+Suppose $p$ is not prime.
+Then $p = a b$ with $1 < a < p$.
+So $a | n$, which contradicts the minimality of $p$.
+Hence $p$ is prime and $p | n$.
+
+=== pd-cel-mai-mic-divizor
+spec: {"hypotheses":["n >= 2","n in NN"],"goal":"exists p in PP: p | n","domain":"integer"}
+expect: halmos
+Fie $p$ cel mai mic divizor al lui $n$ mai mare decât $1$.
+Presupunem că $p$ nu este prim.
+Atunci $p = a b$ cu $1 < a < p$.
+Deci $a | n$, ceea ce contrazice minimalitatea lui $p$.
+Prin urmare $p$ este prim și $p | n$.
+
+# That the smallest divisor is prime is the point of the problem: without
+# the argument, a person decides.
+=== pd-least-divisor-no-reason
+spec: {"hypotheses":["n >= 2","n in NN"],"goal":"exists p in PP: p | n","domain":"integer"}
+expect: review
+Let $p$ be the smallest divisor of $n$ greater than $1$.
+Then $p$ is prime and $p | n$.
+
+# Without n > 1 there may be no divisor greater than 1 (n = 1).
+=== pd-least-divisor-n-one
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"exists p in PP: p | n","domain":"integer"}
+expect: review
+Let $p$ be the smallest divisor of $n$ greater than $1$.
+Suppose $p$ is not prime.
+Then $p = a b$ with $1 < a < p$.
+So $a | n$, which contradicts the minimality of $p$.
+Hence $p$ is prime and $p | n$.
+
+=== pd-witness
+spec: {"hypotheses":[],"goal":"exists p in PP: p | 91","domain":"integer"}
+expect: halmos
+Take $p = 7$. Then $p | 91$, since $91 = 7 * 13$.
+
+# 91 divides 91, but 91 is not prime.
+=== pd-witness-not-prime
+spec: {"hypotheses":[],"goal":"exists p in PP: p | 91","domain":"integer"}
+expect: unproven_goal
+Take $p = 91$. Then $p | 91$.
+
+=== pd-witness-wrong
+spec: {"hypotheses":[],"goal":"exists p in PP: p | 91","domain":"integer"}
+expect: wrong_answer
+Take $p = 3$. Then $p | 91$.
+
 # ============================================ worded proofs (issue #35)
 #
 # The ten problems of the issue, each three ways: correct (halmos), a true
@@ -666,9 +724,12 @@ For $n = 1$ the sum is $1 = 1^2$.
 Assume that $sum_(k=1)^m (2 k - 1) = m^2$.
 Adding the next odd number, $sum_(k=1)^(m + 1) (2 k - 1) = m^2 + 2 m = (m + 1)^2$.
 
-# 7. Smallest counterexample: every n >= 2 has a prime divisor.
+# 7. Smallest counterexample: every n >= 2 has a prime divisor. The goal
+# can be written now (exists p in PP: p | n, and the smallest-divisor proof
+# is checked: pd-least-divisor), but this proof argues about "n has no
+# prime divisor", a negated existence the judge does not use yet.
 === w07-minimal-correct
-spec: {"hypotheses":["n >= 2","n in NN"],"goal":"1 = 1"}
+spec: {"hypotheses":["n >= 2","n in NN"],"goal":"exists p in PP: p | n","domain":"integer"}
 expect: review
 Suppose some $n >= 2$ has no prime divisor and take the smallest such $n$.
 Then $n$ is not prime, so $n = a b$ with $1 < a < n$.

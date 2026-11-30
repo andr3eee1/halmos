@@ -46,6 +46,10 @@ struct ProofClaim {
   // "$x = 2$ works": the value satisfies the problem's conditions; checked
   // by putting it in, not deduced.
   bool satisfies = false;
+  // "Let $p$ be the smallest divisor of $n$ greater than $1$": the claims
+  // p | n and p > 1 describe p, which exists when n > 1; least_divisor is
+  // n as written.
+  std::string least_divisor;
   std::string math;  // the math as parsed (ASCII-normalised)
   std::string cite;  // citation hint, e.g. "am-gm"; may be empty
   Statement stmt;
