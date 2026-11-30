@@ -560,8 +560,8 @@ and says which one is missing.
 ## 4h. Existence claims
 
 A goal `exists a, b in ZZ: a^2 + b^2 = 5` (also `NN`, `NN*` for positive
-integers, `QQ`, `RR` or no set for reals; `∃` works too) is proved by naming
-witnesses and showing the property:
+integers, `QQ`, `RR` or no set for reals, `PP` for primes, section 4zb;
+`∃` works too) is proved by naming witnesses and showing the property:
 
     Take $a = 1$ and $b = 2$.
     Then $a^2 + b^2 = 5$.
@@ -1215,6 +1215,58 @@ has a recurrence, an inequality (2^n >= n + 1) and a Romanian version
 correct, and two misuses (no base value; upward) that stay in review. Goals
 that are not one statement about n ("every n >= 2 has a prime divisor")
 cannot be written yet, so that proof stays in review.
+
+## 4zb. Primes that exist
+
+A goal `exists p in PP: p | n` asks for a prime. It is proved in one of two
+ways.
+
+**A named prime.** "Take $p = 7$. Then $p | 91$." The value must be shown
+prime: a number is tested, an expression must be proved prime. With
+p = 91 the property holds but 91 is not prime, so the goal is not reached;
+with p = 3 the property is wrong. A definition's value is put in wherever
+p is a modulus ("$p | 91$" with p = 7 is 7 | 91) and when the goal is
+compared ("$7 | 91$" states the goal for p = 7).
+
+**A described prime.** Some primes cannot be computed, only described:
+
+```
+Let $p$ be the smallest divisor of $n$ greater than $1$.
+Suppose $p$ is not prime.
+Then $p = a b$ with $1 < a < p$.
+So $a | n$, which contradicts the minimality of $p$.
+Hence $p$ is prime and $p | n$.
+```
+
+- **The description.** "Let $p$ be the smallest divisor of $n$ greater
+  than $1$" (also "least divisor", "smallest factor", "cel mai mic divizor
+  al lui") gives p | n and p > 1, and p exists when the judge proves n > 1
+  (n is then such a divisor); otherwise the step goes to review.
+- **Minimality.** A claim about d | n with 1 < d < p shown gets the fact
+  that d does not divide n ("by the minimality of p, a does not divide n").
+- **Not prime.** In a branch where p >= 2 is not prime, "$p = a b$" with new
+  a, b introduces integers with 1 < a, b < p, and each p | X known there
+  gives a | X and b | X.
+- **Prime.** "p is prime" for a described p is a claim, not a
+  declaration: it holds when proved (here by the contradiction) and goes
+  to review otherwise, since the smallest divisor is prime only by an
+  argument.
+- **The witness.** A described p counts as the witness once it is shown
+  prime at the root: `"witnesses": "p (the smallest divisor of n greater
+  than 1)"`.
+
+Two parser changes help such proofs. "Suppose …" (also "assume",
+"presupunem") opens a contradiction block when a later line states the
+contradiction and the supposition says something to refute (a relation or
+a property such as "is not prime", not a bare name). Romanian puts the
+negation first: "$p$ nu este prim" reads `p notin PP`. A congruence next
+to its negation, also modulo a variable, is a contradiction.
+
+The benchmark has both proofs (English and Romanian), the version without
+the primality argument (review), one where n may be 1 (review), and named
+witnesses (7, then 91 and 3). The minimal-counterexample proof that argues
+about "n has no prime divisor" stays in review: a negated existence is not
+a fact the judge uses yet.
 
 ## 5. Problem setup
 

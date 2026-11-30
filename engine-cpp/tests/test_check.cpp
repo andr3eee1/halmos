@@ -814,6 +814,65 @@ void test_minimal() {
   CHECK(nobase.o.review);
 }
 
+// Primes that exist (4zb): prime witnesses, the smallest divisor greater
+// than 1, "p is not prime, so p = a b", and suppositions refuted later.
+void test_prime_goals() {
+  ProofSpec any =
+      make_spec({"n >= 2", "n in NN"}, "exists p in PP: p | n", true);
+  const std::string least =
+      "Let $p$ be the smallest divisor of $n$ greater than $1$.\n";
+  Run ok = spec_run(least +
+                        "Suppose $p$ is not prime.\n"
+                        "Then $p = a b$ with $1 < a < p$.\n"
+                        "So $a | n$, which contradicts the minimality of $p$.\n"
+                        "Hence $p$ is prime and $p | n$.\n",
+                    any);
+  CHECK_EQ(ok.o.verdict, std::string("halmos"));
+  CHECK(ok.has("it exists since n > 1"));
+  CHECK(ok.has("p >= 2 is not prime, so p = a b with 1 < a, b < p"));
+  CHECK(ok.has("by the minimality of p, a does not divide n (1 < a < p)"));
+  CHECK(
+      ok.has("\"witnesses\":\"p (the smallest divisor of n greater than 1)\""));
+  // That it is prime needs the argument.
+  Run bare = spec_run(least + "Then $p$ is prime and $p | n$.\n", any);
+  CHECK(bare.o.review);
+  CHECK(bare.has("that p is prime is not shown"));
+  // No divisor greater than 1 when n may be 1.
+  ProofSpec one = any;
+  one.hypotheses = {"n >= 1", "n in NN"};
+  Run small = spec_run(least + "Then $p | n$.\n", one);
+  CHECK(small.o.review);
+  CHECK(small.has("exists only if n > 1, which is not shown"));
+  // Minimality speaks only of numbers between 1 and p: a | n with a not
+  // shown below p gives nothing.
+  Run far = spec_run(least +
+                         "Suppose $p$ is not prime.\n"
+                         "Then $q | n$, which contradicts the minimality of "
+                         "$p$.\n",
+                     any);
+  CHECK(!far.has("by the minimality"));
+  // A named witness must be prime.
+  ProofSpec n91 = make_spec({}, "exists p in PP: p | 91", true);
+  CHECK_EQ(spec_run("Take $p = 7$. Then $p | 91$.\n", n91).o.verdict,
+           std::string("halmos"));
+  CHECK_EQ(spec_run("Take $p = 13$.\nThen $13 | 91$.\n", n91).o.verdict,
+           std::string("halmos"));
+  Run notprime = spec_run("Take $p = 91$. Then $p | 91$.\n", n91);
+  CHECK(notprime.o.verdict != "halmos");
+  CHECK(notprime.has("is not shown to be in PP"));
+  CHECK_EQ(spec_run("Take $p = 3$. Then $p | 91$.\n", n91).o.verdict,
+           std::string("wrong_answer"));
+  // "Suppose" followed by a contradiction opens a block; a bare name
+  // ("Suppose $N$ is the largest ...") does not.
+  ProofSpec big = make_spec({"N in ZZ", "2 | N"}, "N + 2 > N", true);
+  CHECK_EQ(spec_run("Suppose $N$ is the largest even integer.\n"
+                    "Then $N + 2$ is even and $N + 2 > N$, which contradicts "
+                    "the choice of $N$.\n",
+                    big)
+               .o.verdict,
+           std::string("halmos"));
+}
+
 // Review hints: what each step to review likely is, and what accepting or
 // rejecting those lines would give.
 void test_hints() {
@@ -2917,6 +2976,7 @@ void test_check() {
   test_reader();
   test_romanian();
   test_minimal();
+  test_prime_goals();
   test_vieta();
   test_schur();
   test_nt_notation();

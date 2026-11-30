@@ -495,6 +495,14 @@ static const char* const kContraAnnounce[] = {
 // least ...", "fie $n$ cel mai mic ...". ("Least" alone is "at least".)
 static const char* const kExtremal[] = {
     "smallest", "the least", "minimal", "cel mai mic", "cea mai mica", nullptr};
+// "Let $p$ be the smallest divisor of $n$ greater than $1$" (also "least
+// divisor", "smallest factor", "cel mai mic divizor al lui").
+static const char* const kLeastDivisor[] = {
+    "smallest divisor of",        "least divisor of",
+    "smallest factor of",         "least factor of",
+    "cel mai mic divizor al lui", "cel mai mic divizor al",
+    "cel mai mic divizor",        nullptr};
+
 // Words that make such a line a counterexample on its own, with no
 // "suppose not" before it.
 static const char* const kCounterexample[] = {
@@ -530,6 +538,12 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
                       std::string& post) {
   size_t i = 0;
   bool copula = false;
+  // Romanian puts the negation first: "$p$ nu este prim".
+  bool neg_first = ws.size() >= 2 && ws[0].w == "nu" &&
+                   (in_list(ws[1].w, kCopula) || in_list(ws[1].w, kAux));
+  if (neg_first) {
+    i = 1;
+  }
   while (i < ws.size() &&
          (in_list(ws[i].w, kAux) || in_list(ws[i].w, kCopula))) {
     copula = copula || in_list(ws[i].w, kCopula);
@@ -547,7 +561,7 @@ static bool predicate(const std::vector<Word>& ws, std::string& pre,
     post = " in PP";
     return true;
   }
-  bool neg = false;
+  bool neg = neg_first;
   if (i < ws.size() && (ws[i].w == "not" || ws[i].w == "nu")) {
     neg = true;
     i++;
@@ -770,6 +784,7 @@ struct Parser {
   std::vector<int> open_group;  // per branch: its open case group, or -1
   std::vector<int> ind_stack;   // open induction groups, innermost last
   bool contra_pending = false;  // "We argue by contradiction." just seen
+  int last_close = 0;           // the last line that states a contradiction
 
   Parser(ProofGraph& graph, const ParseOpts* o) : g(graph), opts(o) {
     g = ProofGraph();
@@ -1152,10 +1167,31 @@ struct Parser {
     bool contra_open = false;
     bool named = has_phrase(before_math, kContraOpen);
     bool extremal = has_phrase(all, kExtremal);
+    bool supposes = false;
+    for (auto& w : before_math) {
+      supposes = supposes || w.w == "suppose" || w.w == "assume" ||
+                 w.w == "presupunem" || w.w == "presupun";
+    }
+    bool in_contra = top() != 0 && g.branches[top()].kind == B_CONTRA;
+    // ... and only when it states something to refute: a relation or a
+    // property ("$p$ is not prime"), not a bare name ("Suppose $N$ is the
+    // largest even integer").
+    if (supposes) {
+      bool states = false;
+      for (size_t j = 0; j < math.size(); j++) {
+        std::string pre, post;
+        std::string m =
+            line.substr(math[j].first, math[j].second - math[j].first);
+        states = states || has_rel(m) || m.find("in ") != std::string::npos ||
+                 (j + 1 < pw.size() && predicate(pw[j + 1], pre, post));
+      }
+      supposes = states;
+    }
     bool opens = named || (assumes && !math.empty() &&
                            (contra_pending ||
                             has_phrase(before_math, kContraOpenWithAssume) ||
-                            (extremal && has_phrase(all, kCounterexample))));
+                            (extremal && has_phrase(all, kCounterexample)) ||
+                            (supposes && !in_contra && last_close > lno)));
     if (!math.empty() || named) {
       contra_pending = false;
     } else if (has_phrase(all, kContraAnnounce)) {
@@ -1334,6 +1370,46 @@ struct Parser {
         segs.erase(segs.begin() + (long)j);
       }
       break;
+    }
+
+    // "Let $p$ be the smallest divisor of $n$ greater than $1$": the claims
+    // p | n and p > 1, which describe p (it exists when n > 1).
+    std::string least_of;
+    if (has_phrase(all, kLeastDivisor) && segs.size() >= 2 &&
+        !has_rel(segs[0].n.s) && !has_rel(segs[1].n.s)) {
+      auto trimmed = [](const std::string& s) {
+        size_t b0 = s.find_first_not_of(' ');
+        size_t e0 = s.find_last_not_of(' ');
+        return b0 == std::string::npos ? std::string()
+                                       : s.substr(b0, e0 - b0 + 1);
+      };
+      std::string p = trimmed(segs[0].n.s), n = trimmed(segs[1].n.s);
+      bool name = !p.empty() && isalpha((unsigned char)p[0]);
+      for (char c : p) {
+        name = name && (isalnum((unsigned char)c) || c == '_');
+      }
+      if (name && !n.empty()) {
+        size_t used = 2;
+        if (segs.size() >= 3 && trimmed(segs[2].n.s) == "1") {
+          used = 3;
+        }
+        auto make = [&](const std::string& s, const Norm& at) {
+          Norm o;
+          size_t pos = at.src.empty() ? 0 : at.src[0];
+          for (char c : s) {
+            o.s += c;
+            o.src.push_back(pos);
+          }
+          o.end = at.end;
+          return o;
+        };
+        Norm dv = make(p + " | (" + n + ")", segs[0].n);
+        Norm gt = make(p + " > 1", segs[1].n);
+        segs[0].n = dv;
+        segs[1].n = gt;
+        segs.erase(segs.begin() + 2, segs.begin() + (long)used);
+        least_of = n;
+      }
     }
 
     // Remainders in words: "$n^2$ leaves remainder $1$ when divided by $8$",
@@ -1589,6 +1665,7 @@ struct Parser {
       g.claims[k].euclid = euclid;
       g.claims[k].marker = ind_marker;
       g.claims[k].pigeon = pigeon;
+      g.claims[k].least_divisor = least_of;
       g.claims[k].charac = charac;
     }
 
@@ -1615,6 +1692,24 @@ struct Parser {
             "the proof is longer than " + std::to_string(PROOF_MAX_BYTES) +
                 " bytes");
       return;
+    }
+    // "Suppose $p$ is not prime. ... a contradiction.": a supposition with
+    // a contradiction stated after it is a proof by contradiction.
+    {
+      int no = 0;
+      size_t p = 0;
+      while (p <= text.size()) {
+        size_t q = text.find('\n', p);
+        if (q == std::string::npos) {
+          q = text.size();
+        }
+        no++;
+        std::vector<Word> ws = words_of(fold_prose(text.substr(p, q - p)));
+        if (has_phrase(ws, kContraClose)) {
+          last_close = no;
+        }
+        p = q + 1;
+      }
     }
     int lno = 0;
     size_t b = 0;
