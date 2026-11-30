@@ -495,8 +495,8 @@ static const char* const kAux[] = {"must", "also",        "has",  "have",
                                    "to",   "necessarily", "too",  "trebuie",
                                    "sa",   "si",          nullptr};
 
-static const char* const kCopula[] = {"is", "are",  "be",  "este",
-                                      "e",  "sunt", "fie", nullptr};
+static const char* const kCopula[] = {"is",   "are", "be",    "este",  "e",
+                                      "sunt", "fie", "being", "fiind", nullptr};
 
 static const char* const kEuclid[] = {"euclid",
                                       "is prime",
@@ -611,9 +611,46 @@ static const char* const kNoSolution[] = {
 
 // The pigeonhole principle, and the words that name its boxes ("$n$
 // possible remainders", "$k$ colors").
-static const char* const kPigeonhole[] = {
-    "pigeonhole",        "pigeon hole",           "dirichlet",
-    "principiul cutiei", "principiul sertarelor", nullptr};
+static const char* const kPigeonhole[] = {"pigeonhole",
+                                          "pigeon hole",
+                                          "dirichlet",
+                                          "principiul cutiei",
+                                          "principiului cutiei",
+                                          "principiul sertarelor",
+                                          "principiului sertarelor",
+                                          nullptr};
+
+// Remainders in words: the words that name one, those that may stand
+// between "the remainder of $n$ modulo $8$" and its values, and those just
+// before a divisor ("when divided by $8$", "la împărțirea cu $8$").
+static const char* const kRemainder[] = {
+    "remainder", "remainders", "residue", "residues",  "rest",
+    "restul",    "restului",   "resturi", "resturile", nullptr};
+static const char* const kRemainderCopula[] = {
+    "is",    "are",  "este", "e",      "sunt",   "can",  "be",   "poate",
+    "fi",    "only", "doar", "either", "one",    "of",   "unul", "dintre",
+    "equal", "to",   "egal", "cu",     "always", nullptr};
+
+static const char* const kOfWords[] = {"of", "lui", "al",   "ale",
+                                       "a",  "din", nullptr};
+
+static bool divisor_words(const std::vector<Word>& ws) {
+  size_t n = ws.size();
+  if (n == 0) {
+    return false;
+  }
+  const std::string& a = ws[n - 1].w;
+  if (a == "modulo" || a == "mod") {
+    return true;
+  }
+  if (n < 2) {
+    return false;
+  }
+  const std::string& b = ws[n - 2].w;
+  return (a == "by" && (b == "divided" || b == "division")) ||
+         ((a == "cu" || a == "la" || a == "prin") && b.rfind("impart", 0) == 0);
+}
+
 static const char* const kPigeonBox[] = {
     "box",        "boxes",   "hole",       "holes",  "pigeonholes", "remainder",
     "remainders", "residue", "residues",   "class",  "classes",     "color",
@@ -830,6 +867,17 @@ struct Parser {
 
   void close_cases(int line) {
     if (top() == 0 || g.branches[top()].kind != B_CASE) {
+      // "$n equiv 1, 3, 5, 7 (mod 8)$. In each case ...": the cases are
+      // those of an earlier claim (a list of residues, a disjunction), not
+      // a block; the phrase opens nothing to close, and the claim after it
+      // is checked like any other.
+      for (const ProofClaim& c : g.claims) {
+        if (c.line < line && ((c.math.find("equiv") != std::string::npos &&
+                               c.math.find(',') != std::string::npos) ||
+                              c.math.find(" or ") != std::string::npos)) {
+          return;
+        }
+      }
       error(line, 1, "nothing to close: no case is open");
       return;
     }
@@ -1257,6 +1305,95 @@ struct Parser {
       break;
     }
 
+    // Remainders in words: "$n^2$ leaves remainder $1$ when divided by $8$",
+    // "$n^2$ dă restul $1$ la împărțirea cu $8$", "the remainder of $n$
+    // modulo $8$ is $1$, $3$, $5$ or $7$", "restul împărțirii lui $n$ la $8$
+    // este $1$, $3$, $5$ sau $7$". The math becomes A equiv r1, r2 (mod M).
+    for (size_t j = 0; j < segs.size(); j++) {
+      auto next = [&](size_t k) {  // segs k and k + 1 are neighbours
+        return k + 1 < segs.size() &&
+               segs[k + 1].prose_idx == segs[k].prose_idx + 1;
+      };
+      auto between = [&](size_t k) -> const std::vector<Word>& {
+        return pw[segs[k + 1].prose_idx];  // prose before seg k + 1
+      };
+      // A list of residues from seg k: "$1$, $3$, $5$ or $7$".
+      auto residues = [&](size_t k, std::string& out) {
+        size_t e = k;
+        while (true) {
+          const std::string& s = segs[e].n.s;
+          if (s.find_first_not_of("0123456789- ") != std::string::npos ||
+              s.find_first_of("0123456789") == std::string::npos) {
+            return k;  // not a number: no list
+          }
+          out += (e > k ? ", " : "") + s;
+          if (!next(e)) {
+            return e + 1;
+          }
+          const std::vector<Word>& sep = between(e);
+          bool list = sep.empty() || (sep.size() == 1 &&
+                                      (sep[0].w == "or" || sep[0].w == "sau" ||
+                                       sep[0].w == "and" || sep[0].w == "si"));
+          if (!list) {
+            return e + 1;
+          }
+          e++;
+        }
+      };
+      if (has_rel(segs[j].n.s) || !next(j)) {
+        continue;
+      }
+      std::string a = segs[j].n.s, r, m;
+      size_t last = 0;  // one past the last seg used
+      const std::vector<Word>& before = pw[segs[j].prose_idx];
+      const std::vector<Word>& mid = between(j);
+      // "the square of $n$ leaves ...", "pătratul lui $n$ dă ...": the
+      // remainder is that of a word before the math, not of the math.
+      bool object = !before.empty() && in_list(before.back().w, kOfWords);
+      if (!object && has_phrase(mid, kRemainder) &&
+          (in_list(mid.back().w, kRemainder) || mid.back().w == "of")) {
+        // A, remainder r..., divided by M.
+        size_t e = residues(j + 1, r);
+        if (e > j + 1 && e < segs.size() &&
+            segs[e].prose_idx == segs[e - 1].prose_idx + 1 &&
+            divisor_words(pw[segs[e].prose_idx]) && !has_rel(segs[e].n.s)) {
+          m = segs[e].n.s;
+          last = e + 1;
+        }
+      } else if (has_phrase(before, kRemainder) && !before.empty() &&
+                 (before.back().w == "of" || before.back().w == "lui") &&
+                 !has_rel(segs[j + 1].n.s) && next(j + 1)) {
+        // The remainder of A divided by M is r....
+        bool division = false;
+        for (auto& w : before) {
+          division = division || w.w.rfind("impart", 0) == 0;
+        }
+        bool by = divisor_words(mid) ||
+                  (division && mid.size() == 1 && mid[0].w == "la");
+        bool copula = !between(j + 1).empty();
+        for (auto& w : between(j + 1)) {
+          copula = copula && in_list(w.w, kRemainderCopula);
+        }
+        size_t e = by && copula ? residues(j + 2, r) : j + 2;
+        if (e > j + 2) {
+          m = segs[j + 1].n.s;
+          last = e;
+        }
+      }
+      if (last == 0) {
+        continue;
+      }
+      Norm out;
+      size_t at = segs[j].n.src.empty() ? 0 : segs[j].n.src[0];
+      for (char c : "(" + a + ") equiv " + r + " (mod " + m + ")") {
+        out.s += c;
+        out.src.push_back(at);
+      }
+      out.end = segs[last - 1].n.end;
+      segs[j].n = out;
+      segs.erase(segs.begin() + (long)j + 1, segs.begin() + (long)last);
+    }
+
     // "By the pigeonhole principle, $n + 1$ numbers have $n$ possible
     // remainders, so two of them share one": the math becomes N > k (m - 1).
     std::string pigeon;
@@ -1270,9 +1407,9 @@ struct Parser {
         const std::vector<Word>* after =
             sg.prose_idx + 1 < pw.size() ? &pw[sg.prose_idx + 1] : nullptr;
         size_t nb = before.size();
-        // "remainders modulo $4$": a modulus, not a count.
-        if (ok && nb > 0 &&
-            (before[nb - 1].w == "modulo" || before[nb - 1].w == "mod")) {
+        // "remainders modulo $4$", "la împărțirea cu $4$": a modulus, not a
+        // count.
+        if (ok && divisor_words(before)) {
           continue;
         }
         bool at_least = nb > 0 && ((before[nb - 1].w == "least") ||

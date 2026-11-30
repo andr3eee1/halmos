@@ -642,3 +642,265 @@ spec: {"hypotheses":["N in ZZ","2 | N"],"goal":"N + 2 > N","domain":"integer"}
 expect: halmos
 Suppose $N$ is the largest even integer.
 Then $N + 2$ is even and $N + 2 > N$, which contradicts the choice of $N$.
+
+# ============================================ Romanian proofs (issue #35)
+#
+# The worded problems again, written as a Romanian student would: with
+# or without diacritics, the usual connectors ("deci", "rezultă", "avem")
+# and phrasings ("restul împărțirii la", "fără a restrânge generalitatea").
+
+# ---------------------------------------------------------- romanian
+
+=== ro01-cazuri-corect
+spec: {"hypotheses":["n in ZZ"],"goal":"2 | n (n + 1)","domain":"integer"}
+expect: halmos
+Dacă $n$ este par, atunci $n = 2 k$ și $n (n + 1) = 2 k (n + 1)$, care este par.
+Altfel $n$ este impar, deci $n + 1$ este par și $n (n + 1)$ este par.
+În ambele cazuri $2 | n (n + 1)$.
+
+=== ro01-cazuri-un-caz
+spec: {"hypotheses":["n in ZZ"],"goal":"2 | n (n + 1)","domain":"integer"}
+expect: unproven_goal
+Dacă $n$ este par, atunci $n = 2 k$ și $n (n + 1) = 2 k (n + 1)$, care este par.
+Deci $2 | n (n + 1)$.
+
+=== ro01-cazuri-gresit
+spec: {"hypotheses":["n in ZZ"],"goal":"2 | n (n + 1)","domain":"integer"}
+expect: wrong_answer
+Dacă $n$ este impar, atunci și $n + 1$ este impar, deci $n (n + 1)$ este impar.
+
+=== ro02-irational-corect
+spec: {"hypotheses":[],"goal":"sqrt(2) notin QQ"}
+expect: partial
+Presupunem prin absurd că $sqrt(2) = a/b$, unde $a$ și $b$ sunt numere întregi prime între ele și $b > 0$.
+Atunci $a^2 = 2 b^2$, deci $a^2$ este par, de unde $a$ este par.
+Scriem $a = 2 c$. Atunci $2 b^2 = 4 c^2$, deci $b^2 = 2 c^2$ este par, și $b$ este par.
+Deci $a$ și $b$ sunt ambele pare, ceea ce contrazice faptul că sunt prime între ele.
+Prin urmare $sqrt(2)$ este irațional.
+
+=== ro02-irational-lacuna
+spec: {"hypotheses":[],"goal":"sqrt(2) notin QQ"}
+expect: review
+Presupunem prin absurd că $sqrt(2) = a/b$, unde $a$ și $b$ sunt numere întregi prime între ele și $b > 0$.
+Evident $a$ este par.
+Scriem $a = 2 c$. Atunci $2 b^2 = 4 c^2$, deci $b^2 = 2 c^2$ este par, și $b$ este par.
+Deci $a$ și $b$ sunt ambele pare, ceea ce contrazice faptul că sunt prime între ele.
+Prin urmare $sqrt(2)$ este irațional.
+
+=== ro03-cutie-corect
+spec: {"hypotheses":[],"goal":"5 > 4"}
+expect: halmos
+Există doar $4$ resturi posibile la împărțirea cu $4$ și avem $5$ numere, deci conform principiului cutiei două dintre ele dau același rest.
+
+=== ro03-cutie-lacuna
+spec: {"hypotheses":[],"goal":"5 > 4"}
+expect: unproven_goal
+Două dintre cele $5$ numere dau același rest la împărțirea cu $4$.
+
+=== ro03-cutie-gresit
+spec: {"hypotheses":[],"goal":"5 > 4"}
+expect: wrong_answer
+Există $4$ resturi posibile la împărțirea cu $4$ și avem $4$ numere, deci conform principiului cutiei două dintre ele dau același rest.
+
+=== ro04-generalitate-corect
+spec: {"hypotheses":[],"goal":"max(a, b) >= (a + b)/2"}
+expect: halmos
+Fără a restrânge generalitatea, $a >= b$, deci $max(a, b) = a$.
+Atunci $a - (a + b)/2 = (a - b)/2 >= 0$, deci $max(a, b) >= (a + b)/2$.
+
+=== ro04-generalitate-gresit
+spec: {"hypotheses":[],"goal":"max(a, b) >= (a + b)/2"}
+expect: wrong_answer
+Fara a restrange generalitatea, $a >= b$, deci $max(a, b) = b$.
+
+=== ro05-ecuatie-corect
+spec: {"find":["x"],"hypotheses":["x^2 - 5 x + 6 = 0"]}
+expect: halmos
+Ecuația se scrie $(x - 2)(x - 3) = 0$, deci $x = 2$ sau $x = 3$, și ambele valori verifică ecuația.
+
+=== ro05-ecuatie-verificare
+spec: {"find":["x"],"hypotheses":["x^2 - 5 x + 6 = 0"]}
+expect: halmos
+Verificăm că $x = 2$ și $x = 3$ sunt soluții, deci soluțiile sunt $x = 2$ sau $x = 3$.
+
+=== ro05-ecuatie-gresit
+spec: {"find":["x"],"hypotheses":["x^2 - 5 x + 6 = 0"]}
+expect: wrong_answer
+Ecuatia se scrie $(x - 1)(x - 6) = 0$, deci $x = 1$ sau $x = 6$.
+
+=== ro06-inductie-corect
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n (2 k - 1) = n^2"}
+expect: halmos
+Demonstrăm prin inducție după $n$.
+Pentru $n = 1$ suma este $1 = 1^2$.
+Presupunem că $sum_(k=1)^m (2 k - 1) = m^2$.
+Adunând următorul număr impar, $sum_(k=1)^(m + 1) (2 k - 1) = m^2 + 2 m + 1 = (m + 1)^2$, ceea ce încheie inducția.
+
+=== ro06-inductie-fara-baza
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n (2 k - 1) = n^2"}
+expect: partial
+Demonstrăm prin inducție după $n$.
+Presupunem că $sum_(k=1)^m (2 k - 1) = m^2$.
+Adunând următorul număr impar, $sum_(k=1)^(m + 1) (2 k - 1) = m^2 + 2 m + 1 = (m + 1)^2$, ceea ce încheie inducția.
+
+=== ro06-inductie-gresit
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n (2 k - 1) = n^2"}
+expect: wrong_answer
+Demonstrăm prin inducție după $n$.
+Pentru $n = 1$ suma este $1 = 1^2$.
+Presupunem că $sum_(k=1)^m (2 k - 1) = m^2$.
+Adunând următorul număr impar, $sum_(k=1)^(m + 1) (2 k - 1) = m^2 + 2 m = (m + 1)^2$.
+
+=== ro08-fermat-corect
+spec: {"hypotheses":["p in PP","a in ZZ","p !| a"],"goal":"p | a^(p - 1) - 1","domain":"integer"}
+expect: halmos
+Cum $p$ este prim și $p$ nu divide $a$, din mica teoremă a lui Fermat avem $a^(p - 1) equiv 1 (mod p)$.
+Deci $p | a^(p - 1) - 1$.
+
+=== ro08-fermat-gresit
+spec: {"hypotheses":["p in PP","a in ZZ"],"goal":"p | a^(p - 1) - 1","domain":"integer"}
+expect: wrong_answer
+Cum $p$ este prim, din mica teoremă a lui Fermat avem $a^(p - 1) equiv 1 (mod p)$.
+Deci $p | a^(p - 1) - 1$.
+
+=== ro09-inegalitate-corect
+spec: {"hypotheses":["a > 0","b > 0"],"goal":"a/b + b/a >= 2"}
+expect: halmos
+Aducând la același numitor, $a/b + b/a - 2 = (a^2 + b^2 - 2 a b)/(a b) = (a - b)^2/(a b)$.
+Numărătorul este un pătrat și numitorul este pozitiv, deci $(a - b)^2/(a b) >= 0$.
+Rezultă $a/b + b/a >= 2$.
+
+=== ro09-inegalitate-gresit
+spec: {"hypotheses":["a > 0","b > 0"],"goal":"a/b + b/a >= 2"}
+expect: partial
+Aducand la acelasi numitor, $a/b + b/a - 2 = (a - b)^2/(a b) >= 0$.
+Rezulta $a/b + b/a >= 3$.
+
+=== ro10-absurd-corect
+spec: {"hypotheses":["N in ZZ","2 | N"],"goal":"N + 2 > N","domain":"integer"}
+expect: halmos
+Presupunem că $N$ este cel mai mare număr întreg par.
+Atunci $N + 2$ este par și $N + 2 > N$, ceea ce contrazice alegerea lui $N$.
+
+# Everyday phrasings.
+
+=== ro-patrate-impare
+spec: {"hypotheses":["n in ZZ","2 !| n"],"goal":"n^2 equiv 1 (mod 8)","domain":"integer"}
+expect: halmos
+Cum $n$ este impar, scriem $n = 2 k + 1$.
+Atunci $n^2 = 4 k^2 + 4 k + 1 = 4 k (k + 1) + 1$.
+Dar $k (k + 1)$ este par, deci $8 | 4 k (k + 1)$ și $n^2 equiv 1 (mod 8)$.
+
+=== ro-patrate-resturi
+spec: {"hypotheses":["n in ZZ","2 !| n"],"goal":"n^2 equiv 1 (mod 8)","domain":"integer"}
+expect: halmos
+Numărul $n$ fiind impar, restul împărțirii lui $n$ la $8$ este $1$, $3$, $5$ sau $7$.
+În fiecare caz $n^2$ dă restul $1$ la împărțirea cu $8$.
+
+=== ro-sophie-germain
+spec: {"hypotheses":[],"goal":"a^4 + 4 b^4 = (a^2 + 2 a b + 2 b^2)(a^2 - 2 a b + 2 b^2)"}
+expect: halmos
+Avem $a^4 + 4 b^4 = (a^2 + 2 b^2)^2 - 4 a^2 b^2$.
+Aceasta este o diferență de pătrate: $(a^2 + 2 b^2)^2 - (2 a b)^2 = (a^2 + 2 a b + 2 b^2)(a^2 - 2 a b + 2 b^2)$.
+
+=== ro-reciproc
+spec: {"hypotheses":["x + 1/x = 3","x != 0"],"goal":"x^2 + 1/x^2 = 7"}
+expect: halmos
+Ridicând la pătrat, $(x + 1/x)^2 = 9$.
+Deci $x^2 + 2 + 1/x^2 = 9$, de unde $x^2 + 1/x^2 = 7$.
+
+=== ro-minim
+spec: {"minimize":"x^2 - 6 x + 10","hypotheses":[]}
+expect: halmos
+Avem $x^2 - 6 x + 10 = (x - 3)^2 + 1 >= 1$.
+Egalitatea are loc pentru $x = 3$, deci minimul este $1$.
+
+=== ro-minim-gresit
+spec: {"minimize":"x^2 - 6 x + 10","hypotheses":[]}
+expect: wrong_answer
+Avem $x^2 - 6 x + 10 = (x - 3)^2 + 2 >= 2$.
+Egalitatea are loc pentru $x = 3$, deci minimul este $2$.
+
+=== ro-radacina-pierduta
+spec: {"hypotheses":["x^2 = 4"],"goal":"x = 2"}
+expect: wrong_answer
+Extrăgând radical, $x = 2$.
+
+=== ro-cazuri-etichete
+spec: {"hypotheses":["n in ZZ"],"goal":"n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)","domain":"integer"}
+expect: halmos
+Cazul 1: $n$ este par. Atunci $n^2 equiv 0 (mod 4)$.
+Cazul 2: $n$ este impar. Atunci $n^2 equiv 1 (mod 4)$.
+Prin urmare $n^2 equiv 0 (mod 4)$ sau $n^2 equiv 1 (mod 4)$.
+
+=== ro-cazuri-etichete-gresit
+spec: {"hypotheses":["n in ZZ"],"goal":"n^2 equiv 0 (mod 4) or n^2 equiv 1 (mod 4)","domain":"integer"}
+expect: wrong_answer
+Cazul 1: $n$ este par. Atunci $n^2 equiv 0 (mod 4)$.
+Cazul 2: $n$ este impar. Atunci $n^2 equiv 3 (mod 4)$.
+Prin urmare $n^2 equiv 0 (mod 4)$ sau $n^2 equiv 1 (mod 4)$.
+
+=== ro-sistem
+spec: {"find":["x","y"],"hypotheses":["x + y = 5","x - y = 1"]}
+expect: halmos
+Adunând cele două ecuații obținem $2 x = 6$, de unde $x = 3$.
+Înlocuind în prima ecuație, $y = 5 - x = 2$.
+Așadar $x = 3$ și $y = 2$.
+
+=== ro-produs-consecutive
+spec: {"hypotheses":["n in ZZ"],"goal":"6 | n^3 - n","domain":"integer"}
+expect: halmos
+Observăm că $n^3 - n = (n - 1) n (n + 1)$, un produs de trei numere întregi consecutive.
+Prin urmare $6 | n^3 - n$.
+
+=== ro-inductie-gauss
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n k = n (n + 1)/2"}
+expect: halmos
+Demonstrăm $sum_(k=1)^n k = n (n + 1)/2$ prin inducție matematică.
+Etapa de verificare: pentru $n = 1$ ambii membri sunt egali cu $1$.
+Etapa de demonstrație: presupunem că $sum_(k=1)^m k = m (m + 1)/2$.
+Atunci $sum_(k=1)^(m + 1) k = m (m + 1)/2 + (m + 1) = (m + 1)(m + 2)/2$.
+
+=== ro-cauchy
+spec: {"hypotheses":["f(x + y) = f(x) + f(y)"],"goal":"f(0) = 0","functions":["f"],"forall":["x","y"]}
+expect: halmos
+Luând $x = y = 0$ obținem $f(0) = 2 f(0)$, deci $f(0) = 0$.
+
+=== ro-mediilor
+spec: {"hypotheses":["a > 0","b > 0"],"goal":"a/b + b/a >= 2"}
+expect: halmos
+Din inegalitatea mediilor, $a/b + b/a >= 2 sqrt(a/b * b/a) = 2$.
+
+=== ro-telescopare
+spec: {"hypotheses":["n >= 1","n in NN"],"goal":"sum_(k=1)^n 1/(k (k + 1)) = 1 - 1/(n + 1)"}
+expect: halmos
+Cum $1/(k (k + 1)) = 1/k - 1/(k + 1)$, suma este telescopică: $sum_(k=1)^n 1/(k (k + 1)) = 1 - 1/(n + 1)$.
+
+=== ro-fara-solutii
+spec: {"hypotheses":["x in ZZ","y in ZZ"],"goal":"x^2 - 3 y^2 != 2","domain":"integer"}
+expect: halmos
+Modulo $3$, $x^2 equiv 2$ nu are soluții, deci $x^2 - 3 y^2 != 2$.
+
+=== ro-resturi-un-rest-lipsa
+spec: {"hypotheses":["n in ZZ","2 !| n"],"goal":"n^2 equiv 1 (mod 8)","domain":"integer"}
+expect: partial
+Cum $n$ este impar, restul împărțirii lui $n$ la $8$ este $1$, $5$ sau $7$.
+În fiecare caz $n^2$ dă restul $1$ la împărțirea cu $8$.
+
+=== ro-resturi-gresit
+spec: {"hypotheses":["n in ZZ","2 !| n"],"goal":"n^2 equiv 1 (mod 8)","domain":"integer"}
+expect: wrong_answer
+Cum $n$ este impar, $n^2$ dă restul $3$ la împărțirea cu $8$.
+
+# The same remainder rules in English.
+
+=== en-remainder-words
+spec: {"hypotheses":["n in ZZ","2 !| n"],"goal":"n^2 equiv 1 (mod 8)","domain":"integer"}
+expect: halmos
+Since $n$ is odd, the remainder of $n$ modulo $8$ is $1$, $3$, $5$ or $7$.
+In each case $n^2$ leaves remainder $1$ when divided by $8$.
+
+=== en-remainder-wrong
+spec: {"hypotheses":["n in ZZ","2 !| n"],"goal":"n^2 equiv 1 (mod 8)","domain":"integer"}
+expect: wrong_answer
+Since $n$ is odd, $n^2$ leaves a remainder of $3$ when divided by $8$.

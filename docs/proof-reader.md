@@ -132,6 +132,13 @@ From a probe of typical sentences:
 | Thus $a$ and $b$ have no common divisor greater than $1$. | `gcd(a, b) = 1` |
 | So $n^2 + n$ is always even. | `2 \| n^2 + n` |
 
+**Romanian.** The prompt has Romanian examples ("Fie $p$ un număr prim mai
+mare decât $3$", "Deci $n^2$ dă restul $1$ la împărțirea cu $4$") and a
+short glossary (par, impar, prim, divizibil cu, restul, cel puțin, deci,
+fie, ...). The faithfulness guard knows the Romanian words for each kind of
+relation too ("rest", "împărțirea" for a congruence; "nu", "fără" for a
+negation; "mai mare", "cel puțin", "pozitiv" for an order; "prim").
+
 Misses, all caught by the checker: a Romanian "se divide cu" read the wrong
 way round (`a^(p-1) - 1 | p`), "strictly between $0$ and $1$" as
 `x in (0, 1)`, which does not parse, and a perfect square as invented
