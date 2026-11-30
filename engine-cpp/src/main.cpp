@@ -61,6 +61,8 @@ static const char* ENGINE_VERSION = "halmosd/" HALMOS_VERSION;
 struct Cfg {
   std::string db_url, redis_url;
   std::string judge_q, judge_proc, rating_q, rating_proc, events;
+  // "Try the judge" (problem editor): trial jobs in, replies out.
+  std::string trial_q, trial_proc, trial_reply;
   int workers, trials, plag_min_nodes, plag_window;
   double plag_sim;
   RatingCfg rating;
@@ -117,6 +119,9 @@ static Cfg load_cfg() {
   c.redis_url = env_s("REDIS_URL", "redis://127.0.0.1:6379/0");
   c.judge_q = env_s("JUDGE_QUEUE_KEY", "halmos:judge:queue");
   c.judge_proc = c.judge_q + ":processing";
+  c.trial_q = env_s("TRIAL_QUEUE_KEY", "halmos:judge:trial");
+  c.trial_proc = c.trial_q + ":processing";
+  c.trial_reply = c.trial_q + ":reply:";
   c.rating_q = env_s("RATING_QUEUE_KEY", "halmos:rating:queue");
   c.rating_proc = c.rating_q + ":processing";
   c.events = env_s("EVENTS_CHANNEL", "halmos:events");
@@ -353,6 +358,107 @@ static void queue_loop(const Cfg& c, const std::string& q,
   rq_close(rq);
 }
 
+// "Try the judge": a proof checked as a submission to the problem would
+// be, from what the setter has in the editor, and nothing stored. The job
+// is JSON: {"id", "proof_spec" (object or null: read the statement),
+// "statement", "scoring", "max_step", "milestones", "text"}; the reply,
+// {"review", "verdict", "score", "report"}, goes to trial_reply + id for a
+// minute.
+static void trial_job(Rq& rq, const Cfg& c, const std::string& item) {
+  JVal v;
+  std::string err;
+  if (item.size() > 200000 || !json_parse(item, v, err) || v.t != J_OBJ) {
+    logj("warn", "trial: dropping malformed job");
+    return;
+  }
+  const JVal* id = json_get(v, "id");
+  if (!id || id->t != J_STR || id->s.empty() || id->s.size() > 64) {
+    logj("warn", "trial: job without an id");
+    return;
+  }
+  for (char ch : id->s) {
+    if (!isalnum((unsigned char)ch) && ch != '-') {
+      logj("warn", "trial: bad id");
+      return;
+    }
+  }
+  JudgeIn in;
+  in.kind = SUB_PROOF;
+  in.params_json = "{}";
+  const JVal* spec = json_get(v, "proof_spec");
+  if (spec && spec->t == J_OBJ) {
+    in.proof_spec_json = json_dump(*spec);
+  }
+  const JVal* st = json_get(v, "statement");
+  in.statement = st && st->t == J_STR ? st->s : "";
+  const JVal* sc = json_get(v, "scoring");
+  in.proof_strict = sc && sc->t == J_STR && sc->s == "strict";
+  const JVal* ms = json_get(v, "max_step");
+  int64_t msv;
+  if (ms && json_int(*ms, msv) && msv >= 0 && msv <= 1000) {
+    in.proof_max_step = (int)msv;
+  }
+  if (const JVal* arr = json_get(v, "milestones")) {
+    for (auto& m : arr->arr) {
+      const JVal* o = json_get(m, "ordinal");
+      const JVal* r = json_get(m, "relation");
+      const JVal* p = json_get(m, "points");
+      int64_t ov, pv;
+      if (o && r && p && r->t == J_STR && json_int(*o, ov) &&
+          json_int(*p, pv)) {
+        in.milestones.push_back({(int)ov, r->s, (int)pv});
+      }
+    }
+  }
+  const JVal* text = json_get(v, "text");
+  in.payload = text && text->t == J_STR ? text->s : "";
+  in.sample_seed = 0x68616c6d6f73ULL;
+  if (!c.reader.url.empty()) {
+    ReaderCfg rc = c.reader;
+    in.reader = [rc](const std::string& s, int variant) {
+      return reader_translate(rc, s, variant);
+    };
+  }
+  JudgeOut o = judge_run(in);
+  std::string reply =
+      std::string("{\"review\":") + (o.review ? "true" : "false") +
+      ",\"verdict\":" + (o.review ? "null" : json_quote(o.verdict)) +
+      ",\"score\":" + std::to_string(o.review ? 0 : o.score) +
+      ",\"report\":" + (o.details.empty() ? "{}" : o.details) + "}";
+  std::string key = c.trial_reply + id->s;
+  if (!rq_lpush(rq, key, reply, err) || !rq_expire(rq, key, 60, err)) {
+    logj("warn", "trial: reply: %s", err.c_str());
+  }
+}
+
+static void trial_loop(const Cfg& c) {
+  Rq rq;
+  std::string err;
+  while (!g_stop) {
+    bool up = rq.c ? rq_ensure(rq, err) : rq_connect(rq, c.redis_url, err);
+    if (!up) {
+      nap(1000);
+      continue;
+    }
+    std::string item;
+    int r = rq_blmove(rq, c.trial_q, c.trial_proc, 2, item, err);
+    if (r < 0) {
+      logj("warn", "trial: BLMOVE: %s", err.c_str());
+      rq_close(rq);
+      nap(1000);
+      continue;
+    }
+    if (r == 0) {
+      continue;
+    }
+    trial_job(rq, c, item);
+    if (!rq_lrem(rq, c.trial_proc, item, err)) {
+      logj("warn", "trial: ack: %s", err.c_str());
+    }
+  }
+  rq_close(rq);
+}
+
 static int rating_job(Db& db, Rq& rq, const Cfg& c, int64_t contest_id) {
   int players = 0;
   std::string msg;
@@ -436,6 +542,9 @@ static int run_daemon() {
                  });
     });
   }
+  ts.emplace_back([&c] {
+    trial_loop(c);
+  });
   ts.emplace_back([&c] {
     queue_loop(c, c.rating_q, c.rating_proc, "rating",
                [&c](Db& db, Rq& rq, int64_t id) {

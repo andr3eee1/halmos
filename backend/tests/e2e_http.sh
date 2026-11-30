@@ -569,6 +569,26 @@ req alice GET "/api/v1/admin/judge-stats?days=0"
 code 200 "all time works too"
 req bob GET /api/v1/admin/judge-stats
 code 403 "members cannot open the judge statistics"
+
+# Try the judge: a sample proof against an unsaved setup, nothing stored.
+TRY_SPEC='{"hypotheses":["a > 0","b > 0"],"goal":"a/b + b/a >= 2"}'
+req alice POST /api/v1/admin/try-proof "$(jq -nc --argjson s "$TRY_SPEC" \
+  '{proof_spec: $s, proof: "By AM-GM, $a/b + b/a >= 2 sqrt(a/b * b/a) = 2$."}')"
+code 200 "staff try a proof against an unsaved setup"
+has .verdict halmos "the judge accepts the sample proof"
+has '.report.steps[0].status' ok "and reports its steps"
+req alice POST /api/v1/admin/try-proof "$(jq -nc --argjson s "$TRY_SPEC" \
+  '{proof_spec: $s, proof: "So $a/b + b/a >= 3$."}')"
+has .verdict wrong_answer "a false sample proof is wrong"
+req alice POST /api/v1/admin/try-proof '{"statement_typst":"Prove that $sqrt(2)$ is irrational.","proof":"Assume $sqrt(2) = p/q$."}'
+code 200 "with no spec, the goal is read from the statement"
+has '.report.spec_from_statement.goal' "(sqrt(2)) notin QQ" "and the report says which"
+req alice POST /api/v1/admin/try-proof '{"proof_spec":{"hypotheses":[]},"proof":"$x = 1$"}'
+code 400 "a spec without a goal is refused, as on saving"
+req alice POST /api/v1/admin/try-proof "$(jq -nc --argjson s "$TRY_SPEC" '{proof_spec: $s, proof: "  "}')"
+code 400 "an empty proof is refused"
+req bob POST /api/v1/admin/try-proof "$(jq -nc --argjson s "$TRY_SPEC" '{proof_spec: $s, proof: "x"}')"
+code 403 "members cannot try the judge"
 req alice GET "/api/v1/admin/problems?q=$PA"
 has '.problems[0].slug' "$PA" "problem search finds the proof problem, public or not"
 has '.problems[0].auto_checked' true "and shows that it is checked automatically"
