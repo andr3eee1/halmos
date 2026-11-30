@@ -256,9 +256,15 @@ export function UserLink({
 }) {
   const cls = rating === undefined ? "" : ratingTier(rating).className;
   return (
+    // A long handle ends in an ellipsis rather than widening its table (on
+    // a phone, the whole page); the full handle is in the title.
     <Link
       to={`/users/${handle}`}
-      className={cn("handle font-medium hover:underline", cls)}
+      title={handle}
+      className={cn(
+        "handle inline-block max-w-[11rem] truncate align-bottom font-medium hover:underline",
+        cls,
+      )}
     >
       {handle}
     </Link>
